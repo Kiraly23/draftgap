@@ -1,7 +1,27 @@
 import { RiskLevel } from "../../risk/risk-level";
+import { TermWeights } from "../../draft/analysis";
 import { EloBracket } from "../rank/elo-bracket";
 
 export type StatsSite = "op.gg" | "u.gg" | "lolalytics";
+
+export const TieBreak = {
+    /** The estimate resting on the most data — the safest floor. */
+    Solid: "solid",
+    /** The one you have the most mastery on. */
+    Familiar: "familiar",
+    /**
+     * The one you have played least. A tie means the ranking costs nothing, so
+     * the margin is spent on learning a champion instead.
+     */
+    Learn: "learn",
+} as const;
+export type TieBreak = (typeof TieBreak)[keyof typeof TieBreak];
+
+export const displayNameByTieBreak: Record<TieBreak, string> = {
+    solid: "Most solid",
+    familiar: "Known best",
+    learn: "Learn new",
+};
 
 export const DraftTablePlacement = {
     Bottom: "bottom",
@@ -17,6 +37,27 @@ export type DraftGapConfig = {
     riskLevel: RiskLevel;
     minGames: number;
     eloBracket: EloBracket;
+    /** Average the analysis over the plausible role assignments of flex picks. */
+    marginalizeRoles: boolean;
+    /** Show sampling noise and flag the suggestions that cannot be told apart. */
+    showUncertainty: boolean;
+    /** One coefficient per block of terms; 1 keeps the plain sum. */
+    weights: TermWeights;
+    /** Re-rank the top suggestions by what the enemy can still pick in response. */
+    anticipateEnemyPicks: boolean;
+    /** Blend your own results on a champion into its rating. */
+    usePersonalStats: boolean;
+    /**
+     * How to settle a tie between statistically equivalent picks. Mastery
+     * survives a small sample where a personal winrate does not, so it can
+     * decide even with few games spread across many champions.
+     */
+    tieBreak: TieBreak;
+    /**
+     * Games of personal history needed before your own winrate outweighs the
+     * global estimate. Lower trusts your sample sooner.
+     */
+    personalStatsPriorGames: number;
 
     // DRAFT SUGGESTIONS
     showFavouritesAtTop: boolean;

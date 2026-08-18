@@ -2,9 +2,20 @@ import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
 import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
 import { winrateToRating, ratingToWinrate } from "../rating/ratings";
-import { RiskLevel, priorGamesByRiskLevel } from "../risk/risk-level";
+import {
+    ratingStandardError,
+    ratingErrorToWinrateError,
+} from "../rating/uncertainty";
+import {
+    RiskLevel,
+    getPriorGames,
+    PriorGames,
+    REFERENCE_PRIOR_GAMES,
+} from "../risk/risk-level";
 import { addStats, averageStats } from "../stats";
 import { getStats } from "./utils";
+import { WeightedTeamComp } from "./team-comp";
+import { PersonalStats } from "./personal-stats";
 
 export type DraftResult = {
     allyChampionRating: AnalyzeChampionsResult;
@@ -15,13 +26,66 @@ export type DraftResult = {
 
     totalRating: number;
     winrate: number;
+
+    /** Sampling noise of totalRating, in rating points. */
+    ratingStdError: number;
+    /** The same noise expressed in winrate, e.g. 0.012 for +/- 1.2 points. */
+    winrateStdError: number;
+};
+
+/**
+ * Per-block coefficients on the three kinds of effect. Each block is summed as
+ * if its terms were independent, which overstates it whenever they overlap — a
+ * champion strong against melee scores separately against every melee. The
+ * right correction differs by block, so there is one coefficient each; 1 keeps
+ * the plain sum. Fit them with the backtest rather than guessing.
+ */
+export type TermWeights = {
+    champion: number;
+    duo: number;
+    matchup: number;
+};
+
+export const DEFAULT_TERM_WEIGHTS: TermWeights = {
+    champion: 1,
+    duo: 1,
+    matchup: 1,
 };
 
 export interface AnalyzeDraftConfig {
     ignoreChampionWinrates: boolean;
     riskLevel: RiskLevel;
     minGames: number;
+    weights?: Partial<TermWeights>;
+    /**
+     * Overrides the reference prior strengths before the risk level scales
+     * them. The defaults are derived from the dataset, so this exists to
+     * re-derive or backtest them, not for day-to-day use.
+     */
+    priorGames?: Partial<PriorGames>;
+    /**
+     * Your own results, applied only to the champion being suggested — the
+     * question is how *you* would do on it, not how your locked-in teammates do.
+     */
+    personalStats?: PersonalStats;
 }
+
+export const resolveWeights = (config: AnalyzeDraftConfig): TermWeights => ({
+    ...DEFAULT_TERM_WEIGHTS,
+    ...config.weights,
+});
+
+export const resolvePriorGames = (config: AnalyzeDraftConfig): PriorGames =>
+    getPriorGames(config.riskLevel, {
+        ...REFERENCE_PRIOR_GAMES,
+        ...config.priorGames,
+    });
+
+const emptyChampionsResult = (): AnalyzeChampionsResult => ({
+    championResults: [],
+    totalRating: 0,
+    ratingVariance: 0,
+});
 
 export function analyzeDraft(
     dataset: Dataset,
@@ -30,27 +94,41 @@ export function analyzeDraft(
     enemy: Map<Role, string>,
     config: AnalyzeDraftConfig,
 ): DraftResult {
-    const priorGames = priorGamesByRiskLevel[config.riskLevel];
+    const priors = resolvePriorGames(config);
+    const weights = resolveWeights(config);
 
     const allyChampionRating = !config.ignoreChampionWinrates
-        ? analyzeChampions(dataset, fullDataset, team, priorGames)
-        : { totalRating: 0, winrate: 0, championResults: [] };
+        ? analyzeChampions(dataset, fullDataset, team, priors.champion)
+        : emptyChampionsResult();
     const enemyChampionRating = !config.ignoreChampionWinrates
-        ? analyzeChampions(dataset, fullDataset, enemy, priorGames)
-        : { totalRating: 0, winrate: 0, championResults: [] };
+        ? analyzeChampions(dataset, fullDataset, enemy, priors.champion)
+        : emptyChampionsResult();
 
-    const allyDuoRating = analyzeDuos(fullDataset, team, priorGames);
-    const enemyDuoRating = analyzeDuos(fullDataset, enemy, priorGames);
-    const matchupRating = analyzeMatchups(fullDataset, team, enemy, priorGames);
+    const allyDuoRating = analyzeDuos(fullDataset, team, priors.duo);
+    const enemyDuoRating = analyzeDuos(fullDataset, enemy, priors.duo);
+    const matchupRating = analyzeMatchups(
+        fullDataset,
+        team,
+        enemy,
+        priors.matchup,
+    );
 
     const totalRating =
-        allyChampionRating.totalRating +
-        allyDuoRating.totalRating +
-        matchupRating.totalRating -
-        enemyChampionRating.totalRating -
-        enemyDuoRating.totalRating;
+        weights.champion *
+            (allyChampionRating.totalRating - enemyChampionRating.totalRating) +
+        weights.duo * (allyDuoRating.totalRating - enemyDuoRating.totalRating) +
+        weights.matchup * matchupRating.totalRating;
 
     const winrate = ratingToWinrate(totalRating);
+
+    const ratingStdError = Math.sqrt(
+        weights.champion ** 2 *
+            (allyChampionRating.ratingVariance +
+                enemyChampionRating.ratingVariance) +
+            weights.duo ** 2 *
+                (allyDuoRating.ratingVariance + enemyDuoRating.ratingVariance) +
+            weights.matchup ** 2 * matchupRating.ratingVariance,
+    );
 
     return {
         allyChampionRating,
@@ -60,6 +138,74 @@ export function analyzeDraft(
         matchupRating,
         totalRating,
         winrate,
+        ratingStdError,
+        winrateStdError: ratingErrorToWinrateError(ratingStdError, winrate),
+    };
+}
+
+/**
+ * analyzeDraft averaged over the plausible role assignments of both teams.
+ * The per-champion breakdown is taken from the most likely assignment; only the
+ * headline rating is averaged, with the disagreement between assignments folded
+ * into the standard error (law of total variance).
+ */
+export function analyzeDraftMarginalized(
+    dataset: Dataset,
+    fullDataset: Dataset,
+    allyComps: WeightedTeamComp[],
+    enemyComps: WeightedTeamComp[],
+    config: AnalyzeDraftConfig,
+): DraftResult | undefined {
+    if (allyComps.length === 0 || enemyComps.length === 0) return undefined;
+
+    let weight = 0;
+    let ratingSum = 0;
+    let ratingSquaredSum = 0;
+    let varianceSum = 0;
+    let best: { weight: number; result: DraftResult } | undefined;
+
+    for (const ally of allyComps) {
+        for (const enemy of enemyComps) {
+            const comboWeight = ally.probability * enemy.probability;
+            if (comboWeight <= 0) continue;
+
+            const result = analyzeDraft(
+                dataset,
+                fullDataset,
+                ally.comp,
+                enemy.comp,
+                config,
+            );
+
+            weight += comboWeight;
+            ratingSum += comboWeight * result.totalRating;
+            ratingSquaredSum +=
+                comboWeight * result.totalRating * result.totalRating;
+            varianceSum += comboWeight * result.ratingStdError ** 2;
+            if (!best || comboWeight > best.weight) {
+                best = { weight: comboWeight, result };
+            }
+        }
+    }
+
+    if (!best || weight <= 0) return undefined;
+
+    const meanRating = ratingSum / weight;
+    const betweenCompVariance = Math.max(
+        0,
+        ratingSquaredSum / weight - meanRating * meanRating,
+    );
+    const ratingStdError = Math.sqrt(
+        varianceSum / weight + betweenCompVariance,
+    );
+    const winrate = ratingToWinrate(meanRating);
+
+    return {
+        ...best.result,
+        totalRating: meanRating,
+        winrate,
+        ratingStdError,
+        winrateStdError: ratingErrorToWinrateError(ratingStdError, winrate),
     };
 }
 
@@ -69,11 +215,13 @@ export type AnalyzeChampionResult = {
     rating: number;
     wins: number;
     games: number;
+    ratingStdError: number;
 };
 
 export type AnalyzeChampionsResult = {
     championResults: AnalyzeChampionResult[];
     totalRating: number;
+    ratingVariance: number;
 };
 
 export function analyzeChampions(
@@ -84,6 +232,7 @@ export function analyzeChampions(
 ): AnalyzeChampionsResult {
     const championResults: AnalyzeChampionResult[] = [];
     let totalRating = 0;
+    let ratingVariance = 0;
 
     for (const [role, championKey] of team) {
         const championResult = analyzeChampion(
@@ -96,11 +245,13 @@ export function analyzeChampions(
 
         championResults.push(championResult);
         totalRating += championResult.rating;
+        ratingVariance += championResult.ratingStdError ** 2;
     }
 
     return {
         championResults,
         totalRating,
+        ratingVariance,
     };
 }
 
@@ -146,7 +297,8 @@ export function analyzeChampion(
         // TOOD: if 30 days has no games, add other prior games
     );
 
-    const rating = winrateToRating(stats.wins / stats.games);
+    const winrate = stats.wins / stats.games;
+    const rating = winrateToRating(winrate);
 
     return {
         role,
@@ -154,6 +306,11 @@ export function analyzeChampion(
         rating,
         wins: roleData.wins,
         games: roleData.games,
+        ratingStdError: ratingStandardError(
+            roleData.games,
+            priorGames,
+            winrate,
+        ),
     };
 }
 
@@ -165,12 +322,82 @@ export type AnalyzeDuoResult = {
     rating: number;
     wins: number;
     games: number;
+    ratingStdError: number;
 };
 
 export type AnalyzeDuosResult = {
     duoResults: AnalyzeDuoResult[];
     totalRating: number;
+    ratingVariance: number;
 };
+
+export function analyzeDuo(
+    dataset: Dataset,
+    roleA: Role,
+    championKeyA: string,
+    roleB: Role,
+    championKeyB: string,
+    priorGames: number,
+): AnalyzeDuoResult {
+    const roleStats = getStats(dataset, championKeyA, roleA);
+    const champion2RoleStats = getStats(dataset, championKeyB, roleB);
+    const expectedRating =
+        winrateToRating(
+            roleStats.games === 0 ? 0.5 : roleStats.wins / roleStats.games,
+        ) +
+        winrateToRating(
+            champion2RoleStats.games === 0
+                ? 0.5
+                : champion2RoleStats.wins / champion2RoleStats.games,
+        );
+    const expectedWinrate = ratingToWinrate(expectedRating);
+
+    const duoStats = getStats(
+        dataset,
+        championKeyA,
+        roleA,
+        "duo",
+        roleB,
+        championKeyB,
+    );
+    const champion2DuoStats = getStats(
+        dataset,
+        championKeyB,
+        roleB,
+        "duo",
+        roleA,
+        championKeyA,
+    );
+    const combinedStats = averageStats(duoStats, champion2DuoStats);
+
+    const adjustedStats = addStats(combinedStats, {
+        wins: priorGames * expectedWinrate,
+        games: priorGames,
+    });
+    const winrate = adjustedStats.wins / adjustedStats.games;
+
+    const actualRating = winrateToRating(winrate);
+    const rating = actualRating - expectedRating;
+
+    return {
+        roleA,
+        championKeyA,
+        roleB,
+        championKeyB,
+        rating,
+        wins:
+            ratingToWinrate(
+                winrateToRating(combinedStats.wins / combinedStats.games) -
+                    expectedRating,
+            ) * combinedStats.games,
+        games: combinedStats.games,
+        ratingStdError: ratingStandardError(
+            combinedStats.games,
+            priorGames,
+            winrate,
+        ),
+    };
+}
 
 export function analyzeDuos(
     dataset: Dataset,
@@ -181,74 +408,31 @@ export function analyzeDuos(
 
     const duoResults: AnalyzeDuoResult[] = [];
     let totalRating = 0;
+    let ratingVariance = 0;
 
     for (let i = 0; i < teamEntries.length; i++) {
         for (let j = i + 1; j < teamEntries.length; j++) {
             const [role, championKey] = teamEntries[i];
             const [role2, championKey2] = teamEntries[j];
-            const roleStats = getStats(dataset, championKey, role);
-            const champion2RoleStats = getStats(dataset, championKey2, role2);
-            const expectedRating =
-                winrateToRating(
-                    roleStats.games === 0
-                        ? 0.5
-                        : roleStats.wins / roleStats.games,
-                ) +
-                winrateToRating(
-                    champion2RoleStats.games === 0
-                        ? 0.5
-                        : champion2RoleStats.wins / champion2RoleStats.games,
-                );
-            const expectedWinrate = ratingToWinrate(expectedRating);
-
-            const duoStats = getStats(
+            const duoResult = analyzeDuo(
                 dataset,
-                championKey,
-                role,
-                "duo",
-                role2,
-                championKey2,
-            );
-            const champion2DuoStats = getStats(
-                dataset,
-                championKey2,
-                role2,
-                "duo",
                 role,
                 championKey,
+                role2,
+                championKey2,
+                priorGames,
             );
-            const combinedStats = averageStats(duoStats, champion2DuoStats);
 
-            const adjustedStats = addStats(combinedStats, {
-                wins: priorGames * expectedWinrate,
-                games: priorGames,
-            });
-            const winrate = adjustedStats.wins / adjustedStats.games;
-
-            const actualRating = winrateToRating(winrate);
-            const rating = actualRating - expectedRating;
-
-            duoResults.push({
-                roleA: role,
-                championKeyA: championKey,
-                roleB: role2,
-                championKeyB: championKey2,
-                rating,
-                wins:
-                    ratingToWinrate(
-                        winrateToRating(
-                            combinedStats.wins / combinedStats.games,
-                        ) - expectedRating,
-                    ) * combinedStats.games,
-                games: combinedStats.games,
-            });
-            totalRating += rating;
+            duoResults.push(duoResult);
+            totalRating += duoResult.rating;
+            ratingVariance += duoResult.ratingStdError ** 2;
         }
     }
 
     return {
         duoResults,
         totalRating,
+        ratingVariance,
     };
 }
 
@@ -260,12 +444,86 @@ export type AnalyzeMatchupResult = {
     rating: number;
     wins: number;
     games: number;
+    ratingStdError: number;
 };
 
 export type AnalyzeMatchupsResult = {
     matchupResults: AnalyzeMatchupResult[];
     totalRating: number;
+    ratingVariance: number;
 };
+
+export function analyzeMatchup(
+    dataset: Dataset,
+    allyRole: Role,
+    allyChampionKey: string,
+    enemyRole: Role,
+    enemyChampionKey: string,
+    priorGames: number,
+): AnalyzeMatchupResult {
+    const roleStats = getStats(dataset, allyChampionKey, allyRole);
+    const enemyRoleStats = getStats(dataset, enemyChampionKey, enemyRole);
+
+    const expectedRating =
+        winrateToRating(
+            roleStats.games === 0 ? 0.5 : roleStats.wins / roleStats.games,
+        ) -
+        winrateToRating(
+            enemyRoleStats.games === 0
+                ? 0.5
+                : enemyRoleStats.wins / enemyRoleStats.games,
+        );
+    const expectedWinrate = ratingToWinrate(expectedRating);
+
+    const matchupStats = getStats(
+        dataset,
+        allyChampionKey,
+        allyRole,
+        "matchup",
+        enemyRole,
+        enemyChampionKey,
+    );
+    const enemyMatchupStats = getStats(
+        dataset,
+        enemyChampionKey,
+        enemyRole,
+        "matchup",
+        allyRole,
+        allyChampionKey,
+    );
+    const enemyLosses = enemyMatchupStats.games - enemyMatchupStats.wins;
+
+    const wins = (matchupStats.wins + enemyLosses) / 2;
+    const games = (matchupStats.games + enemyMatchupStats.games) / 2;
+
+    const adjustedStats = addStats(
+        {
+            wins,
+            games,
+        },
+        {
+            wins: priorGames * expectedWinrate,
+            games: priorGames,
+        },
+    );
+    const winrate = adjustedStats.wins / adjustedStats.games;
+
+    const actualRating = winrateToRating(winrate);
+    const rating = actualRating - expectedRating;
+
+    return {
+        roleA: allyRole,
+        championKeyA: allyChampionKey,
+        roleB: enemyRole,
+        championKeyB: enemyChampionKey,
+        rating,
+        wins:
+            ratingToWinrate(winrateToRating(wins / games) - expectedRating) *
+            games,
+        games,
+        ratingStdError: ratingStandardError(games, priorGames, winrate),
+    };
+}
 
 export function analyzeMatchups(
     dataset: Dataset,
@@ -275,84 +533,28 @@ export function analyzeMatchups(
 ): AnalyzeMatchupsResult {
     const matchupResults: AnalyzeMatchupResult[] = [];
     let totalRating = 0;
+    let ratingVariance = 0;
 
     for (const [allyRole, allyChampionKey] of team) {
         for (const [enemyRole, enemyChampionKey] of enemy) {
-            const roleStats = getStats(dataset, allyChampionKey, allyRole);
-            const enemyRoleStats = getStats(
+            const matchupResult = analyzeMatchup(
                 dataset,
-                enemyChampionKey,
-                enemyRole,
-            );
-
-            const expectedRating =
-                winrateToRating(
-                    roleStats.games === 0
-                        ? 0.5
-                        : roleStats.wins / roleStats.games,
-                ) -
-                winrateToRating(
-                    enemyRoleStats.games === 0
-                        ? 0.5
-                        : enemyRoleStats.wins / enemyRoleStats.games,
-                );
-            const expectedWinrate = ratingToWinrate(expectedRating);
-
-            const matchupStats = getStats(
-                dataset,
-                allyChampionKey,
-                allyRole,
-                "matchup",
-                enemyRole,
-                enemyChampionKey,
-            );
-            const enemyMatchupStats = getStats(
-                dataset,
-                enemyChampionKey,
-                enemyRole,
-                "matchup",
                 allyRole,
                 allyChampionKey,
+                enemyRole,
+                enemyChampionKey,
+                priorGames,
             );
-            const enemyLosses =
-                enemyMatchupStats.games - enemyMatchupStats.wins;
 
-            const wins = (matchupStats.wins + enemyLosses) / 2;
-            const games = (matchupStats.games + enemyMatchupStats.games) / 2;
-
-            const adjustedStats = addStats(
-                {
-                    wins,
-                    games,
-                },
-                {
-                    wins: priorGames * expectedWinrate,
-                    games: priorGames,
-                },
-            );
-            const winrate = adjustedStats.wins / adjustedStats.games;
-
-            const actualRating = winrateToRating(winrate);
-            const rating = actualRating - expectedRating;
-
-            matchupResults.push({
-                roleA: allyRole,
-                championKeyA: allyChampionKey,
-                roleB: enemyRole,
-                championKeyB: enemyChampionKey,
-                rating,
-                wins:
-                    ratingToWinrate(
-                        winrateToRating(wins / games) - expectedRating,
-                    ) * games,
-                games,
-            });
-            totalRating += rating;
+            matchupResults.push(matchupResult);
+            totalRating += matchupResult.rating;
+            ratingVariance += matchupResult.ratingStdError ** 2;
         }
     }
 
     return {
         matchupResults,
         totalRating,
+        ratingVariance,
     };
 }
