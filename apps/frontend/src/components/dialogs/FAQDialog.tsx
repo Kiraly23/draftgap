@@ -46,6 +46,27 @@ export function FAQDialog() {
 
             <div>
                 <h2 class="text-2xl uppercase">
+                    How sure is it about the best pick?
+                </h2>
+                <p class="font-body">
+                    Less sure than a ranking suggests. Each winrate carries a ±
+                    figure: the sampling noise on that estimate. The top
+                    suggestions are usually separated by less than their own
+                    noise, so their order is not meaningful — the ones marked
+                    with a blue bar cannot be told apart from the best available
+                    pick. Treat them as a shortlist and pick the one you play
+                    best, rather than trusting the first row.
+                    <br />
+                    <br />
+                    Turning on 'weight by your own record' in settings goes
+                    further: it compares your winrate on a champion to your own
+                    overall winrate, so the shortlist reflects what works for
+                    you rather than for the average player who picks it.
+                </p>
+            </div>
+
+            <div>
+                <h2 class="text-2xl uppercase">
                     Does DraftGap have any shortcomings?
                 </h2>
                 <p class="font-body">
@@ -56,6 +77,13 @@ export function FAQDialog() {
                     identity like 'engage' or 'poke'. Damage composition is also
                     not used in the calculation (but it is shown, above the team
                     winrate), so you need to keep this in mind on you own.
+                    <br />
+                    <br />
+                    Duo and matchup effects are added up as if they were
+                    independent, which overstates them when they overlap — the
+                    'duo & matchup weight' setting damps this, and the backtest
+                    app measures what it should be set to.
+                    <br />
                     <br />
                     These shortcomings result from the fact that there is not
                     enough data to make a perfect prediction. And we do not want

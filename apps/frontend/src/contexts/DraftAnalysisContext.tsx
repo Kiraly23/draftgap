@@ -9,7 +9,9 @@ import {
 import { useDraft } from "./DraftContext";
 import { useUser } from "./UserContext";
 import { getTeamDamageDistribution } from "@draftgap/core/src/damage-distribution/damage-distribution";
-import { analyzeDraft } from "@draftgap/core/src/draft/analysis";
+import { analyzeDraftMarginalized } from "@draftgap/core/src/draft/analysis";
+import { topTeamComps } from "@draftgap/core/src/draft/team-comp";
+import { analyzeTeamShape } from "@draftgap/core/src/draft/team-shape";
 import { Team } from "@draftgap/core/src/models/Team";
 import { PickData } from "@draftgap/core/src/models/dataset/PickData";
 import predictRoles, {
@@ -19,7 +21,7 @@ import { useDataset } from "./DatasetContext";
 import { useDraftFilters } from "./DraftFiltersContext";
 
 export function createDraftAnalysisContext() {
-    const { config } = useUser();
+    const { config, activePersonalStats } = useUser();
     const { allyTeam, opponentTeam, selection } = useDraft();
     const { roleFilter, setRoleFilter } = useDraftFilters();
     const { isLoaded, dataset, dataset30Days } = useDataset();
@@ -63,27 +65,56 @@ export function createDraftAnalysisContext() {
         ignoreChampionWinrates: config.ignoreChampionWinrates,
         riskLevel: config.riskLevel,
         minGames: config.minGames,
+        weights: config.weights,
+        // Measured on the dataset when it was published; falls back to the
+        // client's reference values on datasets that predate this.
+        priorGames: dataset30Days()?.priorGames,
+        personalStats: activePersonalStats(),
     });
+
+    // Flex picks leave the role assignment ambiguous, so the analysis averages
+    // over the most likely assignments instead of committing to the top one.
+    const allyWeightedComps = createMemo(() =>
+        config.marginalizeRoles
+            ? topTeamComps(allyTeamComps())
+            : topTeamComps(allyTeamComps(), { max: 1 }),
+    );
+    const opponentWeightedComps = createMemo(() =>
+        config.marginalizeRoles
+            ? topTeamComps(opponentTeamComps())
+            : topTeamComps(opponentTeamComps(), { max: 1 }),
+    );
 
     const allyDraftAnalysis = createMemo(() => {
         if (!isLoaded()) return undefined;
-        return analyzeDraft(
+        return analyzeDraftMarginalized(
             dataset()!,
             dataset30Days()!,
-            allyTeamComps()[0][0],
-            opponentTeamComps()[0][0],
+            allyWeightedComps(),
+            opponentWeightedComps(),
             draftAnalysisConfig(),
         );
     });
     const opponentDraftAnalysis = createMemo(() => {
         if (!isLoaded()) return undefined;
-        return analyzeDraft(
+        return analyzeDraftMarginalized(
             dataset()!,
             dataset30Days()!,
-            opponentTeamComps()[0][0],
-            allyTeamComps()[0][0],
+            opponentWeightedComps(),
+            allyWeightedComps(),
             draftAnalysisConfig(),
         );
+    });
+
+    // Structural properties of the whole team, which the pairwise rating model
+    // cannot see. Advisory only: they never enter the winrate.
+    const allyTeamShape = createMemo(() => {
+        if (!isLoaded()) return undefined;
+        return analyzeTeamShape(dataset()!, allyTeamComp());
+    });
+    const opponentTeamShape = createMemo(() => {
+        if (!isLoaded()) return undefined;
+        return analyzeTeamShape(dataset()!, opponentTeamComp());
     });
 
     const allyDamageDistribution = createMemo(() => {
@@ -177,8 +208,12 @@ export function createDraftAnalysisContext() {
         opponentDraftAnalysis,
         allyDamageDistribution,
         opponentDamageDistribution,
+        allyTeamShape,
+        opponentTeamShape,
         allyTeamComps,
         opponentTeamComps,
+        allyWeightedComps,
+        opponentWeightedComps,
         allyTeamComp,
         opponentTeamComp,
         allyRoles,

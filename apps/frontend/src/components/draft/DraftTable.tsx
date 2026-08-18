@@ -8,12 +8,22 @@ import {
     SortingState,
 } from "@tanstack/solid-table";
 import { useDraft } from "../../contexts/DraftContext";
-import { Role } from "@draftgap/core/src/models/Role";
+import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
 import { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { Table } from "../common/Table";
 import ChampionCell from "../common/ChampionCell";
 import { RoleCell } from "../common/RoleCell";
-import { batch, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+    batch,
+    createMemo,
+    createSignal,
+    Match,
+    onCleanup,
+    onMount,
+    Show,
+    Switch,
+} from "solid-js";
+import { cn } from "../../utils/style";
 import { Icon } from "solid-heroicons";
 import { star } from "solid-heroicons/solid";
 import { star as starOutline } from "solid-heroicons/outline";
@@ -28,6 +38,7 @@ import { Dialog } from "../common/Dialog";
 import { ChampionDraftAnalysisDialog } from "../dialogs/ChampionDraftAnalysisDialog";
 import { Team } from "@draftgap/core/src/models/Team";
 import { championName } from "../../utils/i18n";
+import { winrateToRating } from "@draftgap/core/src/rating/ratings";
 
 const TIER_ORDER = [
     "S+",
@@ -63,7 +74,7 @@ export default function DraftTable() {
         setFavouriteFilter,
     } = useDraftFilters();
     const { allySuggestions, opponentSuggestions } = useDraftSuggestions();
-    const { isFavourite, setFavourite, config } = useUser();
+    const { isFavourite, setFavourite, config, championMastery } = useUser();
 
     const suggestions = () =>
         selection.team === "opponent"
@@ -158,6 +169,114 @@ export default function DraftTable() {
 
         return filtered;
     };
+
+    // The top suggestions are usually separated by less than their own sampling
+    // noise, so the ranking between them is not meaningful. Mark the ones that
+    // cannot be told apart from the best available pick (2 combined standard
+    // deviations) instead of pretending the order settles it.
+    const tiedWithBest = createMemo(() => {
+        const tied = new Set<string>();
+        const suggestions = filteredSuggestions();
+        if (!config.showUncertainty || suggestions.length === 0) return tied;
+
+        const best = suggestions.reduce((a, b) =>
+            b.draftResult.winrate > a.draftResult.winrate ? b : a,
+        );
+
+        for (const suggestion of suggestions) {
+            const combinedStdError = Math.sqrt(
+                best.draftResult.winrateStdError ** 2 +
+                    suggestion.draftResult.winrateStdError ** 2,
+            );
+            const gap =
+                best.draftResult.winrate - suggestion.draftResult.winrate;
+            if (gap < 2 * combinedStdError) {
+                tied.add(`${suggestion.championKey}:${suggestion.role}`);
+            }
+        }
+
+        return tied;
+    });
+
+    /**
+     * One pick, named. When a crowd of suggestions is statistically tied, the
+     * ranking between them is noise — but a draft still needs a decision, so
+     * the tie is broken on criteria that are real rather than on the point
+     * estimate:
+     *
+     * 1. a champion you starred, since you know your pool better than the data
+     * 2. a champion you have actually played, by mastery points — that survives
+     *    a small sample where a personal winrate would be pure noise
+     * 3. otherwise the highest floor (winrate minus one standard deviation) —
+     *    of two equal expectations, the one resting on more data is the safer
+     *    bet, and unlike the headline number it is not a coin toss
+     *
+     * With your own results turned on, they are already folded into the
+     * winrate and its error, so this picks what works for you automatically.
+     */
+    const recommendedPick = createMemo(() => {
+        const suggestions = filteredSuggestions();
+        if (suggestions.length === 0) return undefined;
+
+        const tied = tiedWithBest();
+        const contenders = tied.size
+            ? suggestions.filter((s) => tied.has(`${s.championKey}:${s.role}`))
+            : suggestions;
+        if (contenders.length === 0) return undefined;
+
+        const floor = (s: Suggestion) =>
+            s.draftResult.winrate - s.draftResult.winrateStdError;
+        const mastery = (s: Suggestion) =>
+            championMastery()[s.championKey] ?? 0;
+        const bestBy = (pool: Suggestion[], score: (s: Suggestion) => number) =>
+            pool.reduce((a, b) => (score(b) > score(a) ? b : a));
+
+        const favourites = contenders.filter((s) =>
+            isFavourite(s.championKey, s.role),
+        );
+        if (favourites.length) {
+            return {
+                suggestion: bestBy(favourites, floor),
+                reason: "favourite" as const,
+                contenderCount: contenders.length,
+            };
+        }
+
+        const hasMastery = contenders.some((s) => mastery(s) > 0);
+        if (config.tieBreak !== "solid" && hasMastery) {
+            // Narrow to the most (or least) played, then let the floor settle
+            // whatever remains — several champions are often at zero mastery.
+            const target =
+                config.tieBreak === "familiar"
+                    ? Math.max(...contenders.map(mastery))
+                    : Math.min(...contenders.map(mastery));
+            const shortlist = contenders.filter((s) => mastery(s) === target);
+
+            return {
+                suggestion: bestBy(shortlist, floor),
+                reason: config.tieBreak,
+                masteryPoints: target,
+                contenderCount: contenders.length,
+            };
+        }
+
+        return {
+            suggestion: bestBy(contenders, floor),
+            reason: "solid" as const,
+            contenderCount: contenders.length,
+        };
+    });
+
+    const isRecommended = (suggestion: Suggestion) => {
+        const recommended = recommendedPick()?.suggestion;
+        return (
+            recommended?.championKey === suggestion.championKey &&
+            recommended?.role === suggestion.role
+        );
+    };
+
+    const isTiedWithBest = (suggestion: Suggestion) =>
+        tiedWithBest().has(`${suggestion.championKey}:${suggestion.role}`);
 
     const [analysisPick, _setAnalysisPick] = createSignal<{
         team: Team;
@@ -366,12 +485,46 @@ export default function DraftTable() {
                   },
               ] as ColumnDef<Suggestion>[])
             : []),
+        ...(config.anticipateEnemyPicks
+            ? ([
+                  {
+                      header: "After Answer",
+                      accessorFn: (suggestion) =>
+                          suggestion.anticipatedWinrate ?? null,
+                      cell: (info) => (
+                          <Show
+                              when={info.getValue<number | null>() !== null}
+                              fallback={
+                                  <div class="flex justify-end text-neutral-500">
+                                      –
+                                  </div>
+                              }
+                          >
+                              <div class="flex justify-end">
+                                  <RatingText
+                                      rating={winrateToRating(
+                                          info.getValue<number>(),
+                                      )}
+                                  />
+                              </div>
+                          </Show>
+                      ),
+                  },
+              ] as ColumnDef<Suggestion>[])
+            : []),
         {
             header: "Winrate",
             accessorFn: (suggestion) => suggestion.draftResult.totalRating,
             cell: (info) => (
                 <div class="flex justify-end">
-                    <RatingText rating={info.getValue<number>()} />
+                    <RatingText
+                        rating={info.getValue<number>()}
+                        stdError={
+                            config.showUncertainty
+                                ? info.row.original.draftResult.winrateStdError
+                                : undefined
+                        }
+                    />
                 </div>
             ),
         },
@@ -489,14 +642,63 @@ export default function DraftTable() {
 
     return (
         <>
+            <Show when={recommendedPick()}>
+                {(pick) => (
+                    <div class="px-4 py-1 text-sm font-body flex items-center gap-x-2 flex-wrap">
+                        <span class="text-neutral-400 uppercase">
+                            À prendre
+                        </span>
+                        <span class="text-sky-400 uppercase font-medium">
+                            {championName(
+                                dataset()!.championData[
+                                    pick().suggestion.championKey
+                                ],
+                                config,
+                            )}{" "}
+                            {displayNameByRole[pick().suggestion.role]}
+                        </span>
+                        <span class="text-neutral-500">
+                            <Switch>
+                                <Match when={pick().reason === "favourite"}>
+                                    le plus solide parmi tes favoris
+                                </Match>
+                                <Match when={pick().reason === "familiar"}>
+                                    {pick().contenderCount} suggestions à
+                                    égalité, c'est celle que tu connais le mieux
+                                </Match>
+                                <Match when={pick().reason === "learn"}>
+                                    {pick().contenderCount} suggestions à
+                                    égalité —{" "}
+                                    {pick().masteryPoints
+                                        ? "c'est la moins jouée de ton pool"
+                                        : "tu ne l'as jamais jouée"}
+                                    , autant l'apprendre
+                                </Match>
+                                <Match when={pick().contenderCount > 1}>
+                                    {pick().contenderCount} suggestions à
+                                    égalité, celle-ci tient sur les données les
+                                    plus solides
+                                </Match>
+                                <Match when={true}>
+                                    nettement devant les autres
+                                </Match>
+                            </Switch>
+                        </span>
+                    </div>
+                )}
+            </Show>
             <Table
                 table={table}
                 onClickRow={pick}
                 rowClassName={(r) =>
-                    bans.find((b) => b === r.original.championKey) ||
-                    !ownsChampion(r.original.championKey)
-                        ? "opacity-30"
-                        : ""
+                    cn(
+                        (bans.find((b) => b === r.original.championKey) ||
+                            !ownsChampion(r.original.championKey)) &&
+                            "opacity-30",
+                        isTiedWithBest(r.original) &&
+                            "border-l-4 border-l-sky-500",
+                        isRecommended(r.original) && "bg-sky-500/10",
+                    )
                 }
                 id="draft-table"
             />

@@ -168,6 +168,31 @@ async fn get_pickable_champion_ids(state: tauri::State<'_, AppState>) -> Result<
     get_lcu_response(&state, "lol-champ-select/v1/pickable-champion-ids").await
 }
 
+#[tauri::command]
+async fn get_champion_mastery(state: tauri::State<'_, AppState>) -> Result<Value, String> {
+    get_lcu_response(
+        &state,
+        "lol-champion-mastery/v1/local-player/champion-mastery",
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_match_history(
+    state: tauri::State<'_, AppState>,
+    beg_index: u32,
+    end_index: u32,
+) -> Result<Value, String> {
+    get_lcu_response(
+        &state,
+        &format!(
+            "lol-match-history/v1/products/lol/current-summoner/matches?begIndex={}&endIndex={}",
+            beg_index, end_index
+        ),
+    )
+    .await
+}
+
 fn main() {
     let client = Client::builder()
         .danger_accept_invalid_certs(true)
@@ -189,7 +214,9 @@ fn main() {
             get_champ_select_session,
             get_current_summoner,
             get_grid_champions,
-            get_pickable_champion_ids
+            get_pickable_champion_ids,
+            get_match_history,
+            get_champion_mastery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

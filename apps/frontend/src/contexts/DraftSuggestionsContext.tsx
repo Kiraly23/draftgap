@@ -1,34 +1,77 @@
 import { JSXElement, createContext, createMemo, useContext } from "solid-js";
-import { getSuggestions } from "@draftgap/core/src/draft/suggestions";
+import {
+    getMarginalizedSuggestions,
+    Suggestion,
+} from "@draftgap/core/src/draft/suggestions";
+import { anticipateEnemyResponse } from "@draftgap/core/src/draft/anticipation";
+import { WeightedTeamComp } from "@draftgap/core/src/draft/team-comp";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDataset } from "./DatasetContext";
+import { useUser } from "./UserContext";
+import { useDraftFilters } from "./DraftFiltersContext";
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
-    const { draftAnalysisConfig, allyTeamComp, opponentTeamComp } =
+    const { config } = useUser();
+    const { roleFilter } = useDraftFilters();
+    const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
         useDraftAnalysis();
+
+    // The anticipation pass runs against a single hypothesis, so it uses the
+    // most likely role assignment rather than every alternative.
+    const withAnticipation = (
+        suggestions: Suggestion[],
+        forComps: WeightedTeamComp[],
+        againstComps: WeightedTeamComp[],
+    ) => {
+        if (!config.anticipateEnemyPicks) return suggestions;
+        if (forComps.length === 0 || againstComps.length === 0)
+            return suggestions;
+
+        const role = roleFilter();
+        return anticipateEnemyResponse(
+            dataset()!,
+            dataset30Days()!,
+            suggestions,
+            forComps[0].comp,
+            againstComps[0].comp,
+            draftAnalysisConfig(),
+            // Spend the budget on the rows the role filter actually shows
+            role === undefined
+                ? undefined
+                : { eligible: (suggestion) => suggestion.role === role },
+        );
+    };
 
     const allySuggestions = createMemo(() => {
         if (!isLoaded()) return [];
 
-        return getSuggestions(
-            dataset()!,
-            dataset30Days()!,
-            allyTeamComp(),
-            opponentTeamComp(),
-            draftAnalysisConfig(),
+        return withAnticipation(
+            getMarginalizedSuggestions(
+                dataset()!,
+                dataset30Days()!,
+                allyWeightedComps(),
+                opponentWeightedComps(),
+                draftAnalysisConfig(),
+            ),
+            allyWeightedComps(),
+            opponentWeightedComps(),
         );
     });
 
     const opponentSuggestions = createMemo(() => {
         if (!isLoaded()) return [];
 
-        return getSuggestions(
-            dataset()!,
-            dataset30Days()!,
-            opponentTeamComp(),
-            allyTeamComp(),
-            draftAnalysisConfig(),
+        return withAnticipation(
+            getMarginalizedSuggestions(
+                dataset()!,
+                dataset30Days()!,
+                opponentWeightedComps(),
+                allyWeightedComps(),
+                draftAnalysisConfig(),
+            ),
+            opponentWeightedComps(),
+            allyWeightedComps(),
         );
     });
 

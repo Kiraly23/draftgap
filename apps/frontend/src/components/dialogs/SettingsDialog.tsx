@@ -1,6 +1,6 @@
 import { Icon } from "solid-heroicons";
 import { questionMarkCircle } from "solid-heroicons/solid-mini";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { ButtonGroup, ButtonGroupOption } from "../common/ButtonGroup";
 import { Switch } from "../common/Switch";
 import {
@@ -25,6 +25,7 @@ import {
     DialogTrigger,
 } from "../common/Dialog";
 import { FAQDialog } from "./FAQDialog";
+import { PersonalStatsSettings } from "./PersonalStatsSettings";
 
 export default function SettingsDialog() {
     const { isDesktop } = useMedia();
@@ -57,6 +58,19 @@ export default function SettingsDialog() {
             value: DraftTablePlacement.Hidden,
             label: "Hidden",
         },
+    ];
+
+    const weightOptions = [
+        { value: 0.25, label: "25%" },
+        { value: 0.5, label: "50%" },
+        { value: 0.75, label: "75%" },
+        { value: 1, label: "100%" },
+    ];
+
+    const weightBlocks = [
+        { key: "champion" as const, label: "Champions" },
+        { key: "duo" as const, label: "Duos" },
+        { key: "matchup" as const, label: "Matchups" },
     ];
 
     const statsSiteOptions = [
@@ -131,6 +145,106 @@ export default function SettingsDialog() {
                     />
                 </div>
             </div>
+
+            <div>
+                <h3 class="text-3xl uppercase">Accuracy</h3>
+
+                <div class="flex space-x-8 items-center justify-between mt-2">
+                    <div>
+                        <span class="text-lg uppercase">
+                            Account for flex picks
+                        </span>
+                        <p class="text-sm text-neutral-500 font-body">
+                            Averages the analysis over the roles a champion is
+                            actually played in, instead of assuming the most
+                            common one.
+                        </p>
+                    </div>
+                    <Switch
+                        checked={config.marginalizeRoles}
+                        onChange={() =>
+                            setConfig({
+                                marginalizeRoles: !config.marginalizeRoles,
+                            })
+                        }
+                    />
+                </div>
+
+                <div class="flex space-x-8 items-center justify-between mt-2">
+                    <div>
+                        <span class="text-lg uppercase">Show uncertainty</span>
+                        <p class="text-sm text-neutral-500 font-body">
+                            Shows the sampling noise on each winrate and flags
+                            the suggestions that cannot be told apart.
+                        </p>
+                    </div>
+                    <Switch
+                        checked={config.showUncertainty}
+                        onChange={() =>
+                            setConfig({
+                                showUncertainty: !config.showUncertainty,
+                            })
+                        }
+                    />
+                </div>
+
+                <div class="flex space-x-8 items-center justify-between mt-2">
+                    <div>
+                        <span class="text-lg uppercase">
+                            Anticipate enemy picks
+                        </span>
+                        <p class="text-sm text-neutral-500 font-body">
+                            Adds a column scoring each pick after the enemy
+                            answers with one of their best remaining champions.
+                            Costs a little speed.
+                        </p>
+                    </div>
+                    <Switch
+                        checked={config.anticipateEnemyPicks}
+                        onChange={() =>
+                            setConfig({
+                                anticipateEnemyPicks:
+                                    !config.anticipateEnemyPicks,
+                            })
+                        }
+                    />
+                </div>
+
+                <div class="flex flex-col gap-1 mt-3">
+                    <span class="text-lg uppercase block">Term weights</span>
+                    <p class="text-sm text-neutral-500 font-body mb-1">
+                        Each kind of effect is summed as if its terms were
+                        independent, which overstates it when they overlap.
+                        Lower a block to damp it. Run the backtest to fit these
+                        rather than guessing — it prints the three values to
+                        copy in.
+                    </p>
+                    <For each={weightBlocks}>
+                        {(block) => (
+                            <div class="flex items-center gap-2 mt-1">
+                                <span class="text-base uppercase text-neutral-400 w-28">
+                                    {block.label}
+                                </span>
+                                <ButtonGroup
+                                    options={weightOptions}
+                                    selected={config.weights[block.key]}
+                                    size="sm"
+                                    onChange={(value: number) =>
+                                        setConfig({
+                                            weights: {
+                                                ...config.weights,
+                                                [block.key]: value,
+                                            },
+                                        })
+                                    }
+                                />
+                            </div>
+                        )}
+                    </For>
+                </div>
+            </div>
+
+            <PersonalStatsSettings />
             <div>
                 <h3 class="text-3xl uppercase">UI</h3>
                 <div class="flex space-x-8 items-center justify-between mt-2">

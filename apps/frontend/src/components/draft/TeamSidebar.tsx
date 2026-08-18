@@ -4,6 +4,7 @@ import { CountUp } from "../CountUp";
 import { DamageDistributionBar } from "./DamageDistributionBar";
 import { Pick } from "./Pick";
 import { TeamOptions } from "./TeamOptions";
+import { TeamShapeFindings } from "./TeamShapeFindings";
 import { tooltip } from "../../directives/tooltip";
 import { capitalize } from "../../utils/strings";
 import { getRatingClass } from "../../utils/rating";
@@ -56,6 +57,7 @@ export function TeamSidebar(props: IProps) {
             <For each={[0, 1, 2, 3, 4]}>
                 {(index) => <Pick team={props.team} index={index} />}
             </For>
+            <TeamShapeFindings team={props.team} />
             <TeamOptions team={props.team} />
         </div>
     );

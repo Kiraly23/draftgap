@@ -11,11 +11,19 @@ import {
 } from "@draftgap/core/src/models/dataset/Dataset";
 import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
 import { useUser } from "./UserContext";
+import {
+    getCachedDataset,
+    setCachedDataset,
+    pruneDatasetCache,
+} from "../utils/datasetCache";
 
 type DatasetKey = { tier: EloBracket; name: "30-days" | "current-patch" };
 
 const DATASET_BASE_URL =
     import.meta.env.VITE_DATASET_BASE_URL || "https://bucket.draftgap.com";
+
+const datasetCacheKey = ({ tier, name }: DatasetKey) =>
+    `v${DATASET_VERSION}/${tier}/${name}`;
 
 const fetchDataset = async ({ tier, name }: DatasetKey) => {
     try {
@@ -34,24 +42,45 @@ const fetchDataset = async ({ tier, name }: DatasetKey) => {
 function createDatasetContext() {
     const { config } = useUser();
 
-    const [dataset] = createResource(
-        () => ({ tier: config.eloBracket, name: "current-patch" as const }),
-        fetchDataset,
-    );
+    pruneDatasetCache(`v${DATASET_VERSION}/`);
 
-    const [dataset30Days] = createResource(
-        () => ({ tier: config.eloBracket, name: "30-days" as const }),
-        fetchDataset,
-    );
+    // Serve the cached copy instantly (if any) and refresh it from the
+    // network in the background, so startup never waits on the download.
+    function createCachedDatasetResource(name: DatasetKey["name"]) {
+        let requestId = 0;
+        const [resource, { mutate }] = createResource(
+            () => ({ tier: config.eloBracket, name }),
+            async (key: DatasetKey) => {
+                const id = ++requestId;
+                const cached = await getCachedDataset(datasetCacheKey(key));
+
+                const refresh = fetchDataset(key).then(async (fresh) => {
+                    if (fresh)
+                        await setCachedDataset(datasetCacheKey(key), fresh);
+                    return fresh;
+                });
+
+                if (!cached) return refresh;
+
+                refresh.then((fresh) => {
+                    // Drop the response if the elo bracket changed meanwhile
+                    if (fresh && id === requestId) mutate(() => fresh);
+                });
+                return cached;
+            },
+        );
+        return resource;
+    }
+
+    const dataset = createCachedDatasetResource("current-patch");
+    const dataset30Days = createCachedDatasetResource("30-days");
 
     const isLoaded = () =>
         dataset() !== undefined && dataset30Days() !== undefined;
 
     createEffect(() => {
         (window as any).DRAFTGAP_DEBUG = (window as any).DRAFTGAP_DEBUG || {};
-        // eslint-disable-next-line solid/reactivity
         (window as any).DRAFTGAP_DEBUG.dataset = dataset;
-        // eslint-disable-next-line solid/reactivity
         (window as any).DRAFTGAP_DEBUG.dataset30Days = dataset30Days;
     });
 
