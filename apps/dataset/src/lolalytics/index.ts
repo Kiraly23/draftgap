@@ -95,8 +95,12 @@ export async function getChampionDataFromLolalytics(
     });
     roleData = [[mainRole, [championData, champion2Data]], ...roleData];
 
+    // tags and attackRange are Riot's raw shape; they are published under
+    // `attributes` instead, so they must not leak in twice.
+    const { tags: _tags, attackRange: _attackRange, ...championIdentity } = champion;
+
     const model: ChampionData = {
-        ...champion,
+        ...championIdentity,
         statsByRole: Object.fromEntries(
             roleData.map(([role, data]) => {
                 if (!data || data[0].header.n === 0) {

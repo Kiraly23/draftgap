@@ -12,6 +12,10 @@ export type RiotChampion = {
     key: string;
     name: string;
     i18n: Record<string, { name: string }>;
+    /** Riot's classes: Fighter, Tank, Mage, Marksman, Assassin, Support. */
+    tags: string[];
+    /** Base attack range, which separates melee from ranged. */
+    attackRange: number;
 };
 
 export async function getChampions(version: string, locale = "en_US") {
@@ -24,6 +28,10 @@ export async function getChampions(version: string, locale = "en_US") {
         id: v.id,
         key: v.key,
         name: v.name,
+        // Structural facts about the champion, published with the data so the
+        // client never has to hardcode what a champion is
+        tags: (v.tags ?? []) as string[],
+        attackRange: (v.stats?.attackrange ?? 0) as number,
     }));
 }
 

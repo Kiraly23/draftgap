@@ -11,6 +11,7 @@ import type {
     RunePathData,
 } from "@draftgap/core/src/models/dataset/RuneData";
 import { storeDataset } from "./storage/storage";
+import { estimatePriorGames } from "@draftgap/core/src/risk/empirical-prior";
 import {
     getVersions,
     getChampions,
@@ -120,6 +121,29 @@ async function main() {
             summonerSpells,
             eloBracket,
         );
+
+        // How much to trust duo and matchup data is a property of the meta, so
+        // it is measured here and shipped with the data rather than hardcoded
+        // in the client. Must run before the matchup data is stripped out.
+        const { priorGames, matchup, duo } = estimatePriorGames(dataset30days);
+        dataset30days.priorGames = priorGames;
+        datasetCurrentPatch.priorGames = priorGames;
+
+        console.log(
+            `Prior games for ${eloBracket}: matchup ${priorGames.matchup ?? "n/a"}, duo ${priorGames.duo ?? "n/a"}`,
+        );
+        for (const [label, estimate] of [
+            ["matchup", matchup],
+            ["duo", duo],
+        ] as const) {
+            if (!estimate) {
+                console.log(`  ${label}: no signal above the noise`);
+                continue;
+            }
+            console.log(
+                `  ${label}: true spread ${estimate.trueSpread.toFixed(1)} rating points, ${(estimate.signalShare * 100).toFixed(1)}% of the observed spread is real (${estimate.cells} cells)`,
+            );
+        }
 
         deleteDatasetMatchupSynergyData(datasetCurrentPatch);
 
@@ -262,7 +286,13 @@ async function getDataset(
                 continue;
             }
 
-            dataset.championData[champion.key] = champion;
+            dataset.championData[champion.key] = {
+                ...champion,
+                // Class and range come from Riot, not from lolalytics, and let
+                // the client reason about team structure without hardcoding
+                // what each champion is.
+                attributes: { tags: c.tags, attackRange: c.attackRange },
+            };
         }
     }
 
