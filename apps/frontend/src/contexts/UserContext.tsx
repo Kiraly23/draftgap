@@ -8,7 +8,10 @@ import {
 import { createStore } from "solid-js/store";
 import { Role } from "@draftgap/core/src/models/Role";
 import { DraftGapConfig } from "@draftgap/core/src/models/user/Config";
-import { DEFAULT_ELO_BRACKET } from "@draftgap/core/src/models/rank/elo-bracket";
+import {
+    DEFAULT_ELO_BRACKET,
+    isEloBracket,
+} from "@draftgap/core/src/models/rank/elo-bracket";
 import { PersonalStats } from "@draftgap/core/src/draft/personal-stats";
 
 type FavouritePick = `${string}:${Role}`;
@@ -98,6 +101,11 @@ function createConfig() {
     const [config, setConfig] = createStore<DraftGapConfig>({
         ...DEFAULT_CONFIG,
         ...partialInitialConfig,
+        // A bracket that has since been dropped would otherwise stay selected
+        // with no way to change it, since the settings only offer current ones
+        eloBracket: isEloBracket(partialInitialConfig.eloBracket)
+            ? partialInitialConfig.eloBracket
+            : DEFAULT_ELO_BRACKET,
     });
     createEffect(() => {
         localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
