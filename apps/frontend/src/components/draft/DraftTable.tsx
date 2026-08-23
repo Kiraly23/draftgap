@@ -38,8 +38,15 @@ import { Dialog } from "../common/Dialog";
 import { ChampionDraftAnalysisDialog } from "../dialogs/ChampionDraftAnalysisDialog";
 import { Team } from "@draftgap/core/src/models/Team";
 import { championName } from "../../utils/i18n";
-import { winrateToRating } from "@draftgap/core/src/rating/ratings";
-import { SuggestionReasons } from "./SuggestionReasons";
+import {
+    ratingToWinrate,
+    winrateToRating,
+} from "@draftgap/core/src/rating/ratings";
+import {
+    SuggestionReasons,
+    type SuggestionReasonLine,
+} from "./SuggestionReasons";
+import { explainSuggestion } from "@draftgap/core/src/draft/explain";
 import { tooltip } from "../../directives/tooltip";
 // eslint-disable-next-line
 tooltip;
@@ -277,6 +284,41 @@ export default function DraftTable() {
             recommended?.championKey === suggestion.championKey &&
             recommended?.role === suggestion.role
         );
+    };
+
+    /**
+     * Resolved here rather than inside the tooltip: the directive evaluates its
+     * content lazily, in a mouseenter handler with no owner, where a context
+     * lookup throws. Reading signals there is fine; looking up a context is not.
+     */
+    const reasonLinesFor = (suggestion: Suggestion): SuggestionReasonLine[] => {
+        const championData = dataset()?.championData;
+        if (!championData) return [];
+
+        const nameOf = (championKey: string) => {
+            const champion = championData[championKey];
+            return champion ? championName(champion, config) : championKey;
+        };
+
+        return explainSuggestion(suggestion, { limit: 4 }).map((reason) => {
+            const label =
+                reason.kind === "champion"
+                    ? "Force propre"
+                    : `${
+                          reason.kind === "duo"
+                              ? "Avec"
+                              : reason.rating >= 0
+                                ? "Bat"
+                                : "Perd contre"
+                      } ${nameOf(reason.otherChampionKey)} ${
+                          displayNameByRole[reason.otherRole]
+                      }`;
+
+            return {
+                label,
+                points: (ratingToWinrate(reason.rating) - 0.5) * 100,
+            };
+        });
     };
 
     const isTiedWithBest = (suggestion: Suggestion) =>
@@ -525,7 +567,9 @@ export default function DraftTable() {
                     // @ts-ignore
                     use:tooltip={{
                         content: (
-                            <SuggestionReasons suggestion={info.row.original} />
+                            <SuggestionReasons
+                                reasons={reasonLinesFor(info.row.original)}
+                            />
                         ),
                     }}
                 >
