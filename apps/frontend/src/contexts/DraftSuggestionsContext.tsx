@@ -9,11 +9,13 @@ import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDataset } from "./DatasetContext";
 import { useUser } from "./UserContext";
 import { useDraftFilters } from "./DraftFiltersContext";
+import { useDraft } from "./DraftContext";
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
     const { config } = useUser();
     const { roleFilter } = useDraftFilters();
+    const { bans } = useDraft();
     const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
         useDraftAnalysis();
 
@@ -36,10 +38,13 @@ export function createDraftSuggestionsContext() {
             forComps[0].comp,
             againstComps[0].comp,
             draftAnalysisConfig(),
-            // Spend the budget on the rows the role filter actually shows
-            role === undefined
-                ? undefined
-                : { eligible: (suggestion) => suggestion.role === role },
+            {
+                // Spend the budget on the rows the role filter actually shows
+                ...(role === undefined
+                    ? {}
+                    : { eligible: (s: Suggestion) => s.role === role }),
+                bans,
+            },
         );
     };
 

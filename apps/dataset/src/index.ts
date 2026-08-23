@@ -11,6 +11,7 @@ import type {
     RunePathData,
 } from "@draftgap/core/src/models/dataset/RuneData";
 import { storeDataset } from "./storage/storage";
+import { getChampionsChangedThisPatch } from "./patch-changes";
 import { estimatePriorGames } from "@draftgap/core/src/risk/empirical-prior";
 import {
     getVersions,
@@ -102,6 +103,10 @@ async function main() {
         },
     }));
 
+    // A champion changed in this patch is a different champion from the one the
+    // 30-day window measured, so the analysis should lean on its history less.
+    const changedChampions = await getChampionsChangedThisPatch(currentVersion);
+
     for (const eloBracket of EloBracket) {
         console.log("Building dataset for elo bracket", eloBracket);
 
@@ -112,6 +117,7 @@ async function main() {
             items,
             summonerSpells,
             eloBracket,
+            changedChampions,
         );
         const dataset30days = await getDataset(
             "30",
@@ -120,6 +126,7 @@ async function main() {
             items,
             summonerSpells,
             eloBracket,
+            changedChampions,
         );
 
         // How much to trust duo and matchup data is a property of the meta, so
@@ -243,6 +250,7 @@ async function getDataset(
     items: Record<string, RiotItem>,
     summonerSpells: Record<string, RiotSummonerSpell>,
     eloBracket: EloBracket,
+    changedChampions?: Set<string>,
 ) {
     console.log("Getting dataset for version", version);
     const dataset: Dataset = {
@@ -291,7 +299,11 @@ async function getDataset(
                 // Class and range come from Riot, not from lolalytics, and let
                 // the client reason about team structure without hardcoding
                 // what each champion is.
-                attributes: { tags: c.tags, attackRange: c.attackRange },
+                attributes: {
+                    tags: c.tags,
+                    attackRange: c.attackRange,
+                    changedThisPatch: changedChampions?.has(c.key),
+                },
             };
         }
     }

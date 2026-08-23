@@ -10,6 +10,12 @@ export type ChampionAttributes = {
     tags: string[];
     /** Base attack range. */
     attackRange: number;
+    /**
+     * Whether the kit or base stats changed in the current patch. A champion
+     * that was just changed is, for the analysis, a different champion from the
+     * one the 30-day window measured, so its history deserves less weight.
+     */
+    changedThisPatch?: boolean;
 };
 
 /**

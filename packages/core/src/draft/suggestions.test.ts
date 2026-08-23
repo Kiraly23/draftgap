@@ -481,6 +481,72 @@ describe("anticipateEnemyResponse", () => {
         });
     });
 
+    it("never credits the enemy with a banned answer", () => {
+        // Ban the champions the enemy would otherwise answer with
+        const probe = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { candidateCount: 1, responseCount: 3 },
+        );
+        const unbanned = probe[0].anticipatedWinrate!;
+
+        const enemyBest = getSuggestions(
+            dataset,
+            dataset30Days,
+            enemy,
+            new Map([
+                ...team,
+                [suggestions[0].role, suggestions[0].championKey],
+            ]),
+            baseConfig,
+        )
+            .slice(0, 3)
+            .map((s) => s.championKey);
+
+        const withBans = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { candidateCount: 1, responseCount: 3, bans: enemyBest },
+        );
+
+        // Denied their best answers, the enemy hurts you less
+        expect(withBans[0].anticipatedWinrate!).toBeGreaterThan(unbanned);
+    });
+
+    it("ignores bans that are not among the answers", () => {
+        const options = { candidateCount: 2, responseCount: 3 } as const;
+        const plain = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            options,
+        );
+        const irrelevant = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { ...options, bans: ["does-not-exist"] },
+        );
+        expect(irrelevant[0].anticipatedWinrate!).toBeCloseTo(
+            plain[0].anticipatedWinrate!,
+            9,
+        );
+    });
+
     it("does nothing once the enemy team is full", () => {
         const fullEnemy = new Map<Role, string>([
             [Role.Top, "6"],

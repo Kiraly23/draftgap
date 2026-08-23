@@ -16,6 +16,12 @@ export type AnticipationOptions = {
      * returned, in its original order.
      */
     eligible?: (suggestion: Suggestion) => boolean;
+    /**
+     * Champions the enemy cannot answer with. Without this the anticipation
+     * credits them with picks that are banned, which overstates how badly your
+     * candidate can be punished.
+     */
+    bans?: Iterable<string>;
 };
 
 /**
@@ -46,8 +52,10 @@ export function anticipateEnemyResponse(
         candidateCount = 30,
         responseCount = 5,
         eligible,
+        bans,
     }: AnticipationOptions = {},
 ): Suggestion[] {
+    const banned = new Set(bans ?? []);
     if (suggestions.length === 0) return suggestions;
 
     // Nothing to anticipate once the enemy team is full
@@ -71,7 +79,7 @@ export function anticipateEnemyResponse(
             enemyComp,
             allyAfterPick,
             config,
-        );
+        ).filter((response) => !banned.has(response.championKey));
         if (responses.length === 0) continue;
 
         const considered = responses.slice(0, responseCount);

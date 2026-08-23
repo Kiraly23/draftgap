@@ -255,6 +255,18 @@ export function analyzeChampions(
     };
 }
 
+/**
+ * How much the 30-day window is worth for a champion changed in this patch.
+ *
+ * The prior here is not a shrink towards the average, it is the champion's own
+ * 30-day winrate — so for a champion that was just buffed or nerfed, it
+ * describes a champion that no longer exists. Zero would be the principled
+ * answer, but early in a patch the current sample is thin and would swing
+ * wildly, so a quarter still anchors it while letting the new data take over
+ * quickly. Worth fitting with the backtest rather than trusting as it stands.
+ */
+const CHANGED_CHAMPION_PRIOR_SCALE = 0.25;
+
 export function analyzeChampion(
     dataset: Dataset,
     fullDataset: Dataset,
@@ -265,6 +277,10 @@ export function analyzeChampion(
     // Get stats for this patch
     const championData = dataset.championData[championKey];
     const roleData = championData.statsByRole[role];
+
+    if (championData.attributes?.changedThisPatch) {
+        priorGames *= CHANGED_CHAMPION_PRIOR_SCALE;
+    }
 
     // Get stats for the full dataset (30days)
     const fullChampionData = fullDataset.championData[championKey] ?? {
