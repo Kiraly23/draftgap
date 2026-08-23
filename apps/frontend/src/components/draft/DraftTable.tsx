@@ -39,6 +39,10 @@ import { ChampionDraftAnalysisDialog } from "../dialogs/ChampionDraftAnalysisDia
 import { Team } from "@draftgap/core/src/models/Team";
 import { championName } from "../../utils/i18n";
 import { winrateToRating } from "@draftgap/core/src/rating/ratings";
+import { SuggestionReasons } from "./SuggestionReasons";
+import { tooltip } from "../../directives/tooltip";
+// eslint-disable-next-line
+tooltip;
 
 const TIER_ORDER = [
     "S+",
@@ -516,7 +520,15 @@ export default function DraftTable() {
             header: "Winrate",
             accessorFn: (suggestion) => suggestion.draftResult.totalRating,
             cell: (info) => (
-                <div class="flex justify-end">
+                <div
+                    class="flex justify-end"
+                    // @ts-ignore
+                    use:tooltip={{
+                        content: (
+                            <SuggestionReasons suggestion={info.row.original} />
+                        ),
+                    }}
+                >
                     <RatingText
                         rating={info.getValue<number>()}
                         stdError={
