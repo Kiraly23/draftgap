@@ -8,7 +8,11 @@ import {
     analyzeDuo,
     analyzeMatchup,
 } from "./analysis";
-import { resolvePriorGames, resolveWeights } from "./analysis";
+import {
+    matchupPriorGames,
+    resolvePriorGames,
+    resolveWeights,
+} from "./analysis";
 import { ratingToWinrate } from "../rating/ratings";
 import { ratingErrorToWinrateError } from "../rating/uncertainty";
 import { getStats } from "./utils";
@@ -154,7 +158,7 @@ export function getSuggestions(
                         championKey,
                         enemyRole,
                         enemyChampion,
-                        priors.matchup,
+                        matchupPriorGames(priors, role, enemyRole),
                     );
                     matchupDeltaRating += matchupResult.rating;
                     matchupDeltaVariance += matchupResult.ratingStdError ** 2;

@@ -26,9 +26,37 @@ export const priorGamesByRiskLevel: Record<RiskLevel, number> = {
 
 export type PriorGames = {
     champion: number;
+    /** Ally pairs. */
     duo: number;
-    matchup: number;
+    /** Facing the same role: the lane opponent you spend the game next to. */
+    laneMatchup: number;
+    /** Facing a different role, where the two rarely interact directly. */
+    crossMatchup: number;
 };
+
+/**
+ * Datasets published before lane and cross matchups were told apart carry a
+ * single `matchup` value, which stands in for both.
+ */
+export type PublishedPriorGames = Partial<PriorGames> & { matchup?: number };
+
+export function resolvePublishedPriorGames(
+    published: PublishedPriorGames | undefined,
+    reference: PriorGames = REFERENCE_PRIOR_GAMES,
+): PriorGames {
+    return {
+        champion: published?.champion ?? reference.champion,
+        duo: published?.duo ?? reference.duo,
+        laneMatchup:
+            published?.laneMatchup ??
+            published?.matchup ??
+            reference.laneMatchup,
+        crossMatchup:
+            published?.crossMatchup ??
+            published?.matchup ??
+            reference.crossMatchup,
+    };
+}
 
 /**
  * How many games of prior each kind of effect is worth, at medium risk.
@@ -40,11 +68,15 @@ export type PriorGames = {
  *
  * Measured on emerald_plus (30 days), cells with 200+ games:
  *
- *   matchup  true spread 1.43 winrate points, 34% of the observed variation
- *   duo      true spread 0.82 winrate points, 14% of the observed variation
+ *   lane matchup   true spread 2.05 winrate points, 51% of the observed variation
+ *   cross matchup  true spread 1.22 winrate points, 27%
+ *   duo            true spread 0.82 winrate points, 14%
  *
- * Duo effects are both smaller and noisier than matchups, so trusting the two
- * equally — as a single prior did — let far more noise through on duos.
+ * The three differ enough that a single prior mistreated all of them. A lane
+ * opponent is faced for the whole game, and the effect is nearly twice as
+ * strong and twice as trustworthy as a top against a support who barely meet;
+ * summing all 25 matchups at one weight over-shrank the best signal available
+ * and under-shrank the worst.
  *
  * The champion figure is not derived the same way: `analyzeChampion` does not
  * shrink towards 50%, it blends the current patch with the champion's own
@@ -54,7 +86,8 @@ export type PriorGames = {
 export const REFERENCE_PRIOR_GAMES: PriorGames = {
     champion: 1000,
     duo: 3700,
-    matchup: 1200,
+    laneMatchup: 590,
+    crossMatchup: 1670,
 };
 
 /**
@@ -78,7 +111,8 @@ export function getPriorGames(
     return {
         champion: reference.champion * multiplier,
         duo: reference.duo * multiplier,
-        matchup: reference.matchup * multiplier,
+        laneMatchup: reference.laneMatchup * multiplier,
+        crossMatchup: reference.crossMatchup * multiplier,
     };
 }
 

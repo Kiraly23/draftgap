@@ -9,7 +9,7 @@ import {
     DraftResult,
     TermWeights,
 } from "./analysis";
-import { getPriorGames } from "../risk/risk-level";
+import { getPriorGames, resolvePublishedPriorGames } from "../risk/risk-level";
 import { getStats } from "./utils";
 import {
     getMarginalizedSuggestions,
@@ -705,17 +705,45 @@ describe("prior games", () => {
 
         expect(cautious.champion / medium.champion).toBeCloseTo(3, 9);
         expect(cautious.duo / medium.duo).toBeCloseTo(3, 9);
-        expect(cautious.matchup / medium.matchup).toBeCloseTo(3, 9);
+        expect(cautious.laneMatchup / medium.laneMatchup).toBeCloseTo(3, 9);
+        expect(cautious.crossMatchup / medium.crossMatchup).toBeCloseTo(3, 9);
     });
 
     it("trusts duo data less than matchup data", () => {
         // Duo effects are smaller and noisier, so they need a stronger prior
-        const { duo, matchup } = getPriorGames("medium");
-        expect(duo).toBeGreaterThan(matchup);
+        const { duo, laneMatchup, crossMatchup } = getPriorGames("medium");
+        expect(duo).toBeGreaterThan(laneMatchup);
+        expect(duo).toBeGreaterThan(crossMatchup);
+    });
+
+    it("trusts the lane opponent more than a cross-role one", () => {
+        // The lane effect is larger and better measured, so it is shrunk less
+        const { laneMatchup, crossMatchup } = getPriorGames("medium");
+        expect(laneMatchup).toBeLessThan(crossMatchup);
     });
 
     it("keeps the historical champion prior at medium risk", () => {
         expect(getPriorGames("medium").champion).toBe(1000);
+    });
+
+    it("reads a legacy dataset's single matchup prior for both", () => {
+        const resolved = resolvePublishedPriorGames({
+            matchup: 900,
+            duo: 4000,
+        });
+        expect(resolved.laneMatchup).toBe(900);
+        expect(resolved.crossMatchup).toBe(900);
+        expect(resolved.duo).toBe(4000);
+    });
+
+    it("prefers the split values when a dataset carries them", () => {
+        const resolved = resolvePublishedPriorGames({
+            matchup: 900,
+            laneMatchup: 500,
+            crossMatchup: 1500,
+        });
+        expect(resolved.laneMatchup).toBe(500);
+        expect(resolved.crossMatchup).toBe(1500);
     });
 });
 

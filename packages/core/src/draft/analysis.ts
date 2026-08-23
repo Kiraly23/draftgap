@@ -10,7 +10,8 @@ import {
     RiskLevel,
     getPriorGames,
     PriorGames,
-    REFERENCE_PRIOR_GAMES,
+    PublishedPriorGames,
+    resolvePublishedPriorGames,
 } from "../risk/risk-level";
 import { addStats, averageStats } from "../stats";
 import { getStats } from "./utils";
@@ -62,7 +63,7 @@ export interface AnalyzeDraftConfig {
      * them. The defaults are derived from the dataset, so this exists to
      * re-derive or backtest them, not for day-to-day use.
      */
-    priorGames?: Partial<PriorGames>;
+    priorGames?: PublishedPriorGames;
     /**
      * Your own results, applied only to the champion being suggested — the
      * question is how *you* would do on it, not how your locked-in teammates do.
@@ -76,10 +77,10 @@ export const resolveWeights = (config: AnalyzeDraftConfig): TermWeights => ({
 });
 
 export const resolvePriorGames = (config: AnalyzeDraftConfig): PriorGames =>
-    getPriorGames(config.riskLevel, {
-        ...REFERENCE_PRIOR_GAMES,
-        ...config.priorGames,
-    });
+    getPriorGames(
+        config.riskLevel,
+        resolvePublishedPriorGames(config.priorGames),
+    );
 
 const emptyChampionsResult = (): AnalyzeChampionsResult => ({
     championResults: [],
@@ -106,12 +107,7 @@ export function analyzeDraft(
 
     const allyDuoRating = analyzeDuos(fullDataset, team, priors.duo);
     const enemyDuoRating = analyzeDuos(fullDataset, enemy, priors.duo);
-    const matchupRating = analyzeMatchups(
-        fullDataset,
-        team,
-        enemy,
-        priors.matchup,
-    );
+    const matchupRating = analyzeMatchups(fullDataset, team, enemy, priors);
 
     const totalRating =
         weights.champion *
@@ -469,6 +465,17 @@ export type AnalyzeMatchupsResult = {
     ratingVariance: number;
 };
 
+/**
+ * The lane opponent is faced all game; a top against a support barely meet. The
+ * two carry effects of different size and reliability, so they are shrunk by
+ * different amounts.
+ */
+export const matchupPriorGames = (
+    priors: Pick<PriorGames, "laneMatchup" | "crossMatchup">,
+    allyRole: Role,
+    enemyRole: Role,
+) => (allyRole === enemyRole ? priors.laneMatchup : priors.crossMatchup);
+
 export function analyzeMatchup(
     dataset: Dataset,
     allyRole: Role,
@@ -545,7 +552,7 @@ export function analyzeMatchups(
     dataset: Dataset,
     team: Map<Role, string>,
     enemy: Map<Role, string>,
-    priorGames: number,
+    priorGames: Pick<PriorGames, "laneMatchup" | "crossMatchup">,
 ): AnalyzeMatchupsResult {
     const matchupResults: AnalyzeMatchupResult[] = [];
     let totalRating = 0;
@@ -559,7 +566,7 @@ export function analyzeMatchups(
                 allyChampionKey,
                 enemyRole,
                 enemyChampionKey,
-                priorGames,
+                matchupPriorGames(priorGames, allyRole, enemyRole),
             );
 
             matchupResults.push(matchupResult);

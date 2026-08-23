@@ -121,7 +121,7 @@ const expectedPrior = (spread: number) =>
 describe("estimatePriorGames", () => {
     it("recovers a known spread of effects", () => {
         const spread = 20;
-        const { matchup, duo } = estimatePriorGames(
+        const { laneMatchup: matchup, duo } = estimatePriorGames(
             createDatasetWithKnownSpread(spread, 7),
         );
 
@@ -140,16 +140,16 @@ describe("estimatePriorGames", () => {
         const wide = estimatePriorGames(createDatasetWithKnownSpread(20, 11));
         const narrow = estimatePriorGames(createDatasetWithKnownSpread(8, 11));
 
-        expect(narrow.matchup!.trueSpread).toBeLessThan(
-            wide.matchup!.trueSpread,
+        expect(narrow.laneMatchup!.trueSpread).toBeLessThan(
+            wide.laneMatchup!.trueSpread,
         );
-        expect(narrow.priorGames.matchup!).toBeGreaterThan(
-            wide.priorGames.matchup!,
+        expect(narrow.priorGames.laneMatchup!).toBeGreaterThan(
+            wide.priorGames.laneMatchup!,
         );
     });
 
     it("reports how much of the observed spread is real", () => {
-        const { matchup } = estimatePriorGames(
+        const { laneMatchup: matchup } = estimatePriorGames(
             createDatasetWithKnownSpread(20, 3),
         );
         expect(matchup!.signalShare).toBeGreaterThan(0);
@@ -158,18 +158,18 @@ describe("estimatePriorGames", () => {
 
     it("finds nothing when the effects are pure noise", () => {
         // Every cell has the same true winrate, so all spread is sampling noise
-        const { priorGames, matchup } = estimatePriorGames(
+        const { priorGames, laneMatchup: matchup } = estimatePriorGames(
             createDatasetWithKnownSpread(0, 5),
         );
         expect(matchup).toBeUndefined();
-        expect(priorGames.matchup).toBeUndefined();
+        expect(priorGames.laneMatchup).toBeUndefined();
     });
 
     it("leaves only a small residual on data with no effect", () => {
         // The noise term is an approximation, so it never subtracts quite all
         // of the noise. This pins how much it leaves behind, since that residual
         // is what the signal floor has to clear.
-        const { matchup } = estimatePriorGames(
+        const { laneMatchup: matchup } = estimatePriorGames(
             createDatasetWithKnownSpread(0, 5),
             { minSignalShare: 0 },
         );
@@ -186,7 +186,7 @@ describe("estimatePriorGames", () => {
         }
 
         const { priorGames } = estimatePriorGames(dataset);
-        expect(priorGames.matchup).toBeUndefined();
+        expect(priorGames.laneMatchup).toBeUndefined();
         expect(priorGames.duo).toBeUndefined();
     });
 
@@ -195,9 +195,9 @@ describe("estimatePriorGames", () => {
             createDatasetWithKnownSpread(1, 13),
             { bounds: { min: 100, max: 5000 } },
         );
-        if (priorGames.matchup !== undefined) {
-            expect(priorGames.matchup).toBeLessThanOrEqual(5000);
-            expect(priorGames.matchup).toBeGreaterThanOrEqual(100);
+        if (priorGames.laneMatchup !== undefined) {
+            expect(priorGames.laneMatchup).toBeLessThanOrEqual(5000);
+            expect(priorGames.laneMatchup).toBeGreaterThanOrEqual(100);
         }
     });
 });

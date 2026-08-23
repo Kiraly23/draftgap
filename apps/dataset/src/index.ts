@@ -132,15 +132,17 @@ async function main() {
         // How much to trust duo and matchup data is a property of the meta, so
         // it is measured here and shipped with the data rather than hardcoded
         // in the client. Must run before the matchup data is stripped out.
-        const { priorGames, matchup, duo } = estimatePriorGames(dataset30days);
+        const { priorGames, laneMatchup, crossMatchup, duo } =
+            estimatePriorGames(dataset30days);
         dataset30days.priorGames = priorGames;
         datasetCurrentPatch.priorGames = priorGames;
 
         console.log(
-            `Prior games for ${eloBracket}: matchup ${priorGames.matchup ?? "n/a"}, duo ${priorGames.duo ?? "n/a"}`,
+            `Prior games for ${eloBracket}: lane matchup ${priorGames.laneMatchup ?? "n/a"}, cross matchup ${priorGames.crossMatchup ?? "n/a"}, duo ${priorGames.duo ?? "n/a"}`,
         );
         for (const [label, estimate] of [
-            ["matchup", matchup],
+            ["lane matchup", laneMatchup],
+            ["cross matchup", crossMatchup],
             ["duo", duo],
         ] as const) {
             if (!estimate) {

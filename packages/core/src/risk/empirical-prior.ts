@@ -90,6 +90,9 @@ function estimatePrior(
 /**
  * Reference priors for the duo and matchup terms, measured on a dataset.
  *
+ * Matchups are split by whether the two champions share a role, because the
+ * lane opponent carries a markedly stronger and more reliable effect.
+ *
  * The champion term is deliberately absent: `analyzeChampion` does not shrink
  * towards 50%, it blends the current patch with the champion's own 30-day
  * winrate. That is a recency tradeoff rather than a shrinkage, and this method
@@ -108,10 +111,12 @@ export function estimatePriorGames(
     }: EmpiricalPriorOptions = {},
 ): {
     priorGames: Partial<PriorGames>;
-    matchup?: EmpiricalPriorEstimate;
+    laneMatchup?: EmpiricalPriorEstimate;
+    crossMatchup?: EmpiricalPriorEstimate;
     duo?: EmpiricalPriorEstimate;
 } {
-    const matchups: Observation[] = [];
+    const laneMatchups: Observation[] = [];
+    const crossMatchups: Observation[] = [];
     const duos: Observation[] = [];
 
     for (const [key, champion] of Object.entries(dataset.championData)) {
@@ -157,18 +162,29 @@ export function estimatePriorGames(
                     }
                 };
 
-                collect(roleData.matchup[otherRole], matchups, -1);
+                // A lane opponent is faced all game; a top against a
+                // support barely meet, and the effects differ in both size and
+                // reliability, so they are estimated apart.
+                collect(
+                    roleData.matchup[otherRole],
+                    role === otherRole ? laneMatchups : crossMatchups,
+                    -1,
+                );
                 collect(roleData.synergy[otherRole], duos, 1);
             }
         }
     }
 
-    const matchup = estimatePrior(matchups, bounds, minSignalShare);
+    const laneMatchup = estimatePrior(laneMatchups, bounds, minSignalShare);
+    const crossMatchup = estimatePrior(crossMatchups, bounds, minSignalShare);
     const duo = estimatePrior(duos, bounds, minSignalShare);
 
     const priorGames: Partial<PriorGames> = {};
-    if (matchup) priorGames.matchup = Math.round(matchup.priorGames);
+    if (laneMatchup)
+        priorGames.laneMatchup = Math.round(laneMatchup.priorGames);
+    if (crossMatchup)
+        priorGames.crossMatchup = Math.round(crossMatchup.priorGames);
     if (duo) priorGames.duo = Math.round(duo.priorGames);
 
-    return { priorGames, matchup, duo };
+    return { priorGames, laneMatchup, crossMatchup, duo };
 }
