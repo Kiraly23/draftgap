@@ -84,3 +84,29 @@ export function explainSuggestion(
         .sort((a, b) => Math.abs(b.rating) - Math.abs(a.rating))
         .slice(0, limit);
 }
+
+/**
+ * The thinnest evidence a suggestion rests on, given the draft as it stands.
+ *
+ * A champion's own sample says nothing about the pairings, and those are what
+ * the estimate actually turns on once champions are picked: each is a separate
+ * cell, far sparser than the champion's total. The weakest of them bounds how
+ * much the whole thing can be trusted.
+ *
+ * Returns undefined when nothing is picked yet and there are no pairings, which
+ * leaves the champion's own sample as the only thing to report.
+ */
+export function thinnestPairingSample(
+    suggestion: Suggestion,
+): { games: number; pairings: number } | undefined {
+    const pairings = explainSuggestion(suggestion, {
+        limit: Number.POSITIVE_INFINITY,
+    }).filter((reason) => reason.kind !== "champion");
+
+    if (pairings.length === 0) return undefined;
+
+    return {
+        games: Math.min(...pairings.map((pairing) => pairing.games)),
+        pairings: pairings.length,
+    };
+}

@@ -46,7 +46,10 @@ import {
     suggestionReasons,
     type SuggestionReasonLine,
 } from "./SuggestionReasons";
-import { explainSuggestion } from "@draftgap/core/src/draft/explain";
+import {
+    explainSuggestion,
+    thinnestPairingSample,
+} from "@draftgap/core/src/draft/explain";
 import { tooltip } from "../../directives/tooltip";
 // eslint-disable-next-line
 tooltip;
@@ -487,10 +490,16 @@ export default function DraftTable() {
                     suggestion.role
                 ]?.games ?? 0,
             cell: (info) => {
+                const suggestion = info.row.original;
                 const patchGames = info.getValue<number>();
                 const historyGames =
-                    dataset30Days()?.championData[info.row.original.championKey]
-                        ?.statsByRole[info.row.original.role]?.games ?? 0;
+                    dataset30Days()?.championData[suggestion.championKey]
+                        ?.statsByRole[suggestion.role]?.games ?? 0;
+
+                // Once champions are picked the estimate turns on the pairings,
+                // which are far sparser than the champion's own total
+                const pairing = thinnestPairingSample(suggestion);
+                const support = pairing?.games ?? historyGames;
 
                 return (
                     <div
@@ -500,9 +509,10 @@ export default function DraftTable() {
                             content: (
                                 <span>
                                     {Math.round(patchGames)} parties sur ce
-                                    patch, {Math.round(historyGames)} sur 30
-                                    jours. Le winrate du champion vient du patch
-                                    courant, les matchups et duos des 30 jours.
+                                    patch pour le winrate du champion.{" "}
+                                    {pairing
+                                        ? `Le plus mince des ${pairing.pairings} appariements avec la draft actuelle en compte ${Math.round(pairing.games)}.`
+                                        : `${Math.round(historyGames)} sur 30 jours ; les appariements apparaitront quand des champions seront pick.`}
                                 </span>
                             ),
                         }}
@@ -518,7 +528,7 @@ export default function DraftTable() {
                             {formatGames(patchGames)}
                         </span>
                         <span class="text-neutral-600 text-[0.7em]">
-                            / {formatGames(historyGames)}
+                            / {formatGames(support)}
                         </span>
                     </div>
                 );

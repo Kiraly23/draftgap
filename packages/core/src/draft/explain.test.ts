@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Role } from "../models/Role";
-import { explainSuggestion } from "./explain";
+import { explainSuggestion, thinnestPairingSample } from "./explain";
 import { Suggestion } from "./suggestions";
 
 const championResult = (championKey: string, role: Role, rating: number) => ({
@@ -128,5 +128,30 @@ describe("explainSuggestion", () => {
         expect(
             explainSuggestion(createSuggestion(), { limit: 2 }),
         ).toHaveLength(2);
+    });
+});
+
+describe("thinnestPairingSample", () => {
+    it("reports the sparsest pairing and how many there are", () => {
+        const sample = thinnestPairingSample(createSuggestion())!;
+
+        // Two matchups and one duo, all at 200 games in the fixture
+        expect(sample.pairings).toBe(3);
+        expect(sample.games).toBe(200);
+    });
+
+    it("returns nothing when no champion is picked yet", () => {
+        const suggestion = createSuggestion();
+        suggestion.draftResult.matchupRating.matchupResults = [];
+        suggestion.draftResult.allyDuoRating.duoResults = [];
+
+        expect(thinnestPairingSample(suggestion)).toBeUndefined();
+    });
+
+    it("is bounded by the weakest pairing, not the average", () => {
+        const suggestion = createSuggestion();
+        suggestion.draftResult.matchupRating.matchupResults[0].games = 12;
+
+        expect(thinnestPairingSample(suggestion)!.games).toBe(12);
     });
 });
