@@ -43,7 +43,7 @@ import {
     winrateToRating,
 } from "@draftgap/core/src/rating/ratings";
 import {
-    SuggestionReasons,
+    suggestionReasons,
     type SuggestionReasonLine,
 } from "./SuggestionReasons";
 import { explainSuggestion } from "@draftgap/core/src/draft/explain";
@@ -68,13 +68,20 @@ const TIER_ORDER = [
     "D",
     "D-",
 ];
+/** Sample sizes run from a handful to hundreds of thousands, so they are
+ * shortened to stay readable in a column. */
+function formatGames(games: number) {
+    if (games >= 1000) return `${Math.round(games / 1000)}k`;
+    return String(Math.round(games));
+}
+
 function getTierRank(tier: string) {
     const index = TIER_ORDER.indexOf(tier);
     return index === -1 ? TIER_ORDER.length : index;
 }
 
 export default function DraftTable() {
-    const { dataset } = useDataset();
+    const { dataset, dataset30Days } = useDataset();
     const { selection, pickChampion, select, bans, ownedChampions } =
         useDraft();
     const {
@@ -474,6 +481,50 @@ export default function DraftTable() {
             },
         },
         {
+            header: "Games",
+            accessorFn: (suggestion) =>
+                dataset()!.championData[suggestion.championKey]?.statsByRole[
+                    suggestion.role
+                ]?.games ?? 0,
+            cell: (info) => {
+                const patchGames = info.getValue<number>();
+                const historyGames =
+                    dataset30Days()?.championData[info.row.original.championKey]
+                        ?.statsByRole[info.row.original.role]?.games ?? 0;
+
+                return (
+                    <div
+                        class="flex justify-end items-baseline gap-1"
+                        // @ts-ignore
+                        use:tooltip={{
+                            content: (
+                                <span>
+                                    {Math.round(patchGames)} parties sur ce
+                                    patch, {Math.round(historyGames)} sur 30
+                                    jours. Le winrate du champion vient du patch
+                                    courant, les matchups et duos des 30 jours.
+                                </span>
+                            ),
+                        }}
+                    >
+                        <span
+                            classList={{
+                                // A fresh patch has barely any games yet, which
+                                // is why the estimate leans on the longer window
+                                "text-yellow-500": patchGames < 500,
+                                "text-neutral-400": patchGames >= 500,
+                            }}
+                        >
+                            {formatGames(patchGames)}
+                        </span>
+                        <span class="text-neutral-600 text-[0.7em]">
+                            / {formatGames(historyGames)}
+                        </span>
+                    </div>
+                );
+            },
+        },
+        {
             header: "Lane Matchup",
             accessorFn: (suggestion) => {
                 const match =
@@ -566,10 +617,8 @@ export default function DraftTable() {
                     class="flex justify-end"
                     // @ts-ignore
                     use:tooltip={{
-                        content: (
-                            <SuggestionReasons
-                                reasons={reasonLinesFor(info.row.original)}
-                            />
+                        content: suggestionReasons(
+                            reasonLinesFor(info.row.original),
                         ),
                     }}
                 >

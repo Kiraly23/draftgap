@@ -1,3 +1,5 @@
+import { JSX } from "solid-js";
+
 export type SuggestionReasonLine = {
     label: string;
     /** Contribution in winrate points; positive helps. */
@@ -12,17 +14,24 @@ export type SuggestionReasonLine = {
  * champion look identical. Showing the terms tells them apart — and the matchup
  * knowledge outlasts the draft, which the winrate alone never teaches.
  *
- * Deliberately free of context hooks and reactive primitives: the tooltip
+ * A plain function rather than a component, and deliberately so: the tooltip
  * directive evaluates its content lazily, inside a mouseenter handler and so
- * outside any owner, where `useContext` finds nothing. The caller resolves
- * everything while it still can and passes plain strings.
+ * outside any owner, where `useContext` finds nothing and a reactive primitive
+ * would never be disposed. The caller resolves everything while it still can
+ * and passes plain strings; this only assembles them.
  */
-export function SuggestionReasons(props: { reasons: SuggestionReasonLine[] }) {
-    if (props.reasons.length === 0) return <span>Pas de détail</span>;
+export function suggestionReasons(
+    reasons: SuggestionReasonLine[],
+): JSX.Element {
+    if (reasons.length === 0) return <span>Pas de détail</span>;
 
     return (
         <div class="flex flex-col gap-0.5 text-left">
-            {props.reasons.map((reason) => (
+            {/* Not <For />: the list is built once per hover and never
+                changes, and a reactive primitive created here would have no
+                owner to dispose it. */}
+            {/* eslint-disable-next-line solid/prefer-for */}
+            {reasons.map((reason) => (
                 <div class="flex justify-between gap-4 whitespace-nowrap">
                     <span>{reason.label}</span>
                     <span
