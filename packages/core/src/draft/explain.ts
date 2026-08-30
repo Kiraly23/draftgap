@@ -18,6 +18,25 @@ export type SuggestionReason =
       };
 
 /**
+ * The suggested champion's own contribution, before any pairing.
+ *
+ * This is the champion measured alone in its role — the current patch blended
+ * with its 30-day winrate, and your own record on it when personal stats are
+ * on. Every other term in the draft describes a pairing rather than the
+ * champion, so this is the only one that still means something outside of it.
+ *
+ * Absent when champion winrates are switched off entirely, in which case the
+ * analysis has no opinion on the champion by itself.
+ */
+export function championTerm(suggestion: Suggestion) {
+    const { championKey, role, draftResult } = suggestion;
+
+    return draftResult.allyChampionRating.championResults.find(
+        (result) => result.championKey === championKey && result.role === role,
+    );
+}
+
+/**
  * What actually drives a suggestion's score.
  *
  * The rating is assembled from a champion term and one term per pairing, then
@@ -40,9 +59,7 @@ export function explainSuggestion(
     const { championKey, role, draftResult } = suggestion;
     const reasons: SuggestionReason[] = [];
 
-    const champion = draftResult.allyChampionRating.championResults.find(
-        (result) => result.championKey === championKey && result.role === role,
-    );
+    const champion = championTerm(suggestion);
     if (champion) {
         reasons.push({
             kind: "champion",

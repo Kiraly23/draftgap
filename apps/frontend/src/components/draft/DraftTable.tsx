@@ -47,40 +47,21 @@ import {
     type SuggestionReasonLine,
 } from "./SuggestionReasons";
 import {
+    championTerm,
     explainSuggestion,
     thinnestPairingSample,
 } from "@draftgap/core/src/draft/explain";
+import { ratingToTier } from "@draftgap/core/src/draft/tier";
+import { formatRating, getRatingClass } from "../../utils/rating";
 import { tooltip } from "../../directives/tooltip";
 // eslint-disable-next-line
 tooltip;
 
-const TIER_ORDER = [
-    "S+",
-    "S",
-    "S-",
-    "A+",
-    "A",
-    "A-",
-    "B+",
-    "B",
-    "B-",
-    "C+",
-    "C",
-    "C-",
-    "D+",
-    "D",
-    "D-",
-];
 /** Sample sizes run from a handful to hundreds of thousands, so they are
  * shortened to stay readable in a column. */
 function formatGames(games: number) {
     if (games >= 1000) return `${Math.round(games / 1000)}k`;
     return String(Math.round(games));
-}
-
-function getTierRank(tier: string) {
-    const index = TIER_ORDER.indexOf(tier);
-    return index === -1 ? TIER_ORDER.length : index;
 }
 
 export default function DraftTable() {
@@ -469,18 +450,33 @@ export default function DraftTable() {
         },
         {
             header: "Tier",
-            accessorFn: (suggestion) => {
-                const tier =
-                    dataset()!.championData[suggestion.championKey]
-                        ?.statsByRole[suggestion.role]?.tier ?? "";
-                return getTierRank(tier);
-            },
-            sortDescFirst: false,
+            // The champion on its own, which is exactly the term the winrate is
+            // built from — so the two columns can never disagree.
+            accessorFn: (suggestion) =>
+                championTerm(suggestion)?.rating ?? Number.NEGATIVE_INFINITY,
             cell: (info) => {
-                const tier =
-                    dataset()!.championData[info.row.original.championKey]
-                        ?.statsByRole[info.row.original.role]?.tier ?? "";
-                return <div class="flex justify-end">{tier}</div>;
+                const rating = info.getValue<number>();
+
+                return (
+                    <Show
+                        when={Number.isFinite(rating)}
+                        fallback={
+                            <div class="flex justify-end text-neutral-500">
+                                –
+                            </div>
+                        }
+                    >
+                        <div
+                            class={`flex justify-end ${getRatingClass(rating)}`}
+                            // @ts-ignore
+                            use:tooltip={{
+                                content: `${formatRating(rating)}% pour le champion seul dans ce role, patch courant melange avec ses 30 jours. Ne bouge pas avec la draft : c'est la colonne Winrate qui s'en charge, et l'ecart entre les deux dit si le pick est porte par la draft ou par le champion.`,
+                            }}
+                        >
+                            {ratingToTier(rating)}
+                        </div>
+                    </Show>
+                );
             },
         },
         {
