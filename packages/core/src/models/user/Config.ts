@@ -1,6 +1,7 @@
 import { RiskLevel } from "../../risk/risk-level";
 import { TermWeights } from "../../draft/analysis";
 import { EloBracket } from "../rank/elo-bracket";
+import { FocusSettings } from "../../focus/focus-analysis";
 
 export type StatsSite = "op.gg" | "u.gg" | "lolalytics";
 
@@ -58,6 +59,9 @@ export type DraftGapConfig = {
      * global estimate. Lower trusts your sample sooner.
      */
     personalStatsPriorGames: number;
+
+    /** The champion being learned, which gets a view of its own. */
+    focus?: FocusSettings;
 
     // DRAFT SUGGESTIONS
     showFavouritesAtTop: boolean;

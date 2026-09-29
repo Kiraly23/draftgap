@@ -39,6 +39,8 @@ import { useMedia } from "./hooks/useMedia";
 import { buttonVariants } from "./components/common/Button";
 import { cn } from "./utils/style";
 import { LanguageDropdownMenu } from "./components/LanguageMenu";
+import FocusView from "./components/views/focus/FocusView";
+import { championName } from "./utils/i18n";
 
 const App: Component = () => {
     const { config } = useUser();
@@ -61,6 +63,12 @@ const App: Component = () => {
     const [showSettings, setShowSettings] = createSignal(false);
     const [showFAQ, setShowFAQ] = createSignal(false);
     const [showDownloadModal, setShowDownloadModal] = createSignal(false);
+
+    const focusTabLabel = () => {
+        const champion =
+            config.focus && dataset()?.championData[config.focus.championKey];
+        return champion ? `Focus ${championName(champion, config)}` : "Focus";
+    };
 
     const timeAgo = () =>
         dataset()
@@ -121,6 +129,10 @@ const App: Component = () => {
                                             label: "Draft Analysis",
                                             value: "analysis",
                                         },
+                                        {
+                                            label: focusTabLabel(),
+                                            value: "focus",
+                                        },
                                         ...(config.enableBetaFeatures
                                             ? ([
                                                   {
@@ -177,6 +189,13 @@ const App: Component = () => {
                                     when={currentDraftView().type === "builds"}
                                 >
                                     <BuildsView />
+                                </Match>
+                                <Match
+                                    when={currentDraftView().type === "focus"}
+                                >
+                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                        <FocusView />
+                                    </div>
                                 </Match>
                             </Switch>
                         </div>

@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { LcuGame, LcuTimeline } from "@draftgap/core/src/focus/lcu-games";
+import type { DpmBuild } from "@draftgap/core/src/focus/dpm";
 import {
     LolChampSelectChampSelectSession,
     LolChampSelectGridChampions,
@@ -45,19 +47,7 @@ export async function getChampionMastery(): Promise<
 
 export type LcuMatchHistory = {
     games?: {
-        games?: {
-            queueId?: number;
-            participants?: {
-                participantId?: number;
-                championId?: number;
-                stats?: { win?: boolean };
-                timeline?: { lane?: string; role?: string };
-            }[];
-            participantIdentities?: {
-                participantId?: number;
-                player?: { puuid?: string };
-            }[];
-        }[];
+        games?: LcuGame[];
     };
 };
 
@@ -73,4 +63,34 @@ export async function getMatchHistory(
         begIndex,
         endIndex,
     })) as LcuMatchHistory | null;
+}
+
+/** One full game, with all ten participants. */
+export async function getMatch(gameId: number): Promise<LcuGame | null> {
+    return (await invoke("get_match", { gameId })) as LcuGame | null;
+}
+
+/** Minute-by-minute gold, XP and creeps for every participant of a game. */
+export async function getMatchTimeline(
+    gameId: number,
+): Promise<LcuTimeline | null> {
+    return (await invoke("get_match_timeline", { gameId })) as LcuTimeline | null;
+}
+
+/**
+ * Lane figures at 15 minutes from dpm.lol, fetched through the desktop app:
+ * dpm.lol does not answer requests from other origins.
+ */
+export async function getDpmBuild(
+    champion: string,
+    lane: string,
+    tier: string,
+    patch: string,
+): Promise<DpmBuild | null> {
+    return (await invoke("get_dpm_build", {
+        champion,
+        lane,
+        tier,
+        patch,
+    })) as DpmBuild | null;
 }

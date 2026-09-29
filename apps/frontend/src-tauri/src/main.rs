@@ -12,7 +12,10 @@ use tauri::async_runtime::Mutex;
 
 struct AppState {
     lcu_data: Mutex<Option<LcuData>>,
+    /// Talks to the local League client, whose certificate is self-signed.
     client: Client,
+    /// Talks to the internet, so it verifies certificates like any other.
+    web_client: Client,
 }
 
 #[derive(Serialize, Debug)]
@@ -193,15 +196,88 @@ async fn get_match_history(
     .await
 }
 
+/// One full game from the client's history, with all ten participants: the
+/// history list only carries your own.
+#[tauri::command]
+async fn get_match(state: tauri::State<'_, AppState>, game_id: u64) -> Result<Value, String> {
+    get_lcu_response(&state, &format!("lol-match-history/v1/games/{}", game_id)).await
+}
+
+/// Minute-by-minute gold, XP and creeps for every participant of a game.
+#[tauri::command]
+async fn get_match_timeline(
+    state: tauri::State<'_, AppState>,
+    game_id: u64,
+) -> Result<Value, String> {
+    get_lcu_response(
+        &state,
+        &format!("lol-match-history/v1/game-timelines/{}", game_id),
+    )
+    .await
+}
+
+fn is_plain(value: &str, max: usize, allowed: impl Fn(char) -> bool) -> bool {
+    !value.is_empty() && value.len() <= max && value.chars().all(allowed)
+}
+
+/// Lane figures at 15 minutes for one champion, from dpm.lol. Fetched here
+/// rather than from the page because dpm.lol only answers its own origin.
+///
+/// Every argument ends up in the URL, so each is checked against what it can
+/// legitimately be instead of being escaped.
+#[tauri::command]
+async fn get_dpm_build(
+    state: tauri::State<'_, AppState>,
+    champion: String,
+    lane: String,
+    tier: String,
+    patch: String,
+) -> Result<Value, String> {
+    if !is_plain(&champion, 32, |c| c.is_ascii_alphanumeric())
+        || !["top", "jungle", "middle", "bottom", "utility"].contains(&lane.as_str())
+        || !is_plain(&tier, 32, |c| c.is_ascii_lowercase() || c == '_')
+        || !is_plain(&patch, 8, |c| c.is_ascii_digit() || c == '.')
+    {
+        return Err("Invalid dpm.lol request".to_owned());
+    }
+
+    let res = state
+        .web_client
+        .get(format!(
+            "https://dpm.lol/v1/builds/{champion}?lane={lane}&tier={tier}&timeframe={patch}&gameMode=ranked"
+        ))
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach dpm.lol: {e}"))?;
+
+    let status = res.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(Value::Null);
+    }
+    if !status.is_success() {
+        return Err(format!("dpm.lol returned {status}"));
+    }
+
+    res.json()
+        .await
+        .map_err(|e| format!("Could not parse dpm.lol response: {e}"))
+}
+
 fn main() {
     let client = Client::builder()
         .danger_accept_invalid_certs(true)
         .build()
         .expect("Could not build client");
 
+    let web_client = Client::builder()
+        .user_agent("DraftGap (personal draft analyzer)")
+        .build()
+        .expect("Could not build web client");
+
     let state = AppState {
         lcu_data: Mutex::new(None),
         client,
+        web_client,
     };
 
     tauri::Builder::default()
@@ -216,7 +292,10 @@ fn main() {
             get_grid_champions,
             get_pickable_champion_ids,
             get_match_history,
-            get_champion_mastery
+            get_champion_mastery,
+            get_match,
+            get_match_timeline,
+            get_dpm_build
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
