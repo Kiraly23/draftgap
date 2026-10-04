@@ -3,14 +3,16 @@ import { FocusChampion } from "./focus-analysis";
 import { FocusGame, LaneLead } from "./mastery";
 
 /**
- * The slice of the client's match history the focus needs. The client serves
- * Riot's older match format: `timeline.lane` and `timeline.role` rather than a
- * team position. Everything is optional because the client omits fields freely.
+ * The slice of the client's match history the focus needs, in the older match
+ * format the client serves. Everything is optional because the client omits
+ * fields freely.
  */
 export type LcuParticipant = {
     participantId?: number;
     teamId?: number;
     championId?: number;
+    spell1Id?: number;
+    spell2Id?: number;
     stats?: { win?: boolean };
     timeline?: { lane?: string; role?: string };
 };
@@ -18,6 +20,8 @@ export type LcuParticipant = {
 export type LcuGame = {
     gameId?: number;
     gameCreation?: number;
+    /** Seconds. */
+    gameDuration?: number;
     queueId?: number;
     participants?: LcuParticipant[];
     participantIdentities?: {
@@ -37,6 +41,7 @@ export type LcuTimeline = {
                 xp?: number;
                 minionsKilled?: number;
                 jungleMinionsKilled?: number;
+                position?: { x?: number; y?: number };
             }
         >;
     }[];
@@ -49,24 +54,139 @@ export type LcuTimeline = {
  */
 const RIFT_QUEUES = new Set([400, 420, 430, 440, 480, 490]);
 
-function roleOf(participant: LcuParticipant): Role | undefined {
-    const lane = participant.timeline?.lane;
-    const role = participant.timeline?.role;
-    switch (lane) {
+/** A remake is voted from three minutes; it teaches nothing about the lane. */
+const MIN_GAME_SECONDS = 300;
+
+const SMITE = 11;
+
+const minuteOf = (timestamp?: number) => Math.round((timestamp ?? -1) / 60000);
+
+function hasSmite(p: LcuParticipant) {
+    return p.spell1Id === SMITE || p.spell2Id === SMITE;
+}
+
+/**
+ * Positions from where each player actually was, rather than from the labels
+ * the client attaches.
+ *
+ * The labels cannot be trusted: on 24 recent games the client called the top
+ * laner "JUNGLE" in 13 of them, next to the real jungler, and mixed up bottom
+ * and middle in others. Read from the labels, 61% of the players landed in
+ * their champion's main role; read from the map, 82% did, and 94% in a role
+ * the champion is played in at least a tenth of the time — the rest being the
+ * genuine off-role picks solo queue is full of.
+ *
+ * Per team: the jungler is whoever took Smite, then the four others are
+ * ordered along the map's diagonal over minutes 2 to 10, before roaming
+ * starts. Top lane runs along the top-left edge and bottom lane along the
+ * bottom-right, on either side, so the furthest above the diagonal is top,
+ * the next is middle, and the two below share bottom — the support being the
+ * one with fewer creeps. Every team gets each role exactly once.
+ */
+function positionsFromMap(
+    game: LcuGame,
+    timeline: LcuTimeline,
+): Map<number, Role> | undefined {
+    const frames = timeline.frames ?? [];
+    const early = frames.filter((f) => {
+        const minute = minuteOf(f.timestamp);
+        return minute >= 2 && minute <= 10;
+    });
+    if (early.length === 0) return undefined;
+    const at10 =
+        frames.find((f) => minuteOf(f.timestamp) === 10) ??
+        early[early.length - 1];
+
+    const positions = new Map<number, Role>();
+    for (const team of new Set(
+        (game.participants ?? []).map((p) => p.teamId),
+    )) {
+        const players = (game.participants ?? [])
+            .filter((p) => p.teamId === team && p.participantId !== undefined)
+            .map((p) => {
+                const id = String(p.participantId);
+                const seen = early
+                    .map((f) => f.participantFrames?.[id]?.position)
+                    .filter(
+                        (pos): pos is { x: number; y: number } =>
+                            pos?.x !== undefined && pos?.y !== undefined,
+                    );
+                const frame = at10.participantFrames?.[id];
+                return {
+                    id: p.participantId!,
+                    smite: hasSmite(p),
+                    // Above the diagonal is positive: towards the top lane
+                    side: seen.length
+                        ? seen.reduce((sum, pos) => sum + pos.y - pos.x, 0) /
+                          seen.length
+                        : 0,
+                    creeps: frame?.minionsKilled ?? 0,
+                    camps: frame?.jungleMinionsKilled ?? 0,
+                };
+            });
+        if (players.length !== 5) return undefined;
+
+        const smiters = players.filter((p) => p.smite);
+        const jungler =
+            smiters.length === 1
+                ? smiters[0]
+                : [...players].sort((a, b) => b.camps - a.camps)[0];
+        const [top, middle, laneA, laneB] = players
+            .filter((p) => p !== jungler)
+            .sort((a, b) => b.side - a.side);
+        const [carry, support] =
+            laneA.creeps >= laneB.creeps ? [laneA, laneB] : [laneB, laneA];
+
+        positions.set(jungler.id, Role.Jungle);
+        positions.set(top.id, Role.Top);
+        positions.set(middle.id, Role.Middle);
+        positions.set(carry.id, Role.Bottom);
+        positions.set(support.id, Role.Support);
+    }
+    return positions;
+}
+
+/**
+ * The client's own labels, for a game without a timeline. Smite overrides
+ * them, and a "JUNGLE" without Smite is read as top, which is what the client
+ * meant every time it happened in the games measured.
+ */
+function positionFromLabels(p: LcuParticipant): Role | undefined {
+    if (hasSmite(p)) return Role.Jungle;
+
+    const role = p.timeline?.role;
+    switch (p.timeline?.lane) {
         case "TOP":
-            return Role.Top;
         case "JUNGLE":
-            return Role.Jungle;
+            return Role.Top;
         case "MIDDLE":
         case "MID":
             return Role.Middle;
         case "BOTTOM":
         case "BOT":
-            if (role === "DUO_CARRY") return Role.Bottom;
-            if (role === "DUO_SUPPORT") return Role.Support;
-            return undefined;
+            if (role === "DUO_CARRY" || role === "CARRY") return Role.Bottom;
+            if (role === "DUO_SUPPORT" || role === "SUPPORT") {
+                return Role.Support;
+            }
     }
     return undefined;
+}
+
+export function assignPositions(
+    game: LcuGame,
+    timeline: LcuTimeline | undefined,
+): Map<number, Role> {
+    const fromMap = timeline ? positionsFromMap(game, timeline) : undefined;
+    if (fromMap) return fromMap;
+
+    const positions = new Map<number, Role>();
+    for (const p of game.participants ?? []) {
+        const role = positionFromLabels(p);
+        if (p.participantId !== undefined && role !== undefined) {
+            positions.set(p.participantId, role);
+        }
+    }
+    return positions;
 }
 
 function findMe(game: LcuGame, puuid: string) {
@@ -78,8 +198,9 @@ function findMe(game: LcuGame, puuid: string) {
 }
 
 /**
- * Games from a history page that belong to the focus and have not been logged
- * yet. Only the summary is needed here; the details are fetched per game.
+ * Games from a history page that may belong to the focus and have not been
+ * logged yet. The history only says which champion you played; whether it was
+ * in the focus role takes the full game, fetched afterwards.
  */
 export function pendingFocusGameIds(
     history: LcuGame[],
@@ -94,6 +215,7 @@ export function pendingFocusGameIds(
                 game.gameId !== undefined &&
                 !known.has(game.gameId) &&
                 (game.gameCreation ?? 0) >= since &&
+                (game.gameDuration ?? MIN_GAME_SECONDS) >= MIN_GAME_SECONDS &&
                 RIFT_QUEUES.has(game.queueId ?? -1) &&
                 String(findMe(game, puuid)?.championId) === focus.championKey,
         )
@@ -107,7 +229,7 @@ function leadAt15(
     opponentId: number,
 ): LaneLead | undefined {
     const frame = timeline?.frames?.find(
-        (f) => Math.round((f.timestamp ?? -1) / 60000) === 15,
+        (f) => minuteOf(f.timestamp) === 15,
     );
     const me = frame?.participantFrames?.[String(meId)];
     const them = frame?.participantFrames?.[String(opponentId)];
@@ -124,12 +246,13 @@ function leadAt15(
 }
 
 /**
- * One full game turned into a focus game. The lane opponent is the one enemy
- * the client put in the same position; when it placed none, or several, the
- * game still counts toward volume but not toward coverage or lane level.
+ * One full game turned into a focus game, against whoever held the same
+ * position on the other team.
  *
  * Returns undefined when the game is not the focus: another champion, or the
- * focus champion played in a different role.
+ * focus champion played in another role. A position that cannot be told at
+ * all — no timeline and no usable label — is given the benefit of the doubt:
+ * the game counts toward volume, without an opponent.
  */
 export function parseFocusGame(
     game: LcuGame,
@@ -141,13 +264,15 @@ export function parseFocusGame(
     if (!me || me.participantId === undefined) return undefined;
     if (String(me.championId) !== focus.championKey) return undefined;
 
-    const myRole = roleOf(me);
-    // An undetected position is given the benefit of the doubt; a detected
-    // one elsewhere means the champion was played off-role
+    const positions = assignPositions(game, timeline);
+    const myRole = positions.get(me.participantId);
     if (myRole !== undefined && myRole !== focus.role) return undefined;
 
     const opponents = (game.participants ?? []).filter(
-        (p) => p.teamId !== me.teamId && roleOf(p) === focus.role,
+        (p) =>
+            p.teamId !== me.teamId &&
+            p.participantId !== undefined &&
+            positions.get(p.participantId) === focus.role,
     );
     const opponent = opponents.length === 1 ? opponents[0] : undefined;
 

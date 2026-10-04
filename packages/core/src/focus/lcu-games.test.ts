@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Role } from "../models/Role";
 import {
+    assignPositions,
     LcuGame,
     LcuParticipant,
     LcuTimeline,
@@ -9,152 +10,222 @@ import {
 } from "./lcu-games";
 
 const ME = "me-puuid";
+const SMITE = 11;
 const focus = { championKey: "266", role: Role.Top };
 
-const participant = (
-    participantId: number,
-    teamId: number,
-    championId: number,
-    lane: string,
-    role = "SOLO",
-): LcuParticipant => ({
-    participantId,
-    teamId,
-    championId,
-    stats: { win: teamId === 100 },
-    timeline: { lane, role },
-});
+/** Where each position spends the early game, on a map where x = y is mid. */
+const SPOT: Record<Role, { x: number; y: number }> = {
+    [Role.Top]: { x: 1800, y: 9500 },
+    [Role.Jungle]: { x: 5000, y: 5500 },
+    [Role.Middle]: { x: 7000, y: 7200 },
+    [Role.Bottom]: { x: 11000, y: 1600 },
+    [Role.Support]: { x: 10500, y: 1800 },
+};
 
-/** Aatrox top against Darius, with the rest of the lobby filled in. */
-function createGame(overrides: Partial<LcuGame> = {}): LcuGame {
+/** Creeps at 10 minutes by position; the support takes almost none. */
+const CREEPS: Record<Role, number> = {
+    [Role.Top]: 75,
+    [Role.Jungle]: 4,
+    [Role.Middle]: 80,
+    [Role.Bottom]: 82,
+    [Role.Support]: 8,
+};
+
+type Seat = {
+    id: number;
+    team: 100 | 200;
+    champion: number;
+    role: Role;
+    /** What the client claims, which need not match. */
+    label: [string, string];
+};
+
+/**
+ * Aatrox top against Darius. The labels are those the client really sends:
+ * both top laners called "JUNGLE", the bottom lanes "CARRY" and "SUPPORT".
+ */
+const SEATS: Seat[] = [
+    { id: 1, team: 100, champion: 266, role: Role.Top, label: ["JUNGLE", "NONE"] },
+    { id: 2, team: 100, champion: 64, role: Role.Jungle, label: ["JUNGLE", "NONE"] },
+    { id: 3, team: 100, champion: 103, role: Role.Middle, label: ["MIDDLE", "SOLO"] },
+    { id: 4, team: 100, champion: 22, role: Role.Bottom, label: ["BOTTOM", "CARRY"] },
+    { id: 5, team: 100, champion: 412, role: Role.Support, label: ["BOTTOM", "SUPPORT"] },
+    { id: 6, team: 200, champion: 122, role: Role.Top, label: ["JUNGLE", "NONE"] },
+    { id: 7, team: 200, champion: 254, role: Role.Jungle, label: ["JUNGLE", "NONE"] },
+    // The client also swaps lanes: this mid laner is labelled support
+    { id: 8, team: 200, champion: 134, role: Role.Middle, label: ["NONE", "SUPPORT"] },
+    { id: 9, team: 200, champion: 51, role: Role.Bottom, label: ["BOTTOM", "SOLO"] },
+    { id: 10, team: 200, champion: 89, role: Role.Support, label: ["MIDDLE", "SUPPORT"] },
+];
+
+function participant(seat: Seat): LcuParticipant {
+    return {
+        participantId: seat.id,
+        teamId: seat.team,
+        championId: seat.champion,
+        spell1Id: seat.role === Role.Jungle ? SMITE : 4,
+        spell2Id: 14,
+        stats: { win: seat.team === 100 },
+        timeline: { lane: seat.label[0], role: seat.label[1] },
+    };
+}
+
+function createGame(seats = SEATS, overrides: Partial<LcuGame> = {}): LcuGame {
     return {
         gameId: 1,
         gameCreation: 1_000,
+        gameDuration: 1700,
         queueId: 420,
-        participants: [
-            participant(1, 100, 266, "TOP"),
-            participant(2, 100, 64, "JUNGLE", "NONE"),
-            participant(6, 200, 122, "TOP"),
-            participant(7, 200, 51, "BOTTOM", "DUO_CARRY"),
-            participant(8, 200, 412, "BOTTOM", "DUO_SUPPORT"),
-        ],
-        participantIdentities: [
-            { participantId: 1, player: { puuid: ME } },
-            { participantId: 6, player: { puuid: "someone" } },
-        ],
+        participants: seats.map(participant),
+        participantIdentities: seats.map((seat) => ({
+            participantId: seat.id,
+            player: { puuid: seat.id === 1 ? ME : `player-${seat.id}` },
+        })),
         ...overrides,
     };
 }
 
-const frame = (minute: number, me: number, them: number) => ({
-    timestamp: minute * 60000 + 30,
-    participantFrames: {
-        "1": {
-            participantId: 1,
-            totalGold: 5000 + me,
-            xp: 6000 + me,
-            minionsKilled: 110,
-            jungleMinionsKilled: 4,
-        },
-        "6": {
-            participantId: 6,
-            totalGold: 5000 + them,
-            xp: 6000 + them,
-            minionsKilled: 100,
-            jungleMinionsKilled: 0,
-        },
-    },
-});
+/**
+ * A minute-by-minute timeline in which everyone stays in their spot, and the
+ * focus player leads their opponent by `lead` gold and XP at 15.
+ */
+function createTimeline(seats = SEATS, lead = 300): LcuTimeline {
+    return {
+        frames: Array.from({ length: 17 }, (_, minute) => ({
+            timestamp: minute * 60000 + 40,
+            participantFrames: Object.fromEntries(
+                seats.map((seat) => {
+                    const ahead = seat.id === 1 && minute === 15 ? lead : 0;
+                    const scale = minute / 10;
+                    return [
+                        String(seat.id),
+                        {
+                            participantId: seat.id,
+                            position: SPOT[seat.role],
+                            minionsKilled: Math.round(CREEPS[seat.role] * scale),
+                            jungleMinionsKilled:
+                                seat.role === Role.Jungle
+                                    ? Math.round(60 * scale)
+                                    : 0,
+                            totalGold: 500 + minute * 300 + ahead,
+                            xp: minute * 400 + ahead,
+                        },
+                    ];
+                }),
+            ),
+        })),
+    };
+}
 
-const timeline: LcuTimeline = {
-    frames: [frame(14, 0, 0), frame(15, 500, 200), frame(16, 0, 0)],
-};
+describe("assignPositions", () => {
+    it("reads the positions off the map when the labels lie", () => {
+        const positions = assignPositions(createGame(), createTimeline());
+
+        for (const seat of SEATS) {
+            expect(positions.get(seat.id)).toBe(seat.role);
+        }
+    });
+
+    it("gives the jungle to whoever took Smite", () => {
+        // Even with the jungler wandering into the top lane early on
+        const seats = SEATS.map((seat) => seat);
+        const timeline = createTimeline(seats);
+        for (const frame of timeline.frames!) {
+            frame.participantFrames!["2"].position = SPOT[Role.Top];
+        }
+
+        expect(assignPositions(createGame(), timeline).get(2)).toBe(
+            Role.Jungle,
+        );
+    });
+
+    it("tells the bottom lane's carry from its support by their creeps", () => {
+        const positions = assignPositions(createGame(), createTimeline());
+
+        expect(positions.get(4)).toBe(Role.Bottom);
+        expect(positions.get(5)).toBe(Role.Support);
+    });
+
+    it("falls back on the labels, corrected, without a timeline", () => {
+        const positions = assignPositions(createGame(), undefined);
+
+        // "JUNGLE" without Smite is how the client labels the top laner
+        expect(positions.get(1)).toBe(Role.Top);
+        expect(positions.get(2)).toBe(Role.Jungle);
+        expect(positions.get(4)).toBe(Role.Bottom);
+        expect(positions.get(5)).toBe(Role.Support);
+        // An unusable label stays unknown rather than guessed
+        expect(positions.has(8)).toBe(false);
+    });
+});
 
 describe("pendingFocusGameIds", () => {
     it("keeps the new rift games on the focus champion since the focus began", () => {
         const history = [
-            createGame({ gameId: 1 }),
+            createGame(SEATS, { gameId: 1 }),
             // Before the focus
-            createGame({ gameId: 2, gameCreation: 10 }),
+            createGame(SEATS, { gameId: 2, gameCreation: 10 }),
             // ARAM
-            createGame({ gameId: 3, queueId: 450 }),
+            createGame(SEATS, { gameId: 3, queueId: 450 }),
             // Already logged
-            createGame({ gameId: 4 }),
-            // Another champion
-            createGame({
-                gameId: 5,
-                participants: [participant(1, 100, 64, "JUNGLE")],
-            }),
+            createGame(SEATS, { gameId: 4 }),
+            // A remake
+            createGame(SEATS, { gameId: 5, gameDuration: 200 }),
         ];
 
         expect(
             pendingFocusGameIds(history, ME, focus, 500, new Set([4])),
         ).toEqual([1]);
     });
+
+    it("reads the summary the client sends, which only has your own row", () => {
+        const summary = createGame([SEATS[0]], { gameId: 9 });
+
+        expect(pendingFocusGameIds([summary], ME, focus, 0, new Set())).toEqual(
+            [9],
+        );
+    });
 });
 
 describe("parseFocusGame", () => {
     it("finds the lane opponent and the lead at 15 minutes", () => {
-        const parsed = parseFocusGame(createGame(), timeline, ME, focus)!;
+        const parsed = parseFocusGame(
+            createGame(),
+            createTimeline(SEATS, 300),
+            ME,
+            focus,
+        )!;
 
         expect(parsed.opponentKey).toBe("122");
         expect(parsed.win).toBe(true);
-        // 500 - 200 gold and XP; 114 - 100 creeps, jungle ones included
-        expect(parsed.at15).toEqual({ gold: 300, xp: 300, cs: 14 });
+        expect(parsed.at15).toEqual({ gold: 300, xp: 300, cs: 0 });
     });
 
-    it("still counts a game without a timeline, just without lane data", () => {
+    it("counts the game despite the client calling it jungle", () => {
+        const parsed = parseFocusGame(createGame(), createTimeline(), ME, focus);
+
+        expect(parsed).toBeDefined();
+    });
+
+    it("ignores the focus champion played in another role", () => {
+        // Aatrox swapped into the mid lane
+        const seats = SEATS.map((seat) =>
+            seat.id === 1
+                ? { ...seat, role: Role.Middle }
+                : seat.id === 3
+                  ? { ...seat, role: Role.Top }
+                  : seat,
+        );
+
+        expect(
+            parseFocusGame(createGame(seats), createTimeline(seats), ME, focus),
+        ).toBeUndefined();
+    });
+
+    it("still counts a game without a timeline, read from the labels", () => {
         const parsed = parseFocusGame(createGame(), undefined, ME, focus)!;
 
         expect(parsed.opponentKey).toBe("122");
         expect(parsed.at15).toBeUndefined();
-    });
-
-    it("ignores the focus champion played in another role", () => {
-        const game = createGame({
-            participants: [
-                participant(1, 100, 266, "JUNGLE", "NONE"),
-                participant(6, 200, 122, "TOP"),
-            ],
-        });
-
-        expect(parseFocusGame(game, timeline, ME, focus)).toBeUndefined();
-    });
-
-    it("counts a game whose position the client did not record", () => {
-        const game = createGame({
-            participants: [
-                participant(1, 100, 266, "NONE", "NONE"),
-                participant(6, 200, 122, "TOP"),
-            ],
-        });
-
-        const parsed = parseFocusGame(game, timeline, ME, focus)!;
-        expect(parsed.opponentKey).toBe("122");
-    });
-
-    it("names no opponent when the client put two enemies in the lane", () => {
-        const game = createGame();
-        game.participants!.push(participant(9, 200, 86, "TOP"));
-
-        const parsed = parseFocusGame(game, timeline, ME, focus)!;
-        expect(parsed.opponentKey).toBeUndefined();
-        expect(parsed.at15).toBeUndefined();
-    });
-
-    it("tells the bottom lane's carry from its support", () => {
-        const game = createGame({
-            participants: [
-                participant(1, 100, 266, "BOTTOM", "DUO_SUPPORT"),
-                participant(7, 200, 51, "BOTTOM", "DUO_CARRY"),
-                participant(8, 200, 412, "BOTTOM", "DUO_SUPPORT"),
-            ],
-        });
-
-        const parsed = parseFocusGame(game, undefined, ME, {
-            championKey: "266",
-            role: Role.Support,
-        })!;
-        expect(parsed.opponentKey).toBe("412");
     });
 });

@@ -56,10 +56,25 @@ const DPM_CACHE_MS = 12 * 60 * 60 * 1000;
 const MIN_PATCH_GAMES = 5000;
 
 /**
- * Every game id already looked at. Null marks a game that turned out not to be
- * the focus (another role, say), so it is not fetched again on every sync.
+ * The focus games found so far, by game id.
+ *
+ * Only games that count are kept. A verdict that a game is not the focus —
+ * another role, say — depends on how positions are read, and was wrong while
+ * the client's own labels were trusted; kept on disk, it would never be
+ * revisited. They are remembered for the session only.
  */
-type FocusGameLog = Record<string, FocusGame | null>;
+type FocusGameLog = Record<string, FocusGame>;
+
+/** Earlier versions also stored rejected games, as null: drop them. */
+function readGameLog(): FocusGameLog {
+    const stored =
+        readJson<Record<string, FocusGame | null>>(FOCUS_GAMES_KEY) ?? {};
+    return Object.fromEntries(
+        Object.entries(stored).filter(
+            (entry): entry is [string, FocusGame] => entry[1] !== null,
+        ),
+    );
+}
 
 function readJson<T>(key: string): T | undefined {
     try {
@@ -96,10 +111,12 @@ export function createFocusContext() {
     const { allyTeam } = useDraft();
     const { isDesktop } = useMedia();
 
-    const [gameLog, setGameLog] = createSignal<FocusGameLog>(
-        readJson<FocusGameLog>(FOCUS_GAMES_KEY) ?? {},
-    );
+    const [gameLog, setGameLog] = createSignal<FocusGameLog>(readGameLog());
     createEffect(() => writeJson(FOCUS_GAMES_KEY, gameLog()));
+
+    // Games looked at this session that turned out not to be the focus, so a
+    // sync does not fetch them again until the app restarts
+    const rejected = new Set<number>();
 
     function startFocus(
         championKey: string,
@@ -151,7 +168,7 @@ export function createFocusContext() {
                 summoner.puuid,
                 focus,
                 focus.startedAt,
-                new Set(Object.keys(log).map(Number)),
+                new Set([...Object.keys(log).map(Number), ...rejected]),
             );
 
             // The history list only carries your own participant: the lane
@@ -162,13 +179,14 @@ export function createFocusContext() {
                 const timeline = await getMatchTimeline(gameId).catch(
                     () => null,
                 );
-                log[gameId] =
-                    parseFocusGame(
-                        game,
-                        timeline ?? undefined,
-                        summoner.puuid,
-                        focus,
-                    ) ?? null;
+                const parsed = parseFocusGame(
+                    game,
+                    timeline ?? undefined,
+                    summoner.puuid,
+                    focus,
+                );
+                if (parsed) log[gameId] = parsed;
+                else rejected.add(gameId);
             }
 
             setGameLog(log);
