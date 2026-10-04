@@ -5,10 +5,20 @@
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
+use std::time::Duration;
+
 use reqwest::Client;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::async_runtime::Mutex;
+
+/// Champion select is polled twice a second; an answer later than this is
+/// stale anyway, and waiting longer only delays the next poll.
+const LCU_POLL_TIMEOUT: Duration = Duration::from_secs(5);
+/// Anything else, including a 200-game history the client may be slow to
+/// assemble while a game is loading.
+const LCU_TIMEOUT: Duration = Duration::from_secs(30);
+const WEB_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct AppState {
     lcu_data: Mutex<Option<LcuData>>,
@@ -18,7 +28,7 @@ struct AppState {
     web_client: Client,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Clone)]
 struct LcuData {
     port: u16,
     password: String,
@@ -86,30 +96,60 @@ fn get_league_lcu_data() -> Result<LcuData, String> {
     })
 }
 
+/// The client's port and password, looked up once and kept until a request
+/// fails in a way that suggests the client restarted.
+///
+/// The lock is held only while reading them, never during a request: a slow
+/// answer from the client must not hold up every other call behind it.
+async fn lcu_credentials(state: &tauri::State<'_, AppState>) -> Result<LcuData, String> {
+    let mut lcu_data = state.lcu_data.lock().await;
+
+    if lcu_data.is_none() {
+        // Spawns PowerShell: run it off the async workers
+        let found = tauri::async_runtime::spawn_blocking(get_league_lcu_data)
+            .await
+            .map_err(|e| format!("Could not look up the client: {e}"))?
+            .map_err(|e| "Could not get lcu data: ".to_owned() + &e)?;
+        *lcu_data = Some(found);
+    }
+
+    Ok(lcu_data.as_ref().unwrap().clone())
+}
+
+async fn forget_lcu_credentials(state: &tauri::State<'_, AppState>) {
+    *state.lcu_data.lock().await = None;
+}
+
 async fn get_lcu_response(
     state: &tauri::State<'_, AppState>,
     path: &str,
 ) -> Result<serde_json::Value, String> {
-    let mut lcu_data_mutex = state.lcu_data.lock().await;
+    get_lcu_response_within(state, path, LCU_TIMEOUT).await
+}
 
-    if lcu_data_mutex.is_none() {
-        let new_lcu_data =
-            get_league_lcu_data().map_err(|e| "Could not get lcu data: ".to_owned() + &e)?;
-        *lcu_data_mutex = Some(new_lcu_data);
-    }
-    let lcu_data = lcu_data_mutex.as_ref().unwrap();
+async fn get_lcu_response_within(
+    state: &tauri::State<'_, AppState>,
+    path: &str,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
+    let lcu_data = lcu_credentials(state).await?;
 
     let res = state
         .client
         .get(format!("https://127.0.0.1:{}/{}", lcu_data.port, path))
         .basic_auth(&lcu_data.username, Some(&lcu_data.password))
+        .timeout(timeout)
         .send()
         .await;
 
     let res = match res {
         Ok(res) => res,
+        // A busy client is still the same client
+        Err(e) if e.is_timeout() => {
+            return Err(format!("The client did not answer {path} in time"));
+        }
         Err(e) => {
-            *lcu_data_mutex = None;
+            forget_lcu_credentials(state).await;
             return Err("Could not get response: ".to_owned() + &e.to_string());
         }
     };
@@ -131,7 +171,7 @@ async fn get_lcu_response(
     }
 
     if status == reqwest::StatusCode::UNAUTHORIZED {
-        *lcu_data_mutex = None;
+        forget_lcu_credentials(state).await;
         return Err("Unauthorized".to_owned());
     }
 
@@ -153,7 +193,7 @@ async fn get_lcu_response(
 async fn get_champ_select_session(
     state: tauri::State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    get_lcu_response(&state, "lol-champ-select/v1/session").await
+    get_lcu_response_within(&state, "lol-champ-select/v1/session", LCU_POLL_TIMEOUT).await
 }
 
 #[tauri::command]
@@ -216,6 +256,32 @@ async fn get_match_timeline(
     .await
 }
 
+/// Appends a line to the app's log file. The webview's console disappears
+/// with the window, so a failure seen once is otherwise lost; this keeps it
+/// readable afterwards, in the app's log directory.
+#[tauri::command]
+fn append_log(app: tauri::AppHandle, line: String) -> Result<(), String> {
+    use std::io::Write;
+    use tauri::Manager;
+
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("draftgap.log");
+
+    // Past a megabyte the file is set aside, keeping one previous generation
+    if std::fs::metadata(&path).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        let _ = std::fs::rename(&path, dir.join("draftgap.old.log"));
+    }
+
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    let line: String = line.chars().take(4000).collect();
+    writeln!(file, "{line}").map_err(|e| e.to_string())
+}
+
 fn is_plain(value: &str, max: usize, allowed: impl Fn(char) -> bool) -> bool {
     !value.is_empty() && value.len() <= max && value.chars().all(allowed)
 }
@@ -271,6 +337,7 @@ fn main() {
 
     let web_client = Client::builder()
         .user_agent("DraftGap (personal draft analyzer)")
+        .timeout(WEB_TIMEOUT)
         .build()
         .expect("Could not build web client");
 
@@ -295,7 +362,8 @@ fn main() {
             get_champion_mastery,
             get_match,
             get_match_timeline,
-            get_dpm_build
+            get_dpm_build,
+            append_log
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

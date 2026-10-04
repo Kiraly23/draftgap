@@ -33,6 +33,7 @@ import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDraft } from "./DraftContext";
 import { getTeamComps } from "@draftgap/core/src/role/role-predictor";
 import { useMedia } from "../hooks/useMedia";
+import { logError } from "../utils/log";
 import {
     getCurrentSummoner,
     getDpmBuild,
@@ -174,6 +175,7 @@ export function createFocusContext() {
             setLastSync(Date.now());
         } catch (e) {
             setSyncError(e instanceof Error ? e.message : String(e));
+            logError("focus-sync", e);
         } finally {
             setSyncing(false);
         }

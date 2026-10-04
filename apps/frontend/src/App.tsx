@@ -3,6 +3,7 @@ import {
     Component,
     createEffect,
     createSignal,
+    ErrorBoundary,
     For,
     Match,
     Show,
@@ -41,6 +42,7 @@ import { cn } from "./utils/style";
 import { LanguageDropdownMenu } from "./components/LanguageMenu";
 import FocusView from "./components/views/focus/FocusView";
 import { championName } from "./utils/i18n";
+import { CrashScreen } from "./components/common/CrashScreen";
 
 const App: Component = () => {
     const { config } = useUser();
@@ -152,6 +154,15 @@ const App: Component = () => {
                                 }
                                 class="xl:px-8"
                             />
+                            <ErrorBoundary
+                                fallback={(error, reset) => (
+                                    <CrashScreen
+                                        error={error}
+                                        context={`view:${currentDraftView().type}`}
+                                        reset={reset}
+                                    />
+                                )}
+                            >
                             <Switch>
                                 <Match
                                     when={currentDraftView().type == "draft"}
@@ -198,6 +209,7 @@ const App: Component = () => {
                                     </div>
                                 </Match>
                             </Switch>
+                            </ErrorBoundary>
                         </div>
                     </Match>
                 </Switch>

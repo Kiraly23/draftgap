@@ -1,5 +1,6 @@
 /* @refresh reload */
 import { render } from "solid-js/web";
+import { ErrorBoundary } from "solid-js";
 
 import "./index.css";
 import App from "./App";
@@ -19,14 +20,32 @@ import { DatasetProvider } from "./contexts/DatasetContext";
 import { DraftFiltersProvider } from "./contexts/DraftFiltersContext";
 import { ExtraDraftAnalysisProvider } from "./contexts/ExtraDraftAnalysisContext";
 import { FocusProvider } from "./contexts/FocusContext";
+import { CrashScreen } from "./components/common/CrashScreen";
+import { logError } from "./utils/log";
 
 setupMobileVH();
 setupAnalytics();
+
+// Failures outside any component — a rejected promise in the client polling,
+// say — would otherwise only ever reach a console nobody has open
+window.addEventListener("error", (event) =>
+    logError("window", event.error ?? event.message),
+);
+window.addEventListener("unhandledrejection", (event) =>
+    logError("promise", event.reason),
+);
 
 const queryClient = new QueryClient();
 
 render(
     () => (
+        // Outermost, so that an error in a provider's own computations is
+        // caught too, not only one in a component
+        <ErrorBoundary
+            fallback={(error, reset) => (
+                <CrashScreen error={error} context="app" reset={reset} />
+            )}
+        >
         <QueryClientProvider client={queryClient}>
             <UserProvider>
                 <DatasetProvider>
@@ -61,6 +80,7 @@ render(
                 </DatasetProvider>
             </UserProvider>
         </QueryClientProvider>
+        </ErrorBoundary>
     ),
     document.getElementById("root") as HTMLElement,
 );

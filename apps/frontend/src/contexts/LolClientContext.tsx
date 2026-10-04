@@ -28,6 +28,7 @@ import { useDraft } from "./DraftContext";
 import { useMedia } from "../hooks/useMedia";
 import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
+import { logError } from "../utils/log";
 
 const createChampSelectSession = (): LolChampSelectChampSelectSession => ({
     actions: [],
@@ -348,6 +349,7 @@ export const createLolClientContext = () => {
                 setClientState(ClientState.NotFound);
 
                 setClientError((e as any).toString());
+                logError("client", e);
             }
 
             const timeoutMs = {
