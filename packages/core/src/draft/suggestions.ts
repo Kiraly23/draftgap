@@ -18,6 +18,7 @@ import { ratingErrorToWinrateError } from "../rating/uncertainty";
 import { getStats } from "./utils";
 import { WeightedTeamComp } from "./team-comp";
 import { personalRatingAdjustment } from "./personal-stats";
+import { rolePickrates } from "./pickrate";
 
 export interface Suggestion {
     championKey: string;
@@ -42,6 +43,8 @@ export function getSuggestions(
     const allyChampions = new Set(team.values());
     const priors = resolvePriorGames(config);
     const weights = resolveWeights(config);
+    const minPickrate = config.minPickrate ?? 0;
+    const pickrate = rolePickrates(synergyMatchupDataset);
 
     // Analyze the current draft once; every candidate shares these terms and
     // only adds its own champion/duo/matchup ratings on top.
@@ -69,6 +72,8 @@ export function getSuggestions(
                     7 <
                 config.minGames
             )
+                continue;
+            if (minPickrate > 0 && pickrate(championKey, role) < minPickrate)
                 continue;
 
             // Applied to the candidate only: this is the champion you would be

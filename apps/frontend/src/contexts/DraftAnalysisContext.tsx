@@ -65,6 +65,7 @@ export function createDraftAnalysisContext() {
         ignoreChampionWinrates: config.ignoreChampionWinrates,
         riskLevel: config.riskLevel,
         minGames: config.minGames,
+        minPickrate: config.minPickrate,
         weights: config.weights,
         // Measured on the dataset when it was published; falls back to the
         // client's reference values on datasets that predate this.

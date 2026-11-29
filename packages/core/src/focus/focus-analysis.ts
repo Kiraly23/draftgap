@@ -175,7 +175,7 @@ export function analyzeFocus(
         fullDataset,
         allyWithoutFocus,
         enemy,
-        { ...config, minGames: 0 },
+        { ...config, minGames: 0, minPickrate: 0 },
     ).find(
         (s) => s.championKey === focus.championKey && s.role === focus.role,
     );

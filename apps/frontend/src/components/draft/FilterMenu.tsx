@@ -9,6 +9,13 @@ import { cn } from "../../utils/style";
 export function FilterMenu() {
     const { config, setConfig } = useUser();
 
+    const minPickrateOptions: ButtonGroupOption<number>[] = [
+        0, 0.01, 0.02, 0.04,
+    ].map((n) => ({
+        value: n,
+        label: n === 0 ? "Off" : `${n * 100}%`,
+    }));
+
     const minGameCountOptions: ButtonGroupOption<number>[] = [
         500, 1000, 2500, 5000,
     ].map((n) => ({
@@ -39,6 +46,22 @@ export function FilterMenu() {
                         })
                     }
                 />
+                <span class="text-lg uppercase block mt-3">
+                    Minimum pickrate (role)
+                </span>
+                <ButtonGroup
+                    options={minPickrateOptions}
+                    selected={config.minPickrate}
+                    onChange={(value: number) =>
+                        setConfig({
+                            minPickrate: value,
+                        })
+                    }
+                />
+                <p class="text-sm text-neutral-500 font-body mt-1 max-w-xs">
+                    Hides the picks almost nobody makes in that role: their
+                    winrate is that of the few who chose them on purpose.
+                </p>
             </PopoverContent>
         </Popover>
     );

@@ -57,6 +57,11 @@ export interface AnalyzeDraftConfig {
     ignoreChampionWinrates: boolean;
     riskLevel: RiskLevel;
     minGames: number;
+    /**
+     * Leaves out the picks made in fewer than this share of a role's games,
+     * from 0 to 1. Absent or 0 keeps them all.
+     */
+    minPickrate?: number;
     weights?: Partial<TermWeights>;
     /**
      * Overrides the reference prior strengths before the risk level scales

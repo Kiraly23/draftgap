@@ -37,6 +37,8 @@ export type DraftGapConfig = {
     ignoreChampionWinrates: boolean;
     riskLevel: RiskLevel;
     minGames: number;
+    /** Hide the picks made in fewer than this share of a role's games. */
+    minPickrate: number;
     eloBracket: EloBracket;
     /** Average the analysis over the plausible role assignments of flex picks. */
     marginalizeRoles: boolean;

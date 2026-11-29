@@ -20,6 +20,7 @@ import { singleTeamComp } from "./team-comp";
 import { ratingStandardError } from "../rating/uncertainty";
 import { anticipateEnemyResponse } from "./anticipation";
 import { PersonalStats, personalStatsKey } from "./personal-stats";
+import { rolePickrates } from "./pickrate";
 
 // Deterministic PRNG so the synthetic dataset is stable across runs
 function createRandom(seed: number) {
@@ -257,6 +258,26 @@ describe("getSuggestions", () => {
                 enemy,
                 config,
             ),
+        );
+    });
+
+    it("leaves out the picks under the minimum pickrate, and only those", () => {
+        const [, team, enemy] = drafts[1];
+        const pickrate = rolePickrates(dataset30Days);
+        const all = getSuggestions(dataset, dataset30Days, team, enemy, baseConfig);
+        const rates = all.map((s) => pickrate(s.championKey, s.role)).sort();
+        const threshold = rates[Math.floor(rates.length / 2)];
+
+        const kept = getSuggestions(dataset, dataset30Days, team, enemy, {
+            ...baseConfig,
+            minPickrate: threshold,
+        });
+
+        expect(kept.length).toBeGreaterThan(0);
+        expect(kept.length).toBeLessThan(all.length);
+        expectSameResults(
+            kept,
+            all.filter((s) => pickrate(s.championKey, s.role) >= threshold),
         );
     });
 
