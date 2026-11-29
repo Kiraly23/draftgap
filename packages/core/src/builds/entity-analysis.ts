@@ -49,18 +49,23 @@ export function analyzeEntity<T>(
     getStats: EntityStatsGetter<T>,
     entity: T,
 ) {
+    // An entity taken this patch can be missing from the 30 days or from a
+    // matchup (a new item, or one nobody built there): no games, not a crash
+    const statsOrNone: EntityStatsGetter<T> = (dataset, e) =>
+        getStats(dataset, e) ?? { wins: 0, games: 0 };
+
     const baseResult = analyzeBaseEntity(
         partialBuildDataset,
         fullBuildDataset,
         config,
-        getStats,
+        statsOrNone,
         entity,
     );
     const matchupResult = analyzeEntityMatchups(
         partialBuildDataset,
         fullBuildDataset,
         config,
-        getStats,
+        statsOrNone,
         entity,
     );
 
@@ -86,8 +91,11 @@ export function analyzeBaseEntity<T>(
         partialBuildDataset.wins / partialBuildDataset.games;
 
     const previousEntityStats = getStats(fullBuildDataset, entity);
+    // Without earlier games the prior is the champion itself
     const previousEntityWinrate =
-        previousEntityStats.wins / previousEntityStats.games;
+        previousEntityStats.games > 0
+            ? previousEntityStats.wins / previousEntityStats.games
+            : championWinrate;
     const currentEntityStats = getStats(partialBuildDataset, entity);
 
     const entityStats = addStats(currentEntityStats, {
@@ -150,8 +158,10 @@ export function analyzeEntityMatchup<T>(
         championWithEntityStats.wins / championWithEntityStats.games;
 
     const entityRating =
-        winrateToRating(championWithEntityWinrate) -
-        winrateToRating(championWinrate);
+        championWithEntityStats.games > 0
+            ? winrateToRating(championWithEntityWinrate) -
+              winrateToRating(championWinrate)
+            : 0;
 
     // Calculate entity rating in matchup
     const matchupWinrate = matchup.wins / matchup.games;
@@ -181,12 +191,14 @@ export function analyzeEntityMatchup<T>(
         rating: isNaN(rating) ? 0 : rating,
         games: rawMatchupWithEntityStats.games,
         wins:
-            ratingToWinrate(
-                winrateToRating(
-                    rawMatchupWithEntityStats.wins /
-                        rawMatchupWithEntityStats.games,
-                ) - expectedWithEntityMatchupRating,
-            ) * rawMatchupWithEntityStats.games,
+            rawMatchupWithEntityStats.games === 0
+                ? 0
+                : ratingToWinrate(
+                      winrateToRating(
+                          rawMatchupWithEntityStats.wins /
+                              rawMatchupWithEntityStats.games,
+                      ) - expectedWithEntityMatchupRating,
+                  ) * rawMatchupWithEntityStats.games,
         raw: {
             games: rawMatchupWithEntityStats.games,
             wins: rawMatchupWithEntityStats.wins,

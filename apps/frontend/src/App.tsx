@@ -135,14 +135,10 @@ const App: Component = () => {
                                             label: focusTabLabel(),
                                             value: "focus",
                                         },
-                                        ...(config.enableBetaFeatures
-                                            ? ([
-                                                  {
-                                                      label: "Builds",
-                                                      value: "builds",
-                                                  },
-                                              ] as const)
-                                            : []),
+                                        {
+                                            label: "Builds",
+                                            value: "builds",
+                                        },
                                     ] as const
                                 }
                                 selected={currentDraftView().type}

@@ -86,8 +86,10 @@ export const PathTable: Component<PathTableProps> = (props) => {
                             {(rune) => (
                                 <Rune
                                     runeId={rune.id}
-                                    rating={runeAnalysis(rune.id).totalRating}
-                                    games={runeStats(rune.id).games}
+                                    rating={
+                                        runeAnalysis(rune.id)?.totalRating ?? 0
+                                    }
+                                    games={runeStats(rune.id)?.games ?? 0}
                                     totalGames={partialBuildDataset()!.games}
                                     type={props.type}
                                 />
@@ -107,9 +109,10 @@ export const PathTable: Component<PathTableProps> = (props) => {
                                     <Rune
                                         runeId={rune.id}
                                         rating={
-                                            runeAnalysis(rune.id).totalRating
+                                            runeAnalysis(rune.id)
+                                                ?.totalRating ?? 0
                                         }
-                                        games={runeStats(rune.id).games}
+                                        games={runeStats(rune.id)?.games ?? 0}
                                         totalGames={
                                             partialBuildDataset()!.games
                                         }
@@ -166,7 +169,8 @@ export const ShardTable: Component = () => {
                             <div class="flex gap-2 justify-between min-w-[184px]">
                                 <For each={[0, 1, 2]}>
                                     {(index) => {
-                                        const shard = shards.get(index)!;
+                                        const shard = shards.get(index);
+                                        if (!shard) return null;
                                         const analysis =
                                             buildAnalysisResult()!.runes.shards[
                                                 shardType
@@ -178,8 +182,10 @@ export const ShardTable: Component = () => {
                                         return (
                                             <Rune
                                                 runeId={shard.id}
-                                                rating={analysis.totalRating}
-                                                games={stats.games}
+                                                rating={
+                                                    analysis?.totalRating ?? 0
+                                                }
+                                                games={stats?.games ?? 0}
                                                 totalGames={
                                                     partialBuildDataset()!.games
                                                 }

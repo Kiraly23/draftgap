@@ -438,6 +438,70 @@ async fn get_dpm_build(
         .map_err(|e| format!("Could not parse dpm.lol response: {e}"))
 }
 
+/// One lolalytics build page (items, runes, spells, skills), for a champion
+/// in a lane, optionally against one opponent. Fetched here because the page
+/// does not answer other origins; the page parses it. `None` when lolalytics
+/// has no page for it, which happens for matchups nobody plays.
+///
+/// Every argument ends up in the URL, so each is checked against what it can
+/// legitimately be instead of being escaped.
+#[tauri::command]
+async fn get_lolalytics_build(
+    state: tauri::State<'_, AppState>,
+    champion: String,
+    lane: String,
+    tier: String,
+    patch: String,
+    vs: Option<String>,
+    vs_lane: Option<String>,
+) -> Result<Option<String>, String> {
+    const LANES: [&str; 5] = ["top", "jungle", "middle", "bottom", "support"];
+    let is_champion = |id: &str| is_plain(id, 32, |c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let valid = is_champion(&champion)
+        && LANES.contains(&lane.as_str())
+        && is_plain(&tier, 32, |c| c.is_ascii_lowercase() || c == '_')
+        && is_plain(&patch, 8, |c| c.is_ascii_digit() || c == '.')
+        && match (&vs, &vs_lane) {
+            (None, None) => true,
+            (Some(vs), Some(vs_lane)) => is_champion(vs) && LANES.contains(&vs_lane.as_str()),
+            _ => false,
+        };
+    if !valid {
+        return Err("Invalid lolalytics request".to_owned());
+    }
+
+    // A matchup page answers 404 when a region is given, even "all", which is
+    // the default anyway
+    let url = match (&vs, &vs_lane) {
+        (Some(vs), Some(vs_lane)) => format!(
+            "https://lolalytics.com/lol/{champion}/vs/{vs}/build/?lane={lane}&vslane={vs_lane}&tier={tier}&patch={patch}"
+        ),
+        _ => format!(
+            "https://lolalytics.com/lol/{champion}/build/?lane={lane}&tier={tier}&patch={patch}"
+        ),
+    };
+
+    let res = state
+        .web_client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach lolalytics: {e}"))?;
+
+    let status = res.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        return Err(format!("lolalytics returned {status}"));
+    }
+
+    res.text()
+        .await
+        .map(Some)
+        .map_err(|e| format!("Could not read lolalytics page: {e}"))
+}
+
 fn main() {
     let client = Client::builder()
         .danger_accept_invalid_certs(true)
@@ -472,6 +536,7 @@ fn main() {
             get_match,
             get_match_timeline,
             get_dpm_build,
+            get_lolalytics_build,
             append_log,
             sync_dataset
         ])

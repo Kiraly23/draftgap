@@ -19,6 +19,8 @@ import { BuildEntity } from "@draftgap/core/src/models/build/BuildEntity";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDataset } from "./DatasetContext";
 import { useDraftView } from "./DraftViewContext";
+import { useUser } from "./UserContext";
+import { fetchLolalyticsBuild } from "../api/lolalytics";
 
 export function createBuildContext() {
     const { allyTeam, opponentTeam } = useDraft();
@@ -26,6 +28,7 @@ export function createBuildContext() {
     const { allyTeamComp, opponentTeamComp, draftAnalysisConfig } =
         useDraftAnalysis();
     const { currentDraftView } = useDraftView();
+    const { config } = useUser();
 
     const [buildPick, _setBuildPick] = createSignal<{
         team: Team;
@@ -108,7 +111,9 @@ export function createBuildContext() {
             championKey(),
             championRole(),
             theirTeamComp() ? Object.fromEntries(theirTeamComp()!) : undefined,
-            dataset(),
+            // The version, not the dataset: the key is hashed on every read
+            dataset()?.version,
+            config.eloBracket,
         ],
         queryFn: async (ctx) => {
             if (championKey() === undefined || !theirTeamComp() || !dataset()) {
@@ -127,7 +132,9 @@ export function createBuildContext() {
 
             return await fetchBuildData(
                 queryClient,
+                fetchLolalyticsBuild,
                 dataset()!,
+                config.eloBracket,
                 championKey()!,
                 championRole()!,
                 theirTeamComp()!,

@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Show, createEffect } from "solid-js";
 import { Team } from "@draftgap/core/src/models/Team";
 import { ViewTabs } from "../../common/ViewTabs";
 import { useDraft } from "../../../contexts/DraftContext";
@@ -8,6 +8,7 @@ import { useBuild } from "../../../contexts/BuildContext";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { Dialog } from "../../common/Dialog";
 import { BuildAnalysisDialog } from "../../dialogs/BuildAnalysisDialog";
+import { useLolClient } from "../../../contexts/LolClientContext";
 
 export const BuildsViewTabs = (props: { team: Team }) => {
     const { allyTeam, opponentTeam } = useDraft();
@@ -44,7 +45,22 @@ export const BuildsView = () => {
         setSelectedEntity,
         showSelectedEntity,
         buildAnalysisResult,
+        setBuildPick,
     } = useBuild();
+    const { allyTeam } = useDraft();
+    const { champSelectSession } = useLolClient();
+
+    // Open on your own champion once you have picked it in champion select;
+    // the ally slots follow the order of your team there
+    createEffect(() => {
+        if (buildPick()) return;
+        const index = champSelectSession.myTeam.findIndex(
+            (s) => s.cellId === champSelectSession.localPlayerCellId,
+        );
+        if (index >= 0 && allyTeam[index]?.championKey) {
+            setBuildPick({ team: "ally", index });
+        }
+    });
 
     return (
         <>
