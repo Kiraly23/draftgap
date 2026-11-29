@@ -62,6 +62,13 @@ export type DraftGapConfig = {
 
     /** The champion being learned, which gets a view of its own. */
     focus?: FocusSettings;
+    /**
+     * Every champion focused so far, by `championKey:role`, each with its own
+     * start and goal, so coming back to one picks its count up where it was.
+     */
+    focusHistory?: Record<string, FocusSettings>;
+    /** Switch the focus to the champion you pick in champion select. */
+    focusFollowsPick: boolean;
 
     // DRAFT SUGGESTIONS
     showFavouritesAtTop: boolean;

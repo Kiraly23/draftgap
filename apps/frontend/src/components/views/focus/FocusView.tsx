@@ -10,6 +10,7 @@ import { Button } from "../../common/Button";
 import { FocusSetup } from "./FocusSetup";
 import { FocusGameSection } from "./FocusGameSection";
 import { FocusMasterySection } from "./FocusMasterySection";
+import { FocusPool } from "./FocusPool";
 
 /**
  * The view for the one champion being learned. The draft table asks what to
@@ -55,6 +56,7 @@ export default function FocusView() {
                             Changer de focus
                         </Button>
                     </header>
+                    <FocusPool />
                     <div class="grid gap-10 xl:grid-cols-2">
                         <FocusGameSection />
                         <FocusMasterySection />

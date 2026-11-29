@@ -29,6 +29,7 @@ const DEFAULT_CONFIG: DraftGapConfig = {
     usePersonalStats: false,
     personalStatsPriorGames: 30,
     tieBreak: "learn",
+    focusFollowsPick: true,
 
     // UI
     showFavouritesAtTop: false,

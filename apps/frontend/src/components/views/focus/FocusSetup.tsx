@@ -7,6 +7,7 @@ import { championName } from "../../../utils/i18n";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
 import { Button } from "../../common/Button";
 import { cn } from "../../../utils/style";
+import { FocusPool } from "./FocusPool";
 
 function toDateInput(time: number) {
     const date = new Date(time);
@@ -73,8 +74,12 @@ export function FocusSetup() {
                     Le champion que tu apprends. Il a sa vue à lui pendant la
                     draft, et un taux de maîtrise calculé sur tes parties
                     depuis le début du focus plutôt que sur tes points Riot.
+                    Avec « Suivre mon pick », le champion que tu prends en
+                    champion select devient le focus tout seul.
                 </p>
             </div>
+
+            <FocusPool />
 
             <label class="flex flex-col gap-1">
                 <span class="text-sm uppercase text-neutral-400">Champion</span>

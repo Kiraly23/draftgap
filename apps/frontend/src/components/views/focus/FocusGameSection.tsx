@@ -47,7 +47,7 @@ export function Muted(props: { children: JSXElement }) {
     return <p class="text-neutral-500">{props.children}</p>;
 }
 
-function useChampionName() {
+export function useChampionName() {
     const { dataset } = useDataset();
     const { config } = useUser();
     return (key: string) => {

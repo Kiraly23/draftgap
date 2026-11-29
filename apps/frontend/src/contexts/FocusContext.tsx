@@ -1,5 +1,6 @@
 import {
     JSXElement,
+    batch,
     createContext,
     createEffect,
     createMemo,
@@ -11,6 +12,8 @@ import {
 import { Role } from "@draftgap/core/src/models/Role";
 import {
     analyzeFocus,
+    FocusChampion,
+    FocusSettings,
     lanePartnerRole,
 } from "@draftgap/core/src/focus/focus-analysis";
 import {
@@ -32,7 +35,11 @@ import {
 import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
 import { useUser } from "./UserContext";
 import { useDataset } from "./DatasetContext";
-import { ClientState, useLolClient } from "./LolClientContext";
+import {
+    ClientState,
+    roleFromPosition,
+    useLolClient,
+} from "./LolClientContext";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDraft } from "./DraftContext";
 import { getTeamComps } from "@draftgap/core/src/role/role-predictor";
@@ -109,7 +116,7 @@ type BenchmarkSource = {
 export function createFocusContext() {
     const { config, setConfig } = useUser();
     const { dataset, dataset30Days, isLoaded } = useDataset();
-    const { clientState } = useLolClient();
+    const { clientState, champSelectSession } = useLolClient();
     const { opponentTeamComp, draftAnalysisConfig, analyzeHovers } =
         useDraftAnalysis();
     const { allyTeam } = useDraft();
@@ -118,21 +125,111 @@ export function createFocusContext() {
     const [gameLog, setGameLog] = createSignal<FocusGameLog>(readGameLog());
     createEffect(() => writeJson(FOCUS_GAMES_KEY, gameLog()));
 
-    // Games looked at this session that turned out not to be the focus, so a
-    // sync does not fetch them again until the app restarts
-    const rejected = new Set<number>();
+    const focusId = (focus: FocusChampion) =>
+        `${focus.championKey}:${focus.role}`;
+
+    // Games looked at this session that turned out not to count for a focus,
+    // so a sync does not fetch them again until the app restarts
+    const rejected = new Map<string, Set<number>>();
+    function rejectedFor(focus: FocusChampion) {
+        const id = focusId(focus);
+        const known = rejected.get(id) ?? new Set<number>();
+        rejected.set(id, known);
+        return known;
+    }
+
+    /** Every champion focused so far, the current one included. */
+    const focusPool = createMemo(() => {
+        const pool: Record<string, FocusSettings> = {
+            ...config.focusHistory,
+        };
+        if (config.focus) pool[focusId(config.focus)] = { ...config.focus };
+        return Object.values(pool);
+    });
+
+    function rememberFocus(focus: FocusSettings) {
+        setConfig("focusHistory", (history) => ({
+            ...history,
+            [focusId(focus)]: { ...focus },
+        }));
+    }
 
     function startFocus(
         championKey: string,
         role: Role,
         { startedAt = Date.now(), targetGames = 65 } = {},
     ) {
-        setConfig("focus", { championKey, role, startedAt, targetGames });
+        const focus = { championKey, role, startedAt, targetGames };
+        batch(() => {
+            if (config.focus) rememberFocus(config.focus);
+            setConfig("focus", focus);
+            rememberFocus(focus);
+        });
+    }
+
+    /**
+     * Back to a champion focused before, with its own start and goal; one
+     * never focused starts counting now.
+     */
+    function switchFocus(championKey: string, role: Role) {
+        const current = config.focus;
+        if (current?.championKey === championKey && current.role === role) {
+            return;
+        }
+
+        const next = config.focusHistory?.[focusId({ championKey, role })] ?? {
+            championKey,
+            role,
+            startedAt: Date.now(),
+            targetGames: current?.targetGames ?? 65,
+        };
+        batch(() => {
+            if (current) rememberFocus(current);
+            setConfig("focus", { ...next });
+            rememberFocus(next);
+        });
     }
 
     function stopFocus() {
-        setConfig("focus", undefined);
+        batch(() => {
+            if (config.focus) rememberFocus(config.focus);
+            setConfig("focus", undefined);
+        });
     }
+
+    /**
+     * Your own pick in champion select, or the champion you said you would
+     * pick before your turn, in the position the game gave you. Only where
+     * there is one: ARAM, Arena, blind pick or a custom game have no role to
+     * learn a champion in.
+     */
+    const ownPick = createMemo(() => {
+        if (clientState() !== ClientState.InChampSelect) return undefined;
+
+        const me = champSelectSession.myTeam?.find(
+            (s) => s.cellId === champSelectSession.localPlayerCellId,
+        );
+        const role = me?.assignedPosition
+            ? roleFromPosition(me.assignedPosition)
+            : undefined;
+        const champion = me?.championId || me?.championPickIntent;
+        if (role === undefined || !champion) return undefined;
+
+        // A string, so the effect below only runs when the pick changes
+        return `${champion}:${role}`;
+    });
+
+    createEffect(
+        on(
+            () => [ownPick(), config.focusFollowsPick] as const,
+            ([pick, follow]) => {
+                if (!pick || !follow) return;
+                const [championKey, role] = pick.split(":");
+                if (!dataset()?.championData[championKey]) return;
+                switchFocus(championKey, Number(role) as Role);
+            },
+        ),
+    );
 
     const focusGames = createMemo(() => {
         const focus = config.focus;
@@ -153,9 +250,21 @@ export function createFocusContext() {
     const [syncError, setSyncError] = createSignal<string>();
     const [lastSync, setLastSync] = createSignal<number>();
 
+    async function fetchGame(gameId: number) {
+        const game = await getMatch(gameId);
+        if (!game) return undefined;
+        const timeline = await getMatchTimeline(gameId).catch(() => null);
+        return { game, timeline: timeline ?? undefined };
+    }
+
+    /**
+     * Fetches the new games of every champion focused so far, not only the
+     * current one: the last game on another champion is still in the history
+     * when the focus has already followed the next pick.
+     */
     async function syncGames() {
-        const focus = config.focus;
-        if (!focus || !isDesktop || syncing()) return;
+        const pool = focusPool();
+        if (!pool.length || !isDesktop || syncing()) return;
 
         setSyncing(true);
         setSyncError(undefined);
@@ -166,31 +275,42 @@ export function createFocusContext() {
             }
 
             const history = await getMatchHistory();
+            const games = history?.games?.games ?? [];
             const log = { ...gameLog() };
-            const pending = pendingFocusGameIds(
-                history?.games?.games ?? [],
-                summoner.puuid,
-                focus,
-                focus.startedAt,
-                new Set([...Object.keys(log).map(Number), ...rejected]),
-            );
+            // One champion can be focused in two roles: a game is fetched once
+            const fetched = new Map<
+                number,
+                Awaited<ReturnType<typeof fetchGame>>
+            >();
 
-            // The history list only carries your own participant: the lane
-            // opponent and the timeline need a request per game
-            for (const gameId of pending) {
-                const game = await getMatch(gameId);
-                if (!game) continue;
-                const timeline = await getMatchTimeline(gameId).catch(
-                    () => null,
-                );
-                const parsed = parseFocusGame(
-                    game,
-                    timeline ?? undefined,
+            for (const focus of pool) {
+                const skipped = rejectedFor(focus);
+                const pending = pendingFocusGameIds(
+                    games,
                     summoner.puuid,
                     focus,
+                    focus.startedAt,
+                    new Set([...Object.keys(log).map(Number), ...skipped]),
                 );
-                if (parsed) log[gameId] = parsed;
-                else rejected.add(gameId);
+
+                // The history list only carries your own participant: the
+                // lane opponent and the timeline need a request per game
+                for (const gameId of pending) {
+                    if (!fetched.has(gameId)) {
+                        fetched.set(gameId, await fetchGame(gameId));
+                    }
+                    const entry = fetched.get(gameId);
+                    if (!entry) continue;
+
+                    const parsed = parseFocusGame(
+                        entry.game,
+                        entry.timeline,
+                        summoner.puuid,
+                        focus,
+                    );
+                    if (parsed) log[gameId] = parsed;
+                    else skipped.add(gameId);
+                }
             }
 
             setGameLog(log);
@@ -373,9 +493,38 @@ export function createFocusContext() {
         );
     });
 
+    /**
+     * The other champions focused before that have games counted, the most
+     * recently played first. One only hovered in champion select stays out.
+     */
+    const otherFocuses = createMemo(() => {
+        const current = config.focus ? focusId(config.focus) : undefined;
+        const log = Object.values(gameLog());
+
+        return focusPool()
+            .filter((focus) => focusId(focus) !== current)
+            .map((focus) => {
+                const played = log.filter(
+                    (game) =>
+                        game.championKey === focus.championKey &&
+                        game.role === focus.role &&
+                        game.playedAt >= focus.startedAt,
+                );
+                return {
+                    focus,
+                    games: played.length,
+                    lastPlayed: Math.max(0, ...played.map((g) => g.playedAt)),
+                };
+            })
+            .filter((entry) => entry.games > 0)
+            .sort((a, b) => b.lastPlayed - a.lastPlayed);
+    });
+
     return {
         startFocus,
+        switchFocus,
         stopFocus,
+        otherFocuses,
         focusAnalysis,
         mastery,
         focusGames,

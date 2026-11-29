@@ -76,7 +76,7 @@ const createChampSelectSession = (): LolChampSelectChampSelectSession => ({
     trades: [],
 });
 
-function roleFromPosition(position: string): Role | undefined {
+export function roleFromPosition(position: string): Role | undefined {
     return (
         {
             top: Role.Top,
