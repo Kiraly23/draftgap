@@ -21,9 +21,8 @@ const DEFAULT_CONFIG: DraftGapConfig = {
     ignoreChampionWinrates: false,
     riskLevel: "medium",
     minGames: 1000,
-    // 2% keeps every pick a role is commonly played with and drops the off-meta
-    // ones only their specialists play, the bottom-lane mages for one
-    minPickrate: 0.02,
+    minPickrate: 0,
+    pickrateHalf: 0.02,
     eloBracket: DEFAULT_ELO_BRACKET,
     marginalizeRoles: true,
     showUncertainty: true,

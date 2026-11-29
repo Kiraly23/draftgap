@@ -73,12 +73,14 @@ export function anticipateEnemyResponse(
         const allyAfterPick = new Map(allyComp);
         allyAfterPick.set(suggestion.role, suggestion.championKey);
 
+        // The enemy's picks are theirs: your own record and the discount on
+        // picks you would not be a specialist of are about you
         const responses = getSuggestions(
             dataset,
             synergyMatchupDataset,
             enemyComp,
             allyAfterPick,
-            config,
+            { ...config, personalStats: undefined, pickrateHalf: 0 },
         ).filter((response) => !banned.has(response.championKey));
         if (responses.length === 0) continue;
 

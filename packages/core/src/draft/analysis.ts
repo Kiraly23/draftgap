@@ -62,6 +62,12 @@ export interface AnalyzeDraftConfig {
      * from 0 to 1. Absent or 0 keeps them all.
      */
     minPickrate?: number;
+    /**
+     * For the pick being suggested, the pickrate at which only half of its
+     * champion advantage is kept (see `transferableShare`). Absent or 0
+     * keeps all of it.
+     */
+    pickrateHalf?: number;
     weights?: Partial<TermWeights>;
     /**
      * Overrides the reference prior strengths before the risk level scales

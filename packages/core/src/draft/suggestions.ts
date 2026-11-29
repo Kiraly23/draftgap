@@ -18,7 +18,24 @@ import { ratingErrorToWinrateError } from "../rating/uncertainty";
 import { getStats } from "./utils";
 import { WeightedTeamComp } from "./team-comp";
 import { personalRatingAdjustment } from "./personal-stats";
-import { rolePickrates } from "./pickrate";
+import { rolePickrates, transferableShare } from "./pickrate";
+
+/**
+ * Cuts a champion advantage down to the share that carries over. Only an
+ * advantage: a rare pick that loses even with its specialists is no better
+ * with anyone else.
+ */
+function keepTransferable<T extends { rating: number; ratingStdError: number }>(
+    result: T,
+    share: number,
+): T {
+    if (share >= 1 || result.rating <= 0) return result;
+    return {
+        ...result,
+        rating: result.rating * share,
+        ratingStdError: result.ratingStdError * share,
+    };
+}
 
 export interface Suggestion {
     championKey: string;
@@ -44,6 +61,7 @@ export function getSuggestions(
     const priors = resolvePriorGames(config);
     const weights = resolveWeights(config);
     const minPickrate = config.minPickrate ?? 0;
+    const pickrateHalf = config.pickrateHalf ?? 0;
     const pickrate = rolePickrates(synergyMatchupDataset);
 
     // Analyze the current draft once; every candidate shares these terms and
@@ -85,12 +103,18 @@ export function getSuggestions(
             );
 
             const championResult = !config.ignoreChampionWinrates
-                ? analyzeChampion(
-                      dataset,
-                      synergyMatchupDataset,
-                      role,
-                      championKey,
-                      priors.champion,
+                ? keepTransferable(
+                      analyzeChampion(
+                          dataset,
+                          synergyMatchupDataset,
+                          role,
+                          championKey,
+                          priors.champion,
+                      ),
+                      transferableShare(
+                          pickrate(championKey, role),
+                          pickrateHalf,
+                      ),
                   )
                 : undefined;
             const allyChampionRating = championResult

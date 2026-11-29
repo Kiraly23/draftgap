@@ -39,6 +39,8 @@ export type DraftGapConfig = {
     minGames: number;
     /** Hide the picks made in fewer than this share of a role's games. */
     minPickrate: number;
+    /** The pickrate at which a suggested pick keeps half its champion advantage; 0 keeps it all. */
+    pickrateHalf: number;
     eloBracket: EloBracket;
     /** Average the analysis over the plausible role assignments of flex picks. */
     marginalizeRoles: boolean;

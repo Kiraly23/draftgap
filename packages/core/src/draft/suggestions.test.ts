@@ -20,7 +20,8 @@ import { singleTeamComp } from "./team-comp";
 import { ratingStandardError } from "../rating/uncertainty";
 import { anticipateEnemyResponse } from "./anticipation";
 import { PersonalStats, personalStatsKey } from "./personal-stats";
-import { rolePickrates } from "./pickrate";
+import { rolePickrates, transferableShare } from "./pickrate";
+import { championTerm } from "./explain";
 
 // Deterministic PRNG so the synthetic dataset is stable across runs
 function createRandom(seed: number) {
@@ -279,6 +280,45 @@ describe("getSuggestions", () => {
             kept,
             all.filter((s) => pickrate(s.championKey, s.role) >= threshold),
         );
+    });
+
+    it("keeps only the transferable share of a champion advantage, never of a deficit", () => {
+        const [, team, enemy] = drafts[1];
+        const pickrate = rolePickrates(dataset30Days);
+        const half = 0.2;
+        const key = (s: { championKey: string; role: Role }) =>
+            `${s.championKey}:${s.role}`;
+        const plain = new Map(
+            getSuggestions(dataset, dataset30Days, team, enemy, baseConfig).map(
+                (s) => [key(s), s],
+            ),
+        );
+        const discounted = getSuggestions(dataset, dataset30Days, team, enemy, {
+            ...baseConfig,
+            pickrateHalf: half,
+        });
+
+        let cut = 0;
+        for (const s of discounted) {
+            const before = championTerm(plain.get(key(s))!)!;
+            const after = championTerm(s)!;
+            if (before.rating > 0) {
+                const share = transferableShare(
+                    pickrate(s.championKey, s.role),
+                    half,
+                );
+                expect(after.rating).toBeCloseTo(before.rating * share, 9);
+                expect(s.draftResult.totalRating).toBeCloseTo(
+                    plain.get(key(s))!.draftResult.totalRating -
+                        before.rating * (1 - share),
+                    9,
+                );
+                cut++;
+            } else {
+                expect(after.rating).toBe(before.rating);
+            }
+        }
+        expect(cut).toBeGreaterThan(0);
     });
 
     it("matches the brute-force implementation with a minGames threshold", () => {

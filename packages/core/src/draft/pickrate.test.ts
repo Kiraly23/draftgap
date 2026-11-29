@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Role } from "../models/Role";
 import { Dataset } from "../models/dataset/Dataset";
 import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
-import { rolePickrates } from "./pickrate";
+import { rolePickrates, transferableShare } from "./pickrate";
 
 function datasetWith(botGames: Record<string, number>) {
     const championData = Object.fromEntries(
@@ -32,5 +32,14 @@ describe("rolePickrates", () => {
 
         expect(pickrate("9", Role.Bottom)).toBe(0);
         expect(pickrate("1", Role.Top)).toBe(0);
+    });
+});
+
+describe("transferableShare", () => {
+    it("keeps half at the half pickrate, nearly all for a common pick, all when off", () => {
+        expect(transferableShare(0.02, 0.02)).toBeCloseTo(0.5);
+        expect(transferableShare(0.2, 0.02)).toBeCloseTo(0.909, 3);
+        expect(transferableShare(0.005, 0.02)).toBeCloseTo(0.2);
+        expect(transferableShare(0.005, 0)).toBe(1);
     });
 });

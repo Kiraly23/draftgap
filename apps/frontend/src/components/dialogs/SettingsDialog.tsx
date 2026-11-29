@@ -31,6 +31,13 @@ export default function SettingsDialog() {
     const { isDesktop } = useMedia();
     const { config, setConfig } = useUser();
 
+    const pickrateHalfOptions: ButtonGroupOption<number>[] = [
+        { value: 0, label: "Off" },
+        { value: 0.01, label: "Light" },
+        { value: 0.02, label: "Medium" },
+        { value: 0.04, label: "Strong" },
+    ];
+
     const riskLevelOptions: ButtonGroupOption<RiskLevel>[] = RiskLevel.map(
         (level) => ({
             value: level,
@@ -206,6 +213,26 @@ export default function SettingsDialog() {
                                 anticipateEnemyPicks:
                                     !config.anticipateEnemyPicks,
                             })
+                        }
+                    />
+                </div>
+
+                <div class="flex flex-col gap-1 mt-3">
+                    <span class="text-lg uppercase block">Pickrate weight</span>
+                    <p class="text-sm text-neutral-500 font-body mb-1">
+                        A pick almost nobody makes in a role wins with the few
+                        who chose it on purpose. This keeps only part of its
+                        champion advantage for you: half of it at 1%, 2% or 4%
+                        pickrate, nearly all of it for a pick everyone makes. A
+                        judgement call, not a measurement: the data cannot tell
+                        a strong pick from its specialists.
+                    </p>
+                    <ButtonGroup
+                        options={pickrateHalfOptions}
+                        selected={config.pickrateHalf}
+                        size="sm"
+                        onChange={(value: number) =>
+                            setConfig({ pickrateHalf: value })
                         }
                     />
                 </div>
