@@ -240,3 +240,116 @@ describe("laneVerdict", () => {
         expect(laneVerdict(0.505)).toBe("even");
     });
 });
+
+const ADC = "21";
+const ENEMY_ADC = "22";
+const ENEMY_SUPPORT = "23";
+const OUR_SUPPORT = "24";
+const ENEMY_MID = "25";
+
+function createBotDataset(): Dataset {
+    const data: Record<string, ChampionData> = {
+        [ADC]: champion(ADC, { [Role.Bottom]: roleData(20000, 0.5) }),
+        [ENEMY_ADC]: champion(ENEMY_ADC, { [Role.Bottom]: roleData(20000, 0.5) }),
+        [ENEMY_SUPPORT]: champion(ENEMY_SUPPORT, {
+            [Role.Support]: roleData(20000, 0.5),
+        }),
+        [OUR_SUPPORT]: champion(OUR_SUPPORT, {
+            [Role.Support]: roleData(20000, 0.5),
+        }),
+        [ENEMY_MID]: champion(ENEMY_MID, { [Role.Middle]: roleData(20000, 0.5) }),
+    };
+
+    pair(data, "matchup", [ADC, Role.Bottom], [ENEMY_ADC, Role.Bottom], 5000, 0.55);
+    pair(data, "matchup", [ADC, Role.Bottom], [ENEMY_SUPPORT, Role.Support], 5000, 0.45);
+    pair(data, "matchup", [OUR_SUPPORT, Role.Support], [ENEMY_ADC, Role.Bottom], 5000, 0.53);
+    pair(data, "synergy", [ADC, Role.Bottom], [OUR_SUPPORT, Role.Support], 5000, 0.54);
+    pair(data, "synergy", [ENEMY_ADC, Role.Bottom], [ENEMY_SUPPORT, Role.Support], 5000, 0.52);
+    // Outside the lane entirely
+    pair(data, "matchup", [ADC, Role.Bottom], [ENEMY_MID, Role.Middle], 5000, 0.4);
+
+    return { ...createDataset(), championData: data } as Dataset;
+}
+
+const botDataset = createBotDataset();
+const analyzeBot = (ally: [Role, string][], enemy: [Role, string][]) =>
+    analyzeFocus(
+        botDataset,
+        botDataset,
+        { championKey: ADC, role: Role.Bottom },
+        new Map(ally),
+        new Map(enemy),
+        config,
+    );
+
+describe("analyzeFocus in the bottom lane", () => {
+    const fullLane = () =>
+        analyzeBot(
+            [[Role.Support, OUR_SUPPORT]],
+            [
+                [Role.Bottom, ENEMY_ADC],
+                [Role.Support, ENEMY_SUPPORT],
+            ],
+        )!;
+
+    it("reads the lane as two pairs", () => {
+        const { duo } = fullLane();
+
+        expect(duo!.opponent?.otherChampionKey).toBe(ENEMY_SUPPORT);
+        expect(duo!.partner?.otherChampionKey).toBe(OUR_SUPPORT);
+        expect(duo!.known).toBe(4);
+    });
+
+    it("does not repeat the lane as threats or allies", () => {
+        const result = analyzeBot(
+            [[Role.Support, OUR_SUPPORT]],
+            [
+                [Role.Bottom, ENEMY_ADC],
+                [Role.Support, ENEMY_SUPPORT],
+                [Role.Middle, ENEMY_MID],
+            ],
+        )!;
+
+        expect(result.threats.map((t) => t.otherChampionKey)).toEqual([
+            ENEMY_MID,
+        ]);
+        expect(result.allies).toHaveLength(0);
+    });
+
+    it("ignores the rest of the map in the 2v2 winrate", () => {
+        const withMid = analyzeBot(
+            [[Role.Support, OUR_SUPPORT]],
+            [
+                [Role.Bottom, ENEMY_ADC],
+                [Role.Support, ENEMY_SUPPORT],
+                [Role.Middle, ENEMY_MID],
+            ],
+        )!;
+
+        // A brutal mid matchup changes the game, not the lane
+        expect(withMid.duo!.winrate).toBeCloseTo(fullLane().duo!.winrate, 10);
+        expect(withMid.suggestion.draftResult.winrate).toBeLessThan(
+            fullLane().suggestion.draftResult.winrate,
+        );
+    });
+
+    it("counts the support pairing that the head to head leaves out", () => {
+        const { duo, lane } = fullLane();
+
+        // Strong partner and a good support matchup outweigh their duo here
+        expect(lane!.winrate).toBeGreaterThan(0.5);
+        expect(duo!.winrate).not.toBeCloseTo(lane!.winrate, 3);
+    });
+
+    it("estimates the lane from whoever is known so far", () => {
+        const early = analyzeBot([], [[Role.Bottom, ENEMY_ADC]])!;
+
+        expect(early.duo!.known).toBe(2);
+        expect(early.duo!.opponent).toBeUndefined();
+        expect(early.duo!.winrate).toBeCloseTo(early.lane!.winrate, 10);
+    });
+
+    it("keeps a solo lane free of any pair", () => {
+        expect(analyze([], [[Role.Top, LANE_OPPONENT]])!.duo).toBeUndefined();
+    });
+});

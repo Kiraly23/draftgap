@@ -1,12 +1,8 @@
 import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
-import { AnalyzeDraftConfig } from "../draft/analysis";
+import { AnalyzeDraftConfig, resolveWeights } from "../draft/analysis";
 import { getSuggestions, Suggestion } from "../draft/suggestions";
-import {
-    championTerm,
-    explainSuggestion,
-    SuggestionReason,
-} from "../draft/explain";
+import { explainSuggestion, SuggestionReason } from "../draft/explain";
 import { analyzeDraftExtra } from "../draft/extra-analysis";
 import { ratingToWinrate } from "../rating/ratings";
 
@@ -27,6 +23,24 @@ export type FocusPairing = Extract<
     SuggestionReason,
     { kind: "matchup" | "duo" }
 >;
+
+/**
+ * The bottom lane is played two against two. For those two roles the lane is
+ * the pair; for the others it is the one opponent.
+ */
+const LANE_PARTNER: Partial<Record<Role, Role>> = {
+    [Role.Bottom]: Role.Support,
+    [Role.Support]: Role.Bottom,
+};
+
+export function laneRoles(role: Role): Role[] {
+    const partner = LANE_PARTNER[role];
+    return partner === undefined ? [role] : [role, partner];
+}
+
+export function lanePartnerRole(role: Role): Role | undefined {
+    return LANE_PARTNER[role];
+}
 
 export const GAME_LENGTH_BUCKETS = [
     "0-20",
@@ -56,14 +70,28 @@ export type FocusResistance = {
     team: DamageMix;
 };
 
+/** The bottom lane as the two pairs that play it. */
+export type FocusDuoLane = {
+    /** The enemy in the other bottom role: their support when you play ADC. */
+    opponent?: FocusPairing;
+    /** Your ally in the other bottom role, and what the pair is worth. */
+    partner?: FocusPairing;
+    /** Winrate of the whole two against two, from the players known so far. */
+    winrate: number;
+    /** How many of the four are known; the winrate only covers those. */
+    known: number;
+};
+
 export type FocusAnalysis = {
     /** The focus champion as a candidate in this exact draft. */
     suggestion: Suggestion;
     /** Winrate of the focus champion against the lane opponent, head to head. */
     lane?: FocusPairing & { winrate: number };
-    /** The other enemies, the most harmful first. */
+    /** In the bottom lane, both pairs; the head to head alone is half of it. */
+    duo?: FocusDuoLane;
+    /** The enemies outside the lane, the most harmful first. */
     threats: FocusPairing[];
-    /** Allies, the most helpful first. */
+    /** Allies outside the lane, the most helpful first. */
     allies: FocusPairing[];
     timing: FocusTiming;
     resistance?: FocusResistance;
@@ -157,20 +185,30 @@ export function analyzeFocus(
         limit: Number.POSITIVE_INFINITY,
     }).filter((reason): reason is FocusPairing => reason.kind !== "champion");
 
+    const weights = resolveWeights(config);
+    const inLane = laneRoles(focus.role);
+    const partnerRole = LANE_PARTNER[focus.role];
+
     const laneReason = pairings.find(
         (p) => p.kind === "matchup" && p.otherRole === focus.role,
     );
 
     const lane = laneReason && {
         ...laneReason,
-        winrate: headToHeadWinrate(suggestion, laneReason),
+        winrate: laneWinrate(suggestion, [focus.role], [focus.role], weights),
     };
 
+    const duo =
+        partnerRole === undefined
+            ? undefined
+            : duoLane(suggestion, pairings, inLane, partnerRole, weights);
+
+    // What the lane already shows is not repeated as a threat or an ally
     const threats = pairings
-        .filter((p) => p.kind === "matchup" && p !== laneReason)
+        .filter((p) => p.kind === "matchup" && !inLane.includes(p.otherRole))
         .sort((a, b) => a.rating - b.rating);
     const allies = pairings
-        .filter((p) => p.kind === "duo")
+        .filter((p) => p.kind === "duo" && !inLane.includes(p.otherRole))
         .sort((a, b) => b.rating - a.rating);
 
     const allyWithFocus = new Map(allyWithoutFocus).set(
@@ -181,6 +219,7 @@ export function analyzeFocus(
     return {
         suggestion,
         lane,
+        duo,
         threats,
         allies,
         timing: analyzeTiming(
@@ -190,30 +229,80 @@ export function analyzeFocus(
             enemy,
             config,
         ),
-        resistance: analyzeResistance(
-            dataset,
-            enemy,
-            laneReason?.otherChampionKey,
-            focus.role,
-        ),
+        resistance: analyzeResistance(dataset, enemy, inLane),
     };
 }
 
 /**
- * The two champions' own strength plus what the matchup adds on top. The
- * matchup term alone is a deviation from that expectation, so on its own it
- * understates how hard a lane against a strong champion is.
+ * Every term of the model between the players of a lane: each side's own
+ * strength, every matchup across, and the pairs within each side.
+ *
+ * A matchup term alone is a deviation from what the two champions' strength
+ * predicts, so on its own it understates a lane against a strong champion;
+ * the champions' own terms put that back. For a solo lane this is the
+ * champion, the opponent and the matchup. For the bottom lane it is all four
+ * players, four matchups and both duos: the lane two pairs actually play.
  */
-function headToHeadWinrate(suggestion: Suggestion, lane: FocusPairing) {
-    const own = championTerm(suggestion)?.rating ?? 0;
-    const opponent =
-        suggestion.draftResult.enemyChampionRating.championResults.find(
-            (r) =>
-                r.championKey === lane.otherChampionKey &&
-                r.role === lane.otherRole,
-        )?.rating ?? 0;
+function laneWinrate(
+    suggestion: Suggestion,
+    ours: Role[],
+    theirs: Role[],
+    weights: ReturnType<typeof resolveWeights>,
+) {
+    const result = suggestion.draftResult;
+    let rating = 0;
 
-    return ratingToWinrate(own - opponent + lane.rating);
+    for (const r of result.allyChampionRating.championResults) {
+        if (ours.includes(r.role)) rating += weights.champion * r.rating;
+    }
+    for (const r of result.enemyChampionRating.championResults) {
+        if (theirs.includes(r.role)) rating -= weights.champion * r.rating;
+    }
+    for (const r of result.matchupRating.matchupResults) {
+        if (ours.includes(r.roleA) && theirs.includes(r.roleB)) {
+            rating += weights.matchup * r.rating;
+        }
+    }
+    for (const r of result.allyDuoRating.duoResults) {
+        if (ours.includes(r.roleA) && ours.includes(r.roleB)) {
+            rating += weights.duo * r.rating;
+        }
+    }
+    for (const r of result.enemyDuoRating.duoResults) {
+        if (theirs.includes(r.roleA) && theirs.includes(r.roleB)) {
+            rating -= weights.duo * r.rating;
+        }
+    }
+
+    return ratingToWinrate(rating);
+}
+
+function duoLane(
+    suggestion: Suggestion,
+    pairings: FocusPairing[],
+    inLane: Role[],
+    partnerRole: Role,
+    weights: ReturnType<typeof resolveWeights>,
+): FocusDuoLane {
+    const result = suggestion.draftResult;
+    const known =
+        result.allyChampionRating.championResults.filter((r) =>
+            inLane.includes(r.role),
+        ).length +
+        result.enemyChampionRating.championResults.filter((r) =>
+            inLane.includes(r.role),
+        ).length;
+
+    return {
+        opponent: pairings.find(
+            (p) => p.kind === "matchup" && p.otherRole === partnerRole,
+        ),
+        partner: pairings.find(
+            (p) => p.kind === "duo" && p.otherRole === partnerRole,
+        ),
+        winrate: laneWinrate(suggestion, inLane, inLane, weights),
+        known,
+    };
 }
 
 function analyzeTiming(
@@ -252,20 +341,16 @@ function damageMix(physical: number, magic: number, trueDamage: number) {
     return { physical: physical / total, magic: magic / total };
 }
 
-/**
- * Boots are bought in lane, against the lane opponent; the rest of the build
- * answers the team. Both are reported, since they often disagree.
- */
-function analyzeResistance(
+function damageOf(
     dataset: Dataset,
     enemy: Map<Role, string>,
-    laneOpponent: string | undefined,
-    laneRole: Role,
-): FocusResistance | undefined {
+    roles?: Role[],
+) {
     let physical = 0;
     let magic = 0;
     let trueDamage = 0;
     for (const [role, key] of enemy) {
+        if (roles && !roles.includes(role)) continue;
         const profile = dataset.championData[key]?.statsByRole[role]
             ?.damageProfile;
         if (!profile) continue;
@@ -273,19 +358,20 @@ function analyzeResistance(
         magic += profile.magic;
         trueDamage += profile.true;
     }
+    return damageMix(physical, magic, trueDamage);
+}
 
-    const team = damageMix(physical, magic, trueDamage);
+/**
+ * Boots are bought in lane, against whoever is in it; the rest of the build
+ * answers the team. Both are reported, since they often disagree.
+ */
+function analyzeResistance(
+    dataset: Dataset,
+    enemy: Map<Role, string>,
+    inLane: Role[],
+): FocusResistance | undefined {
+    const team = damageOf(dataset, enemy);
     if (!team) return undefined;
 
-    const laneProfile = laneOpponent
-        ? dataset.championData[laneOpponent]?.statsByRole[laneRole]
-              ?.damageProfile
-        : undefined;
-
-    return {
-        team,
-        lane: laneProfile
-            ? damageMix(laneProfile.physical, laneProfile.magic, laneProfile.true)
-            : undefined,
-    };
+    return { team, lane: damageOf(dataset, enemy, inLane) };
 }

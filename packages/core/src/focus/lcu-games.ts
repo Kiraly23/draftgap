@@ -1,5 +1,5 @@
 import { Role } from "../models/Role";
-import { FocusChampion } from "./focus-analysis";
+import { FocusChampion, lanePartnerRole } from "./focus-analysis";
 import { FocusGame, LaneLead } from "./mastery";
 
 /**
@@ -247,7 +247,9 @@ function leadAt15(
 
 /**
  * One full game turned into a focus game, against whoever held the same
- * position on the other team.
+ * position on the other team. In the bottom lane, the other two players of
+ * the lane are recorded too: the enemy in the other bottom role, and your
+ * partner.
  *
  * Returns undefined when the game is not the focus: another champion, or the
  * focus champion played in another role. A position that cannot be told at
@@ -268,13 +270,23 @@ export function parseFocusGame(
     const myRole = positions.get(me.participantId);
     if (myRole !== undefined && myRole !== focus.role) return undefined;
 
-    const opponents = (game.participants ?? []).filter(
-        (p) =>
-            p.teamId !== me.teamId &&
-            p.participantId !== undefined &&
-            positions.get(p.participantId) === focus.role,
-    );
-    const opponent = opponents.length === 1 ? opponents[0] : undefined;
+    /** The one player of a side in a position, or undefined if not exactly one. */
+    const holder = (enemy: boolean, role: Role | undefined) => {
+        if (role === undefined) return undefined;
+        const found = (game.participants ?? []).filter(
+            (p) =>
+                p !== me &&
+                (p.teamId !== me.teamId) === enemy &&
+                p.participantId !== undefined &&
+                positions.get(p.participantId) === role,
+        );
+        return found.length === 1 ? found[0] : undefined;
+    };
+    const keyOf = (p: LcuParticipant | undefined) =>
+        p?.championId !== undefined ? String(p.championId) : undefined;
+
+    const opponent = holder(true, focus.role);
+    const otherBottomRole = lanePartnerRole(focus.role);
 
     return {
         gameId: game.gameId!,
@@ -282,10 +294,9 @@ export function parseFocusGame(
         role: focus.role,
         playedAt: game.gameCreation ?? 0,
         win: me.stats?.win ?? false,
-        opponentKey:
-            opponent?.championId !== undefined
-                ? String(opponent.championId)
-                : undefined,
+        opponentKey: keyOf(opponent),
+        laneMateKey: keyOf(holder(true, otherBottomRole)),
+        partnerKey: keyOf(holder(false, otherBottomRole)),
         at15:
             opponent?.participantId !== undefined
                 ? leadAt15(timeline, me.participantId, opponent.participantId)

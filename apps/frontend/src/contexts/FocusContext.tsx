@@ -9,11 +9,15 @@ import {
     useContext,
 } from "solid-js";
 import { Role } from "@draftgap/core/src/models/Role";
-import { analyzeFocus } from "@draftgap/core/src/focus/focus-analysis";
+import {
+    analyzeFocus,
+    lanePartnerRole,
+} from "@draftgap/core/src/focus/focus-analysis";
 import {
     computeFocusMastery,
     FocusGame,
     LaneBenchmark,
+    laneMetricFor,
     laneOpponentShares,
 } from "@draftgap/core/src/focus/mastery";
 import {
@@ -350,11 +354,22 @@ export function createFocusContext() {
         const focus = config.focus;
         if (!focus || !isLoaded()) return undefined;
 
+        // In the bottom lane the enemy of the other bottom role is half the
+        // lane, so meeting the supports counts as much as meeting the ADCs
+        const partnerRole = lanePartnerRole(focus.role);
+
         return computeFocusMastery(
             focusGames(),
             laneOpponentShares(dataset30Days()!, focus),
             laneBenchmark(),
-            { targetGames: focus.targetGames },
+            {
+                targetGames: focus.targetGames,
+                metric: laneMetricFor(focus.role),
+                laneMateShares:
+                    partnerRole === undefined
+                        ? undefined
+                        : laneOpponentShares(dataset30Days()!, focus, partnerRole),
+            },
         );
     });
 

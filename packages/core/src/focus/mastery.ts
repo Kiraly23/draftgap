@@ -12,9 +12,13 @@ export type FocusGame = {
     /** Epoch milliseconds. */
     playedAt: number;
     win: boolean;
-    /** Undefined when the client did not say who was in the lane. */
+    /** The enemy in your role. Undefined when the client could not tell. */
     opponentKey?: string;
-    /** Your lead over the lane opponent at 15 minutes. */
+    /** In the bottom lane, the enemy in the other bottom role. */
+    laneMateKey?: string;
+    /** In the bottom lane, your ally in the other bottom role. */
+    partnerKey?: string;
+    /** Your lead over the enemy in your role at 15 minutes. */
     at15?: LaneLead;
 };
 
@@ -29,26 +33,54 @@ export type LaneBenchmark = {
     games: number;
 };
 
+/** What the lane level is judged on. */
+export type LaneMetric = "xp" | "cs";
+
+/**
+ * XP for a solo lane, creeps for an ADC.
+ *
+ * Across top-lane matchups the XP lead at 15 tracked the result best (r = 0.44,
+ * against 0.26 for gold and 0.10 for creeps). In the bottom lane XP is split
+ * with the support and moves with deaths on both sides, while the creeps an
+ * ADC takes are its own doing — the skill the role is learned on. That is a
+ * reasoned choice, not a measured one: the per-matchup data that would test it
+ * is no longer available.
+ */
+export function laneMetricFor(role: Role): LaneMetric {
+    return role === Role.Bottom ? "cs" : "xp";
+}
+
+type Coverage = {
+    /** Share of the opponents met, weighted by how often they come up. */
+    share: number;
+    faced: number;
+    total: number;
+    /** The opponents still to meet, the most common first. */
+    missing: { championKey: string; share: number }[];
+};
+
 export type FocusMastery = {
     /** Mean of whichever components could be measured, from 0 to 1. */
     rate: number;
     volume: { games: number; target: number; share: number };
-    coverage: {
-        /** Share of the lane opponents met, weighted by how often they come up. */
-        share: number;
-        faced: number;
-        total: number;
-        /** The opponents still to meet, the most common first. */
-        missing: { championKey: string; share: number }[];
-    };
-    /** Absent until a game with lane data can be compared to a benchmark. */
+    /**
+     * The opponents in your role. In the bottom lane, its share is the mean of
+     * those and of the other bottom role's, kept apart in `laneMates`.
+     */
+    coverage: Coverage & { laneMates?: Coverage };
+    /** Absent until a game has the lane at 15 minutes. */
     level?: {
-        /** Share of games where your XP lead at 15 matched the average player's. */
+        metric: LaneMetric;
+        /**
+         * "benchmark" when judged against the average player in that matchup,
+         * "opponent" when only against the opponent in front of you.
+         */
+        reference: "benchmark" | "opponent";
+        /** Share of games at or above the reference. */
         share: number;
         games: number;
-        /** How far above (or below) the benchmark your XP lead is, on average. */
-        averageXpMargin: number;
-        averageCsMargin: number;
+        /** How far above (or below) the reference you are, on average. */
+        averageMargin: number;
     };
 };
 
@@ -65,17 +97,21 @@ const MIN_OPPONENT_SHARE = 0.005;
 export const MIN_BENCHMARK_GAMES = 200;
 
 /**
- * How often each lane opponent comes up for the focus champion, as a share of
- * its lane games. This is what coverage is weighed by: meeting Darius matters
- * more than meeting an opponent seen twice a month.
+ * How often each opponent comes up for the focus champion, as a share of its
+ * games against that role. This is what coverage is weighed by: meeting Darius
+ * matters more than meeting an opponent seen twice a month.
+ *
+ * `opponentRole` defaults to the focus's own; in the bottom lane it is also
+ * asked for the other bottom role.
  */
 export function laneOpponentShares(
     dataset: Dataset,
     focus: FocusChampion,
+    opponentRole: Role = focus.role,
 ): Record<string, number> {
     const cells =
         dataset.championData[focus.championKey]?.statsByRole[focus.role]
-            ?.matchup[focus.role] ?? {};
+            ?.matchup[opponentRole] ?? {};
 
     const total = Object.values(cells).reduce((sum, c) => sum + c.games, 0);
     if (total <= 0) return {};
@@ -87,6 +123,28 @@ export function laneOpponentShares(
     );
 }
 
+function coverageOf(
+    faced: Set<string>,
+    shares: Record<string, number>,
+): Coverage {
+    const opponents = Object.entries(shares);
+    const totalShare = opponents.reduce((sum, [, share]) => sum + share, 0);
+    const met = opponents.filter(([key]) => faced.has(key));
+
+    return {
+        share:
+            totalShare > 0
+                ? met.reduce((sum, [, share]) => sum + share, 0) / totalShare
+                : 0,
+        faced: met.length,
+        total: opponents.length,
+        missing: opponents
+            .filter(([key]) => !faced.has(key))
+            .sort(([, a], [, b]) => b - a)
+            .map(([championKey, share]) => ({ championKey, share })),
+    };
+}
+
 /**
  * How far along you are in learning one champion, from your own games since the
  * focus began — deliberately not Riot's mastery points, which count every
@@ -96,20 +154,27 @@ export function laneOpponentShares(
  *
  * - volume: games played against a target you set
  * - coverage: the lane opponents you have faced, weighted by how often they
- *   come up — learning the bad matchups is part of the point
- * - level: how often your lane holds up to the average player of the champion,
- *   in that same matchup when there is enough data for it
- *
- * The lane level is judged on the XP lead at 15 rather than gold or CS: across
- * matchups it is the one that tracks the result best (measured at r = 0.44
- * against 0.26 for gold and 0.10 for CS), and it is not skewed by who happened
- * to take a kill.
+ *   come up — learning the bad matchups is part of the point. In the bottom
+ *   lane, the enemy supports count as much as the enemy ADCs.
+ * - level: how often your lane holds up at 15 minutes, on the metric of your
+ *   role. Against the average player in that matchup when that benchmark is
+ *   available; otherwise against the opponent in front of you, a lower bar
+ *   that ignores how hard the matchup is, but needs nothing from outside.
  */
 export function computeFocusMastery(
     games: FocusGame[],
     opponentShares: Record<string, number>,
     benchmark: LaneBenchmark | undefined,
-    { targetGames = 65 }: { targetGames?: number } = {},
+    {
+        targetGames = 65,
+        metric = "xp",
+        laneMateShares,
+    }: {
+        targetGames?: number;
+        metric?: LaneMetric;
+        /** For the bottom lane: how often each enemy of the other role comes up. */
+        laneMateShares?: Record<string, number>;
+    } = {},
 ): FocusMastery {
     const volume = {
         games: games.length,
@@ -117,27 +182,26 @@ export function computeFocusMastery(
         share: targetGames > 0 ? Math.min(games.length / targetGames, 1) : 0,
     };
 
-    const faced = new Set(
-        games.flatMap((g) => (g.opponentKey ? [g.opponentKey] : [])),
+    const facedOf = (pick: (g: FocusGame) => string | undefined) =>
+        new Set(games.flatMap((g) => pick(g) ?? []));
+
+    const primary = coverageOf(
+        facedOf((g) => g.opponentKey),
+        opponentShares,
     );
-    const opponents = Object.entries(opponentShares);
-    const totalShare = opponents.reduce((sum, [, share]) => sum + share, 0);
+    const laneMates = laneMateShares
+        ? coverageOf(
+              facedOf((g) => g.laneMateKey),
+              laneMateShares,
+          )
+        : undefined;
     const coverage = {
-        share:
-            totalShare > 0
-                ? opponents
-                      .filter(([key]) => faced.has(key))
-                      .reduce((sum, [, share]) => sum + share, 0) / totalShare
-                : 0,
-        faced: opponents.filter(([key]) => faced.has(key)).length,
-        total: opponents.length,
-        missing: opponents
-            .filter(([key]) => !faced.has(key))
-            .sort(([, a], [, b]) => b - a)
-            .map(([championKey, share]) => ({ championKey, share })),
+        ...primary,
+        share: laneMates ? (primary.share + laneMates.share) / 2 : primary.share,
+        laneMates,
     };
 
-    const level = benchmark ? laneLevel(games, benchmark) : undefined;
+    const level = laneLevel(games, benchmark, metric);
 
     const components = [volume.share, coverage.share];
     if (level) components.push(level.share);
@@ -150,35 +214,42 @@ export function computeFocusMastery(
     };
 }
 
-function laneLevel(games: FocusGame[], benchmark: LaneBenchmark) {
+function laneLevel(
+    games: FocusGame[],
+    benchmark: LaneBenchmark | undefined,
+    metric: LaneMetric,
+): FocusMastery["level"] {
     let atLevel = 0;
     let counted = 0;
-    let xpMargin = 0;
-    let csMargin = 0;
+    let margin = 0;
 
     for (const game of games) {
         if (!game.at15) continue;
 
-        const matchup = game.opponentKey
-            ? benchmark.byOpponent[game.opponentKey]
-            : undefined;
-        const reference =
-            matchup && matchup.games >= MIN_BENCHMARK_GAMES
-                ? matchup
-                : benchmark.overall;
+        let reference = 0;
+        if (benchmark) {
+            const matchup = game.opponentKey
+                ? benchmark.byOpponent[game.opponentKey]
+                : undefined;
+            reference = (
+                matchup && matchup.games >= MIN_BENCHMARK_GAMES
+                    ? matchup
+                    : benchmark.overall
+            )[metric];
+        }
 
         counted++;
-        if (game.at15.xp >= reference.xp) atLevel++;
-        xpMargin += game.at15.xp - reference.xp;
-        csMargin += game.at15.cs - reference.cs;
+        if (game.at15[metric] >= reference) atLevel++;
+        margin += game.at15[metric] - reference;
     }
 
     if (counted === 0) return undefined;
 
     return {
+        metric,
+        reference: benchmark ? "benchmark" : "opponent",
         share: atLevel / counted,
         games: counted,
-        averageXpMargin: xpMargin / counted,
-        averageCsMargin: csMargin / counted,
+        averageMargin: margin / counted,
     };
 }

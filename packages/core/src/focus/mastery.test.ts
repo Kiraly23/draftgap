@@ -87,27 +87,76 @@ describe("computeFocusMastery", () => {
         );
 
         expect(mastery.level!.games).toBe(3);
+        expect(mastery.level!.reference).toBe("benchmark");
         expect(mastery.level!.share).toBeCloseTo(2 / 3, 5);
         // (50 + 100 - 300) / 3
-        expect(mastery.level!.averageXpMargin).toBeCloseTo(-50, 5);
+        expect(mastery.level!.averageMargin).toBeCloseTo(-50, 5);
     });
 
-    it("leaves the lane level out until a game can be compared", () => {
-        const withoutLaneData = computeFocusMastery(
+    it("leaves the lane level out until a game has the lane at 15", () => {
+        const mastery = computeFocusMastery(
             [game(1, "darius")],
             shares,
             benchmark,
         );
-        const withoutBenchmark = computeFocusMastery(
-            [game(1, "darius", { gold: 0, xp: 0, cs: 0 })],
+
+        expect(mastery.level).toBeUndefined();
+        // Volume and coverage alone
+        expect(mastery.rate).toBeCloseTo((1 / 65 + 0.5) / 2, 5);
+    });
+
+    it("judges against the opponent in front when there is no benchmark", () => {
+        const mastery = computeFocusMastery(
+            [
+                game(1, "darius", { gold: -300, xp: 120, cs: -4 }),
+                game(2, "garen", { gold: 200, xp: -80, cs: 6 }),
+            ],
             shares,
             undefined,
         );
 
-        expect(withoutLaneData.level).toBeUndefined();
-        expect(withoutBenchmark.level).toBeUndefined();
-        // Volume and coverage alone
-        expect(withoutLaneData.rate).toBeCloseTo((1 / 65 + 0.5) / 2, 5);
+        expect(mastery.level!.reference).toBe("opponent");
+        // Ahead in XP in one game of two
+        expect(mastery.level!.share).toBeCloseTo(0.5, 5);
+        expect(mastery.level!.averageMargin).toBeCloseTo(20, 5);
+    });
+
+    it("judges an ADC on creeps rather than XP", () => {
+        const mastery = computeFocusMastery(
+            [
+                // Ahead in XP, behind in creeps: not at level for an ADC
+                game(1, "darius", { gold: 0, xp: 300, cs: -5 }),
+                game(2, "garen", { gold: 0, xp: -300, cs: 12 }),
+            ],
+            shares,
+            undefined,
+            { metric: "cs" },
+        );
+
+        expect(mastery.level!.metric).toBe("cs");
+        expect(mastery.level!.share).toBeCloseTo(0.5, 5);
+        expect(mastery.level!.averageMargin).toBeCloseTo(3.5, 5);
+    });
+
+    it("counts the enemy supports as much as the enemy ADCs in the bottom lane", () => {
+        const supports = { thresh: 0.6, nami: 0.4 };
+        const mastery = computeFocusMastery(
+            [
+                { ...game(1, "darius"), laneMateKey: "thresh" },
+                { ...game(2, "darius"), laneMateKey: "nami" },
+            ],
+            shares,
+            undefined,
+            { laneMateShares: supports },
+        );
+
+        // Half of the ADCs met, all of the supports
+        expect(mastery.coverage.laneMates!.share).toBeCloseTo(1, 5);
+        expect(mastery.coverage.share).toBeCloseTo((0.5 + 1) / 2, 5);
+        expect(mastery.coverage.missing.map((m) => m.championKey)).toEqual([
+            "garen",
+            "irelia",
+        ]);
     });
 
     it("averages all three components once the lane level exists", () => {

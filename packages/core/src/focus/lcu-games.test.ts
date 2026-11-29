@@ -229,3 +229,31 @@ describe("parseFocusGame", () => {
         expect(parsed.at15).toBeUndefined();
     });
 });
+
+describe("parseFocusGame in the bottom lane", () => {
+    it("records the enemy support and your own next to the enemy ADC", () => {
+        // You are the ADC this time: participant 4, champion 22
+        const game = createGame(SEATS, {
+            participantIdentities: SEATS.map((seat) => ({
+                participantId: seat.id,
+                player: { puuid: seat.id === 4 ? ME : `player-${seat.id}` },
+            })),
+        });
+
+        const parsed = parseFocusGame(game, createTimeline(), ME, {
+            championKey: "22",
+            role: Role.Bottom,
+        })!;
+
+        expect(parsed.opponentKey).toBe("51");
+        expect(parsed.laneMateKey).toBe("89");
+        expect(parsed.partnerKey).toBe("412");
+    });
+
+    it("leaves the pair empty for a solo lane", () => {
+        const parsed = parseFocusGame(createGame(), createTimeline(), ME, focus)!;
+
+        expect(parsed.laneMateKey).toBeUndefined();
+        expect(parsed.partnerKey).toBeUndefined();
+    });
+});

@@ -10,6 +10,38 @@ import { ChampionIcon } from "../../icons/ChampionIcon";
 import { Button } from "../../common/Button";
 import { FocusBlock, Muted } from "./FocusGameSection";
 import { directionClass, percent, signed } from "./format";
+import { LaneMetric } from "@draftgap/core/src/focus/mastery";
+
+const METRIC_UNIT: Record<LaneMetric, string> = { xp: "XP", cs: "sbires" };
+
+/** A swing smaller than this at 15 minutes is noise, not a lead. */
+const METRIC_NOISE: Record<LaneMetric, number> = { xp: 50, cs: 3 };
+
+function MissingList(props: {
+    missing: { championKey: string; share: number }[];
+    name: (key: string) => string;
+}) {
+    return (
+        <div class="flex flex-wrap gap-3">
+            <For each={props.missing.slice(0, 10)}>
+                {(missing) => (
+                    <div
+                        class="flex flex-col items-center gap-1"
+                        title={props.name(missing.championKey)}
+                    >
+                        <ChampionIcon
+                            championKey={missing.championKey}
+                            size={36}
+                        />
+                        <span class="text-xs text-neutral-500">
+                            {percent(missing.share)}
+                        </span>
+                    </div>
+                )}
+            </For>
+        </div>
+    );
+}
 
 function Component(props: {
     label: string;
@@ -41,7 +73,6 @@ export function FocusMasterySection() {
     const {
         mastery,
         focusGames,
-        laneBenchmark,
         benchmarkLoading,
         syncGames,
         syncing,
@@ -57,11 +88,36 @@ export function FocusMasterySection() {
         return champion ? championName(champion, config) : key;
     };
 
+    const metric = () => mastery()?.level?.metric ?? "xp";
+
     const levelPending = () => {
         if (!isDesktop) return "Disponible dans l'app desktop.";
         if (benchmarkLoading()) return "Chargement des moyennes dpm.lol…";
-        if (!laneBenchmark()) return "Moyennes dpm.lol indisponibles pour l'instant.";
         return "Il faut une partie où le client a gardé la lane à 15 minutes.";
+    };
+
+    const levelDetail = (level: {
+        metric: LaneMetric;
+        reference: "benchmark" | "opponent";
+        games: number;
+        averageMargin: number;
+    }) => {
+        const unit = METRIC_UNIT[level.metric];
+        const margin = `écart moyen ${signed(level.averageMargin, level.metric === "cs" ? 1 : 0)} ${unit}`;
+        const against =
+            level.reference === "benchmark"
+                ? `égale la moyenne ${config.eloBracket === "master_plus" ? "Master+" : "Émeraude+"} du matchup`
+                : "dépasse ton adversaire direct";
+        return `Parties où ton avance de ${unit} à 15 min ${against} (${level.games} parties, ${margin})`;
+    };
+
+    const coverageDetail = () => {
+        const coverage = mastery()?.coverage;
+        if (!coverage) return "";
+        if (!coverage.laneMates) {
+            return `${coverage.faced} adversaires sur ${coverage.total}, pondérés par leur fréquence`;
+        }
+        return `${coverage.faced} ADC sur ${coverage.total} et ${coverage.laneMates.faced} supports sur ${coverage.laneMates.total}, pondérés par leur fréquence`;
     };
 
     return (
@@ -89,7 +145,7 @@ export function FocusMasterySection() {
                             <Component
                                 label="Matchups rencontrés"
                                 share={m().coverage.share}
-                                detail={`${m().coverage.faced} adversaires sur ${m().coverage.total}, pondérés par leur fréquence`}
+                                detail={coverageDetail()}
                             />
                             <Show
                                 when={m().level}
@@ -104,7 +160,7 @@ export function FocusMasterySection() {
                                     <Component
                                         label="Niveau en lane"
                                         share={level().share}
-                                        detail={`Parties où ton avance d'XP à 15 min égale la moyenne ${config.eloBracket === "master_plus" ? "Master+" : "Émeraude+"} (${level().games} parties, écart moyen ${signed(level().averageXpMargin, 0)} XP)`}
+                                        detail={levelDetail(level())}
                                     />
                                 )}
                             </Show>
@@ -112,33 +168,40 @@ export function FocusMasterySection() {
 
                         <FocusBlock title="Matchups à rencontrer">
                             <Show
-                                when={m().coverage.missing.length}
+                                when={
+                                    m().coverage.missing.length ||
+                                    m().coverage.laneMates?.missing.length
+                                }
                                 fallback={
                                     <Muted>
                                         Tous les matchups courants rencontrés.
                                     </Muted>
                                 }
                             >
-                                <div class="flex flex-wrap gap-3">
-                                    <For each={m().coverage.missing.slice(0, 10)}>
-                                        {(missing) => (
-                                            <div
-                                                class="flex flex-col items-center gap-1"
-                                                title={name(missing.championKey)}
-                                            >
-                                                <ChampionIcon
-                                                    championKey={
-                                                        missing.championKey
-                                                    }
-                                                    size={36}
-                                                />
-                                                <span class="text-xs text-neutral-500">
-                                                    {percent(missing.share)}
-                                                </span>
-                                            </div>
-                                        )}
-                                    </For>
-                                </div>
+                                <Show when={m().coverage.missing.length}>
+                                    <Show when={m().coverage.laneMates}>
+                                        <span class="text-sm text-neutral-500">
+                                            ADC
+                                        </span>
+                                    </Show>
+                                    <MissingList
+                                        missing={m().coverage.missing}
+                                        name={name}
+                                    />
+                                </Show>
+                                <Show
+                                    when={m().coverage.laneMates?.missing.length}
+                                >
+                                    <span class="text-sm text-neutral-500">
+                                        Supports
+                                    </span>
+                                    <MissingList
+                                        missing={
+                                            m().coverage.laneMates!.missing
+                                        }
+                                        name={name}
+                                    />
+                                </Show>
                             </Show>
                         </FocusBlock>
                     </>
@@ -190,12 +253,27 @@ export function FocusMasterySection() {
                                             </>
                                         )}
                                     </Show>
+                                    <Show when={game.laneMateKey}>
+                                        {(support) => (
+                                            <span
+                                                class="flex items-center gap-1 text-neutral-500"
+                                                title={name(support())}
+                                            >
+                                                +
+                                                <ChampionIcon
+                                                    championKey={support()}
+                                                    size={20}
+                                                />
+                                            </span>
+                                        )}
+                                    </Show>
                                     <Show when={game.at15}>
                                         {(at15) => (
                                             <span
-                                                class={`ml-auto text-sm ${directionClass(at15().xp, 50)}`}
+                                                class={`ml-auto text-sm ${directionClass(at15()[metric()], METRIC_NOISE[metric()])}`}
                                             >
-                                                {signed(at15().xp, 0)} XP à 15
+                                                {signed(at15()[metric()], 0)}{" "}
+                                                {METRIC_UNIT[metric()]} à 15
                                             </span>
                                         )}
                                     </Show>
