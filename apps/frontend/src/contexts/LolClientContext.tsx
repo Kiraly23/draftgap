@@ -29,6 +29,7 @@ import { useMedia } from "../hooks/useMedia";
 import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
 import { logError } from "../utils/log";
+import { useDraftFilters } from "./DraftFiltersContext";
 
 const createChampSelectSession = (): LolChampSelectChampSelectSession => ({
     actions: [],
@@ -75,6 +76,18 @@ const createChampSelectSession = (): LolChampSelectChampSelectSession => ({
     trades: [],
 });
 
+function roleFromPosition(position: string): Role | undefined {
+    return (
+        {
+            top: Role.Top,
+            jungle: Role.Jungle,
+            middle: Role.Middle,
+            bottom: Role.Bottom,
+            utility: Role.Support,
+        } as Record<string, Role>
+    )[position];
+}
+
 export const ClientState = {
     NotFound: "NotFound",
     MainMenu: "MainMenu",
@@ -98,6 +111,7 @@ export const createLolClientContext = () => {
         setOwnedChampions,
     } = useDraft();
     const { isFavourite, setFavourite } = useUser();
+    const { enterChampSelect, leaveChampSelect } = useDraftFilters();
 
     const [clientState, setClientState] = createSignal<ClientState>(
         ClientState.NotFound,
@@ -326,6 +340,9 @@ export const createLolClientContext = () => {
                         setBans([]);
                         setOwnedChampions(new Set<string>());
                     }
+                    if (clientState() === ClientState.InChampSelect) {
+                        leaveChampSelect();
+                    }
 
                     setClientState(ClientState.MainMenu);
                 } else {
@@ -335,6 +352,18 @@ export const createLolClientContext = () => {
                             checkImportFavourites();
                             resetAll();
                             setBans([]);
+
+                            // Open the table on the position the game gave
+                            // you; none in blind pick, where the preference
+                            // stays
+                            const me = session.myTeam.find(
+                                (s) => s.cellId === session.localPlayerCellId,
+                            );
+                            enterChampSelect(
+                                me?.assignedPosition
+                                    ? roleFromPosition(me.assignedPosition)
+                                    : undefined,
+                            );
                         }
 
                         updateChampSelectSession(
