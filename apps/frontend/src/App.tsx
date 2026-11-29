@@ -26,6 +26,7 @@ import { BuildsView } from "./components/views/builds/BuildsView";
 import { useDraftView } from "./contexts/DraftViewContext";
 import { useUser } from "./contexts/UserContext";
 import { useDataset } from "./contexts/DatasetContext";
+import { DatasetSyncButton } from "./components/DatasetSyncButton";
 import { LoadingIcon } from "./components/icons/LoadingIcon";
 import { DialogTrigger, Dialog } from "./components/common/Dialog";
 import SettingsDialog from "./components/dialogs/SettingsDialog";
@@ -239,6 +240,9 @@ const App: Component = () => {
                     DRAFTGAP
                 </h1>
                 <div class="flex items-center gap-4">
+                    <Show when={isDesktop}>
+                        <DatasetSyncButton />
+                    </Show>
                     <div class="text-xs text-neutral-400 hidden md:flex flex-col text-right uppercase">
                         <span>Patch {dataset()?.version ?? ""}</span>
                         <span>Last updated {timeAgo()}</span>

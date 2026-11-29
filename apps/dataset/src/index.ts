@@ -25,7 +25,10 @@ import {
     type RiotSummonerSpell,
 } from "./riot";
 import type { SummonerSpellData } from "@draftgap/core/src/models/dataset/SummonerSpellData";
-import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
+import {
+    EloBracket,
+    isEloBracket,
+} from "@draftgap/core/src/models/rank/elo-bracket";
 
 const BATCH_SIZE = 5;
 
@@ -81,7 +84,24 @@ const STAT_SHARD_DATA = {
     },
 };
 
+/**
+ * `--elo emerald_plus` (or a comma-separated list) builds those brackets only,
+ * which is what the app's sync button asks for: one bracket is half the time.
+ */
+function bracketsToBuild(): readonly EloBracket[] {
+    const flag = process.argv.indexOf("--elo");
+    if (flag < 0) return EloBracket;
+
+    const wanted = (process.argv[flag + 1] ?? "").split(",");
+    const brackets = wanted.filter(isEloBracket);
+    if (brackets.length === 0) {
+        throw new Error(`Unknown elo bracket: ${wanted.join(",")}`);
+    }
+    return brackets;
+}
+
 async function main() {
+    const brackets = bracketsToBuild();
     const currentVersion = (await getVersions())[0];
     console.log("Patch:", currentVersion);
 
@@ -107,7 +127,7 @@ async function main() {
     // 30-day window measured, so the analysis should lean on its history less.
     const changedChampions = await getChampionsChangedThisPatch(currentVersion);
 
-    for (const eloBracket of EloBracket) {
+    for (const eloBracket of brackets) {
         console.log("Building dataset for elo bracket", eloBracket);
 
         const datasetCurrentPatch = await getDataset(

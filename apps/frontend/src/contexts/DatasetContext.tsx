@@ -69,11 +69,28 @@ function createDatasetContext() {
                 return cached;
             },
         );
-        return resource;
+
+        /** Downloads the published dataset now, for after a sync. */
+        async function reload() {
+            const key = { tier: config.eloBracket, name };
+            const id = ++requestId;
+            const fresh = await fetchDataset(key);
+            if (!fresh) throw new Error("Téléchargement du dataset impossible.");
+            await setCachedDataset(datasetCacheKey(key), fresh);
+            if (id === requestId) mutate(() => fresh);
+        }
+
+        return [resource, reload] as const;
     }
 
-    const dataset = createCachedDatasetResource("current-patch");
-    const dataset30Days = createCachedDatasetResource("30-days");
+    const [dataset, reloadCurrentPatch] =
+        createCachedDatasetResource("current-patch");
+    const [dataset30Days, reload30Days] =
+        createCachedDatasetResource("30-days");
+
+    async function reloadDataset() {
+        await Promise.all([reloadCurrentPatch(), reload30Days()]);
+    }
 
     const isLoaded = () =>
         dataset() !== undefined && dataset30Days() !== undefined;
@@ -88,6 +105,7 @@ function createDatasetContext() {
         dataset,
         dataset30Days,
         isLoaded,
+        reloadDataset,
     };
 }
 

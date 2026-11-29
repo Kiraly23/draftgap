@@ -5,6 +5,8 @@
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use reqwest::Client;
@@ -282,6 +284,113 @@ fn append_log(app: tauri::AppHandle, line: String) -> Result<(), String> {
     writeln!(file, "{line}").map_err(|e| e.to_string())
 }
 
+/// The dataset pipeline in the checkout this app was built from. This is a
+/// personal build: the sync button runs the scraper from source, with the S3
+/// credentials of its `.env`, rather than waiting for a scheduled run.
+const DATASET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dataset");
+
+static DATASET_SYNCING: AtomicBool = AtomicBool::new(false);
+
+/// A desktop shortcut starts the app without the PATH a terminal has, so the
+/// usual install location is tried before relying on it.
+fn bun_path() -> PathBuf {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    if let Some(home) = home {
+        let exe = if cfg!(target_os = "windows") { "bun.exe" } else { "bun" };
+        let path = PathBuf::from(home).join(".bun").join("bin").join(exe);
+        if path.exists() {
+            return path;
+        }
+    }
+    PathBuf::from("bun")
+}
+
+/// Rebuilds and publishes one elo bracket's datasets. Every line the pipeline
+/// prints is sent to the window as a `dataset-sync` event, for progress, and
+/// kept in `dataset-sync.log` next to the app's log.
+#[tauri::command]
+async fn sync_dataset(app: tauri::AppHandle, elo: String) -> Result<(), String> {
+    if !is_plain(&elo, 32, |c| c.is_ascii_lowercase() || c == '_') {
+        return Err("Bracket d'elo invalide.".into());
+    }
+    if DATASET_SYNCING.swap(true, Ordering::SeqCst) {
+        return Err("Une synchro des données est déjà en cours.".into());
+    }
+
+    let result = tauri::async_runtime::spawn_blocking(move || run_dataset_pipeline(&app, &elo))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+
+    DATASET_SYNCING.store(false, Ordering::SeqCst);
+    result
+}
+
+fn run_dataset_pipeline(app: &tauri::AppHandle, elo: &str) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    use tauri::{Emitter, Manager};
+
+    let dir = Path::new(DATASET_DIR);
+    if !dir.join("src").join("index.ts").exists() {
+        return Err(format!("Pipeline introuvable dans {}", dir.display()));
+    }
+
+    let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+    let mut log = std::fs::File::create(log_dir.join("dataset-sync.log"))
+        .map_err(|e| e.to_string())?;
+
+    let mut command = Command::new(bun_path());
+    command
+        .args(["run", "src/index.ts", "--elo", elo])
+        .current_dir(dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    command.creation_flags(0x08000000);
+
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Impossible de lancer bun : {e}"))?;
+
+    // Read stderr on its own thread so that neither pipe can fill up and
+    // stall the pipeline
+    let stderr = child.stderr.take();
+    let errors = std::thread::spawn(move || {
+        stderr
+            .map(|s| BufReader::new(s).lines().map_while(Result::ok).collect::<Vec<_>>())
+            .unwrap_or_default()
+    });
+
+    if let Some(stdout) = child.stdout.take() {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let _ = writeln!(log, "{line}");
+            let _ = app.emit("dataset-sync", &line);
+        }
+    }
+    let errors = errors.join().unwrap_or_default();
+    for line in &errors {
+        let _ = writeln!(log, "{line}");
+    }
+
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if status.success() {
+        return Ok(());
+    }
+    let tail: Vec<&str> = errors
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let tail = tail[tail.len().saturating_sub(3)..].join(" | ");
+    Err(if tail.is_empty() {
+        format!("La synchro a échoué ({status}).")
+    } else {
+        tail
+    })
+}
+
 fn is_plain(value: &str, max: usize, allowed: impl Fn(char) -> bool) -> bool {
     !value.is_empty() && value.len() <= max && value.chars().all(allowed)
 }
@@ -363,7 +472,8 @@ fn main() {
             get_match,
             get_match_timeline,
             get_dpm_build,
-            append_log
+            append_log,
+            sync_dataset
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
