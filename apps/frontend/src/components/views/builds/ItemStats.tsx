@@ -2,14 +2,15 @@ import { Component, For } from "solid-js";
 import { Panel, PanelHeader } from "../../common/Panel";
 import { VerticalEntityStats } from "./EntityStats";
 import { useBuild } from "../../../contexts/BuildContext";
-import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
-import { getRatingClass, formatPercentage } from "../../../utils/rating";
+import { formatPercentage } from "../../../utils/rating";
+import { ChoiceDelta, choiceSortValue } from "./ChoiceDelta";
 import { useDataset } from "../../../contexts/DatasetContext";
 
 const ZERO_TO_FOUR = [0, 1, 2, 3, 4] as const;
 
 export const ItemStats: Component = () => {
-    const { buildAnalysisResult, partialBuildDataset } = useBuild();
+    const { buildAnalysisResult, buildComparison, partialBuildDataset } =
+        useBuild();
 
     const getDataForOrder = (order: number) => {
         const orderGames = Object.values(
@@ -45,9 +46,11 @@ export const ItemStats: Component = () => {
                                     ][id].games
                                 }
                                 getRating={(id) =>
-                                    buildAnalysisResult()!.items.statsByOrder[
-                                        i
-                                    ][id].totalRating
+                                    choiceSortValue(
+                                        buildComparison()?.items.statsByOrder[
+                                            i
+                                        ]?.[id],
+                                    )
                                 }
                             >
                                 {([item]) => <Item order={i} itemId={item} />}
@@ -62,11 +65,11 @@ export const ItemStats: Component = () => {
 
 const Item: Component<{ order: number; itemId: number }> = (props) => {
     const { dataset } = useDataset();
-    const { partialBuildDataset, buildAnalysisResult, setSelectedEntity } =
+    const { partialBuildDataset, buildComparison, setSelectedEntity } =
         useBuild();
 
-    const result = () =>
-        buildAnalysisResult()!.items.statsByOrder[props.order][props.itemId];
+    const comparison = () =>
+        buildComparison()?.items.statsByOrder[props.order]?.[props.itemId];
     const data = () =>
         partialBuildDataset()!.items.statsByOrder[props.order][props.itemId];
 
@@ -88,8 +91,8 @@ const Item: Component<{ order: number; itemId: number }> = (props) => {
                     class="w-12 h-12 rounded-sm"
                 />
             </td>
-            <td class={`${getRatingClass(result().totalRating)} text-right`}>
-                {formatPercentage(ratingToWinrate(result().totalRating))}
+            <td class="text-right">
+                <ChoiceDelta comparison={comparison()} />
             </td>
             <td class={"text-neutral-500 text-right pr-3"}>
                 {formatPercentage(data().games / partialBuildDataset()!.games)}

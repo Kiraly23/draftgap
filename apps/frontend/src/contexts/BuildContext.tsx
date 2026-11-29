@@ -8,6 +8,7 @@ import {
     useContext,
 } from "solid-js";
 import { analyzeBuild } from "@draftgap/core/src/builds/analysis";
+import { compareBuild } from "@draftgap/core/src/builds/compare";
 import { fetchBuildData } from "@draftgap/core/src/builds/data";
 import {
     PartialBuildDataset,
@@ -174,6 +175,18 @@ export function createBuildContext() {
         );
     });
 
+    // Each choice against the one most players make in its slot
+    const buildComparison = createMemo(() => {
+        const analysis = buildAnalysisResult();
+        if (!analysis || !query.data || !dataset()) return;
+        return compareBuild(
+            dataset()!,
+            query.data[0],
+            analysis,
+            config.pickrateHalf ?? 0,
+        );
+    });
+
     return {
         query,
         championKey,
@@ -181,6 +194,7 @@ export function createBuildContext() {
         partialBuildDataset,
         fullBuildDataset,
         buildAnalysisResult,
+        buildComparison,
         buildPick,
         setBuildPick,
         selectedEntity,

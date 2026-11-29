@@ -1,13 +1,14 @@
 import { Component } from "solid-js";
 import { useBuild } from "../../../contexts/BuildContext";
 import { Panel, PanelHeader } from "../../common/Panel";
-import { formatPercentage, getRatingClass } from "../../../utils/rating";
-import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
+import { formatPercentage } from "../../../utils/rating";
+import { ChoiceDelta, choiceSortValue } from "./ChoiceDelta";
 import { HorizontalEntityStats } from "./EntityStats";
 import { useDataset } from "../../../contexts/DatasetContext";
 
 export const BootsStats: Component = () => {
-    const { buildAnalysisResult, partialBuildDataset } = useBuild();
+    const { buildAnalysisResult, buildComparison, partialBuildDataset } =
+        useBuild();
 
     return (
         <Panel>
@@ -21,7 +22,7 @@ export const BootsStats: Component = () => {
                 )}
                 getGames={(id) => partialBuildDataset()!.items.boots[id].games}
                 getRating={(id) =>
-                    buildAnalysisResult()!.items.boots[id].totalRating
+                    choiceSortValue(buildComparison()?.items.boots[id])
                 }
             >
                 {([id]) => <Boot itemId={parseInt(id)} />}
@@ -32,10 +33,10 @@ export const BootsStats: Component = () => {
 
 const Boot: Component<{ itemId: number }> = (props) => {
     const { dataset } = useDataset();
-    const { partialBuildDataset, buildAnalysisResult, setSelectedEntity } =
+    const { partialBuildDataset, buildComparison, setSelectedEntity } =
         useBuild();
 
-    const result = () => buildAnalysisResult()!.items.boots[props.itemId];
+    const comparison = () => buildComparison()?.items.boots[props.itemId];
     const data = () => partialBuildDataset()!.items.boots[props.itemId];
 
     return (
@@ -60,9 +61,7 @@ const Boot: Component<{ itemId: number }> = (props) => {
                 class="w-12 h-12 rounded-sm"
             />
             <div>
-                <div class={`${getRatingClass(result().totalRating)}`}>
-                    {formatPercentage(ratingToWinrate(result().totalRating))}
-                </div>
+                <ChoiceDelta comparison={comparison()} class="block" />
                 <div class={"text-neutral-500"}>
                     {formatPercentage(
                         data().games / partialBuildDataset()!.games,

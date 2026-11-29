@@ -25,6 +25,14 @@ export const BuildView: Component = () => {
                 </Match>
                 <Match when={query.isSuccess && buildAnalysisResult}>
                     <div class="flex flex-col gap-20">
+                        <p class="text-sm text-neutral-400 max-w-3xl mx-auto text-center -mb-12">
+                            Chaque choix est comparé au plus pris de son bloc («
+                            réf. ») dans cette draft, en points de winrate. En
+                            gris : l'écart reste dans le bruit (moins de deux
+                            fois l'incertitude, visible au survol). L'avance
+                            d'un choix rare est réduite selon « Pickrate weight
+                            » dans les réglages.
+                        </p>
                         <div class="flex flex-col gap-8">
                             <h2 class="uppercase text-2xl font-semibold leading-none text-center">
                                 Pre-game

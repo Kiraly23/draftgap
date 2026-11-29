@@ -5,12 +5,16 @@ import { VerticalEntityStats } from "./EntityStats";
 import { For, Show } from "solid-js";
 import { Icon } from "solid-heroicons";
 import { chevronRight } from "solid-heroicons/solid";
-import { formatPercentage, getRatingClass } from "../../../utils/rating";
-import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
+import { formatPercentage } from "../../../utils/rating";
+import { ChoiceDelta, choiceSortValue } from "./ChoiceDelta";
 
 export function SkillStats() {
-    const { buildAnalysisResult, partialBuildDataset, setSelectedEntity } =
-        useBuild();
+    const {
+        buildAnalysisResult,
+        buildComparison,
+        partialBuildDataset,
+        setSelectedEntity,
+    } = useBuild();
 
     const totalOrderGames = () =>
         Object.values(partialBuildDataset()!.skills.order).reduce(
@@ -42,10 +46,10 @@ export function SkillStats() {
                         partialBuildDataset()!.skills.order[id].games
                     }
                     getRating={(id) =>
-                        buildAnalysisResult()!.skills.order[id].totalRating
+                        choiceSortValue(buildComparison()?.skills.order[id])
                     }
                 >
-                    {([id, games, rating]) => (
+                    {([id, games]) => (
                         <tr
                             onClick={() =>
                                 setSelectedEntity({
@@ -79,8 +83,12 @@ export function SkillStats() {
                                     )}
                                 </For>
                             </td>
-                            <td class={`${getRatingClass(rating)} text-right`}>
-                                {formatPercentage(ratingToWinrate(rating))}
+                            <td class="text-right">
+                                <ChoiceDelta
+                                    comparison={
+                                        buildComparison()?.skills.order[id]
+                                    }
+                                />
                             </td>
                             <td class={"text-neutral-500 text-right pr-3"}>
                                 {formatPercentage(games / totalOrderGames())}
@@ -138,14 +146,14 @@ export function SkillStats() {
                                                 }
                                             >
                                                 <div class="flex flex-col gap-1 items-center">
-                                                    <span
-                                                        class={`${getRatingClass(
-                                                            buildAnalysisResult()!
-                                                                .skills.levels[
+                                                    <ChoiceDelta
+                                                        comparison={
+                                                            buildComparison()
+                                                                ?.skills.levels[
                                                                 i
-                                                            ][skill]
-                                                                .totalRating,
-                                                        )} text-right ${
+                                                            ]?.[skill]
+                                                        }
+                                                        class={`text-right ${
                                                             data[skill].games /
                                                                 totalGamesByLevel()[
                                                                     i
@@ -154,17 +162,7 @@ export function SkillStats() {
                                                                 ? ""
                                                                 : "opacity-20"
                                                         }`}
-                                                    >
-                                                        {formatPercentage(
-                                                            ratingToWinrate(
-                                                                buildAnalysisResult()!
-                                                                    .skills
-                                                                    .levels[i][
-                                                                    skill
-                                                                ].totalRating,
-                                                            ),
-                                                        )}
-                                                    </span>
+                                                    />
                                                     <span
                                                         class={
                                                             "text-neutral-500 text-right"

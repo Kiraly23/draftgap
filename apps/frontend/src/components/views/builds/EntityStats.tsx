@@ -21,13 +21,17 @@ export const useEntityStats = <T,>(props: Props<T>) => {
             case "rating-asc":
                 return props.data.sort(
                     // eslint-disable-next-line solid/reactivity
-                    (a, b) => props.getRating(a) - props.getRating(b),
+                    (a, b) =>
+                        props.getRating(a) - props.getRating(b) ||
+                        props.getGames(a) - props.getGames(b),
                 );
             case "rating-desc":
             default:
                 return props.data.sort(
                     // eslint-disable-next-line solid/reactivity
-                    (a, b) => props.getRating(b) - props.getRating(a),
+                    (a, b) =>
+                        props.getRating(b) - props.getRating(a) ||
+                        props.getGames(b) - props.getGames(a),
                 );
             case "pickrate-asc":
                 return props.data.sort(
@@ -71,7 +75,7 @@ export const HorizontalEntityStats = <T,>(props: Props<T>) => {
                     onClick={() => onSortClick("rating")}
                     class="text-left uppercase"
                 >
-                    Winrate
+                    Écart
                     <Switch fallback={<span class="opacity-0"> ◀</span>}>
                         <Match when={currentSort() === "rating-asc"}> ◀</Match>
                         <Match when={currentSort() === "rating-desc"}> ▶</Match>
@@ -133,7 +137,7 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
                                     ▼
                                 </Match>
                             </Switch>
-                            Winrate
+                            Écart
                         </button>
                     </th>
                     <th class="text-left uppercase pr-3 pt-3 font-normal">

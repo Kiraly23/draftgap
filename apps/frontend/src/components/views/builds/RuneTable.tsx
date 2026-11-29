@@ -4,8 +4,9 @@ import {
     RuneData,
     StatShardData,
 } from "@draftgap/core/src/models/dataset/RuneData";
-import { formatPercentage, getRatingClass } from "../../../utils/rating";
-import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
+import { formatPercentage } from "../../../utils/rating";
+import { ChoiceComparison } from "@draftgap/core/src/builds/compare";
+import { ChoiceDelta } from "./ChoiceDelta";
 import { useBuild } from "../../../contexts/BuildContext";
 import { useDataset } from "../../../contexts/DatasetContext";
 
@@ -41,7 +42,7 @@ type PathTableProps = {
 export const PathTable: Component<PathTableProps> = (props) => {
     const { dataset } = useDataset();
 
-    const { buildAnalysisResult, partialBuildDataset } = useBuild();
+    const { buildComparison, partialBuildDataset } = useBuild();
 
     const runes = () =>
         Object.values(dataset()!.runeData).filter(
@@ -67,8 +68,8 @@ export const PathTable: Component<PathTableProps> = (props) => {
         return result;
     });
 
-    const runeAnalysis = (runeId: number) =>
-        buildAnalysisResult()!.runes[props.type][runeId];
+    const runeComparison = (runeId: number) =>
+        buildComparison()?.runes[props.type][runeId];
     const runeStats = (runeId: number) =>
         partialBuildDataset()!.runes[props.type][runeId];
 
@@ -86,9 +87,7 @@ export const PathTable: Component<PathTableProps> = (props) => {
                             {(rune) => (
                                 <Rune
                                     runeId={rune.id}
-                                    rating={
-                                        runeAnalysis(rune.id)?.totalRating ?? 0
-                                    }
+                                    comparison={runeComparison(rune.id)}
                                     games={runeStats(rune.id)?.games ?? 0}
                                     totalGames={partialBuildDataset()!.games}
                                     type={props.type}
@@ -108,10 +107,7 @@ export const PathTable: Component<PathTableProps> = (props) => {
                                 {(rune) => (
                                     <Rune
                                         runeId={rune.id}
-                                        rating={
-                                            runeAnalysis(rune.id)
-                                                ?.totalRating ?? 0
-                                        }
+                                        comparison={runeComparison(rune.id)}
                                         games={runeStats(rune.id)?.games ?? 0}
                                         totalGames={
                                             partialBuildDataset()!.games
@@ -130,7 +126,7 @@ export const PathTable: Component<PathTableProps> = (props) => {
 
 export const ShardTable: Component = () => {
     const { dataset } = useDataset();
-    const { buildAnalysisResult, partialBuildDataset } = useBuild();
+    const { buildComparison, partialBuildDataset } = useBuild();
 
     const shards = () => Object.values(dataset()!.statShardData);
 
@@ -171,8 +167,8 @@ export const ShardTable: Component = () => {
                                     {(index) => {
                                         const shard = shards.get(index);
                                         if (!shard) return null;
-                                        const analysis =
-                                            buildAnalysisResult()!.runes.shards[
+                                        const comparison = () =>
+                                            buildComparison()?.runes.shards[
                                                 shardType
                                             ][shard.id];
                                         const stats =
@@ -182,9 +178,7 @@ export const ShardTable: Component = () => {
                                         return (
                                             <Rune
                                                 runeId={shard.id}
-                                                rating={
-                                                    analysis?.totalRating ?? 0
-                                                }
+                                                comparison={comparison()}
                                                 games={stats?.games ?? 0}
                                                 totalGames={
                                                     partialBuildDataset()!.games
@@ -211,7 +205,7 @@ type RuneProps = {
         | "shard-offense"
         | "shard-flex"
         | "shard-defense";
-    rating: number;
+    comparison: ChoiceComparison | undefined;
     games: number;
     totalGames: number;
 };
@@ -251,9 +245,7 @@ export const Rune: Component<RuneProps> = (props) => {
                     "w-10 h-10 -mb-1": isRune() && rune().slot === 0,
                 }}
             />
-            <span class={getRatingClass(props.rating)}>
-                {formatPercentage(ratingToWinrate(props.rating))}
-            </span>
+            <ChoiceDelta comparison={props.comparison} />
             <span class="text-neutral-500">
                 {formatPercentage(props.games / props.totalGames)}
             </span>
