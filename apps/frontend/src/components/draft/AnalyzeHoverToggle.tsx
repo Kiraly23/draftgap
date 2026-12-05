@@ -14,7 +14,7 @@ export function AnalyzeHoverToggle() {
         <button
             // @ts-ignore
             use:tooltip={{
-                content: "Analyze hovered champions in the draft",
+                content: "Compter les pré-locks de tes alliés dans l'analyse",
             }}
             onClick={() => setAnalyzeHovers((v) => !v)}
             class={cn(

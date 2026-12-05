@@ -160,6 +160,12 @@ export function Pick(props: Props) {
                     <span class="absolute top-2 left-2 uppercase text-2xl leading-none">
                         {championName(champion()!, config)}
                     </span>
+                    <Show when={!pick().championKey && pick().hoverKey}>
+                        {/* A teammate's pre-lock: counted, not locked yet */}
+                        <span class="absolute top-8 left-2 uppercase text-xs leading-none px-1 py-0.5 rounded-sm bg-neutral-900/80 text-neutral-300">
+                            Pré-lock
+                        </span>
+                    </Show>
 
                     <div
                         class="absolute bottom-0 left-0 right-0 flex justify-end overflow-x-auto pt-1 overflow-y-hidden"

@@ -21,12 +21,19 @@ import { useDataset } from "./DatasetContext";
 import { useDraftFilters } from "./DraftFiltersContext";
 
 export function createDraftAnalysisContext() {
-    const { config, activePersonalStats } = useUser();
+    const { config, setConfig, activePersonalStats } = useUser();
     const { allyTeam, opponentTeam, selection } = useDraft();
     const { roleFilter, setRoleFilter } = useDraftFilters();
     const { isLoaded, dataset, dataset30Days } = useDataset();
 
-    const [analyzeHovers, setAnalyzeHovers] = createSignal(false);
+    // Your teammates' pre-locks count by default, and the eye toggle is
+    // remembered between sessions
+    const analyzeHovers = () => config.analyzeHovers ?? true;
+    const setAnalyzeHovers = (value: boolean | ((prev: boolean) => boolean)) =>
+        setConfig(
+            "analyzeHovers",
+            typeof value === "function" ? value(analyzeHovers()) : value,
+        );
 
     function getTeamCompsForTeam(team: Team) {
         if (!isLoaded()) return [];

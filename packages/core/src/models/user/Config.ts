@@ -73,6 +73,12 @@ export type DraftGapConfig = {
     focusHistory?: Record<string, FocusSettings>;
     /** Switch the focus to the champion you pick in champion select. */
     focusFollowsPick: boolean;
+    /**
+     * Count the champions your teammates hover before their turn (their
+     * pre-locks) as picked in the analysis. The client only shares your own
+     * team's, and yours stays out so the table keeps suggesting for you.
+     */
+    analyzeHovers?: boolean;
 
     // DRAFT SUGGESTIONS
     showFavouritesAtTop: boolean;
