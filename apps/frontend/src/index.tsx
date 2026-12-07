@@ -20,6 +20,7 @@ import { DatasetProvider } from "./contexts/DatasetContext";
 import { DraftFiltersProvider } from "./contexts/DraftFiltersContext";
 import { ExtraDraftAnalysisProvider } from "./contexts/ExtraDraftAnalysisContext";
 import { FocusProvider } from "./contexts/FocusContext";
+import { NuzlockeProvider } from "./contexts/NuzlockeContext";
 import { CrashScreen } from "./components/common/CrashScreen";
 import { logError } from "./utils/log";
 
@@ -46,40 +47,42 @@ render(
                 <CrashScreen error={error} context="app" reset={reset} />
             )}
         >
-        <QueryClientProvider client={queryClient}>
-            <UserProvider>
-                <DatasetProvider>
-                    <TooltipProvider>
-                        <DraftViewProvider>
-                            <DraftFiltersProvider>
-                                <DraftProvider>
-                                    <DraftAnalysisProvider>
-                                        <ExtraDraftAnalysisProvider>
-                                            <DraftSuggestionsProvider>
-                                                <BuildProvider>
-                                                    <LolClientProvider>
-                                                        <FocusProvider>
-                                                            <App />
-                                                        </FocusProvider>
-                                                        <Toaster
-                                                            position="bottom-right"
-                                                            toastOptions={{
-                                                                duration:
-                                                                    Infinity,
-                                                            }}
-                                                        />
-                                                    </LolClientProvider>
-                                                </BuildProvider>
-                                            </DraftSuggestionsProvider>
-                                        </ExtraDraftAnalysisProvider>
-                                    </DraftAnalysisProvider>
-                                </DraftProvider>
-                            </DraftFiltersProvider>
-                        </DraftViewProvider>
-                    </TooltipProvider>
-                </DatasetProvider>
-            </UserProvider>
-        </QueryClientProvider>
+            <QueryClientProvider client={queryClient}>
+                <UserProvider>
+                    <DatasetProvider>
+                        <TooltipProvider>
+                            <DraftViewProvider>
+                                <DraftFiltersProvider>
+                                    <DraftProvider>
+                                        <DraftAnalysisProvider>
+                                            <ExtraDraftAnalysisProvider>
+                                                <DraftSuggestionsProvider>
+                                                    <BuildProvider>
+                                                        <LolClientProvider>
+                                                            <FocusProvider>
+                                                                <NuzlockeProvider>
+                                                                    <App />
+                                                                </NuzlockeProvider>
+                                                            </FocusProvider>
+                                                            <Toaster
+                                                                position="bottom-right"
+                                                                toastOptions={{
+                                                                    duration:
+                                                                        Infinity,
+                                                                }}
+                                                            />
+                                                        </LolClientProvider>
+                                                    </BuildProvider>
+                                                </DraftSuggestionsProvider>
+                                            </ExtraDraftAnalysisProvider>
+                                        </DraftAnalysisProvider>
+                                    </DraftProvider>
+                                </DraftFiltersProvider>
+                            </DraftViewProvider>
+                        </TooltipProvider>
+                    </DatasetProvider>
+                </UserProvider>
+            </QueryClientProvider>
         </ErrorBoundary>
     ),
     document.getElementById("root") as HTMLElement,

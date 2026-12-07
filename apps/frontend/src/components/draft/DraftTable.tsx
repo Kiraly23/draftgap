@@ -54,6 +54,7 @@ import {
 import { ratingToTier } from "@draftgap/core/src/draft/tier";
 import { formatRating, getRatingClass } from "../../utils/rating";
 import { tooltip } from "../../directives/tooltip";
+import { useNuzlocke } from "../../contexts/NuzlockeContext";
 // eslint-disable-next-line
 tooltip;
 
@@ -77,6 +78,11 @@ export default function DraftTable() {
     } = useDraftFilters();
     const { allySuggestions, opponentSuggestions } = useDraftSuggestions();
     const { isFavourite, setFavourite, config, championMastery } = useUser();
+    const nuzlocke = useNuzlocke();
+
+    /** A Nuzlocke run limits your own pick to the living champions of its box. */
+    const boxOnly = () =>
+        nuzlocke.restrictsPick(selection.team, selection.index);
 
     const suggestions = () =>
         selection.team === "opponent"
@@ -112,8 +118,18 @@ export default function DraftTable() {
             });
         }
 
-        if (roleFilter() !== undefined) {
+        // The box has its own role, which a role filter left on another one
+        // would empty
+        if (roleFilter() !== undefined && !boxOnly()) {
             filtered = filtered.filter((s) => s.role === roleFilter());
+        }
+
+        if (boxOnly()) {
+            const alive = nuzlocke.aliveKeys();
+            const role = nuzlocke.run()!.role;
+            filtered = filtered.filter(
+                (s) => alive.has(s.championKey) && s.role === role,
+            );
         }
 
         if (favouriteFilter()) {
@@ -753,6 +769,24 @@ export default function DraftTable() {
 
     return (
         <>
+            <Show when={boxOnly()}>
+                <div class="px-4 py-1 text-sm font-body flex items-center gap-x-2 flex-wrap">
+                    <span class="text-yellow-400 uppercase">Nuzlocke</span>
+                    <span class="text-neutral-400">
+                        {nuzlocke.aliveKeys().size} champion
+                        {nuzlocke.aliveKeys().size > 1 ? "s" : ""} vivant
+                        {nuzlocke.aliveKeys().size > 1 ? "s" : ""} en{" "}
+                        {displayNameByRole[nuzlocke.run()!.role]}, le reste est
+                        masqué
+                    </span>
+                    <button
+                        class="text-neutral-500 underline hover:text-neutral-300"
+                        onClick={() => nuzlocke.setOnlyBox(false)}
+                    >
+                        tout afficher
+                    </button>
+                </div>
+            </Show>
             <Show when={recommendedPick()}>
                 {(pick) => (
                     <div class="px-4 py-1 text-sm font-body flex items-center gap-x-2 flex-wrap">

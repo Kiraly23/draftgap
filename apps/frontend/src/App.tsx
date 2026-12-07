@@ -41,6 +41,7 @@ import { buttonVariants } from "./components/common/Button";
 import { cn } from "./utils/style";
 import { LanguageDropdownMenu } from "./components/LanguageMenu";
 import FocusView from "./components/views/focus/FocusView";
+import NuzlockeView from "./components/views/nuzlocke/NuzlockeView";
 import { championName } from "./utils/i18n";
 import { CrashScreen } from "./components/common/CrashScreen";
 
@@ -139,6 +140,10 @@ const App: Component = () => {
                                             label: "Builds",
                                             value: "builds",
                                         },
+                                        {
+                                            label: "Nuzlocke",
+                                            value: "nuzlocke",
+                                        },
                                     ] as const
                                 }
                                 selected={currentDraftView().type}
@@ -159,52 +164,69 @@ const App: Component = () => {
                                     />
                                 )}
                             >
-                            <Switch>
-                                <Match
-                                    when={currentDraftView().type == "draft"}
-                                >
-                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-hidden flex flex-col">
-                                        <div class="mb-4 flex gap-4">
-                                            <Search />
-                                            <TeamSelector />
-                                            <RoleFilter class="hidden lg:inline-flex" />
-                                            <div class="hidden lg:inline-flex gap-3">
-                                                <FilterMenu />
-                                                <Show when={isDesktop}>
-                                                    <AnalyzeHoverToggle />
-                                                </Show>
+                                <Switch>
+                                    <Match
+                                        when={
+                                            currentDraftView().type == "draft"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-hidden flex flex-col">
+                                            <div class="mb-4 flex gap-4">
+                                                <Search />
+                                                <TeamSelector />
+                                                <RoleFilter class="hidden lg:inline-flex" />
+                                                <div class="hidden lg:inline-flex gap-3">
+                                                    <FilterMenu />
+                                                    <Show when={isDesktop}>
+                                                        <AnalyzeHoverToggle />
+                                                    </Show>
+                                                </div>
                                             </div>
+                                            <div class="flex justify-end mb-4 gap-4 lg:hidden">
+                                                <RoleFilter class="w-full" />
+                                                <FilterMenu />
+                                                <AnalyzeHoverToggle />
+                                            </div>
+                                            <DraftTable />
                                         </div>
-                                        <div class="flex justify-end mb-4 gap-4 lg:hidden">
-                                            <RoleFilter class="w-full" />
-                                            <FilterMenu />
-                                            <AnalyzeHoverToggle />
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type ===
+                                            "analysis"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <AnalysisView />
                                         </div>
-                                        <DraftTable />
-                                    </div>
-                                </Match>
-                                <Match
-                                    when={
-                                        currentDraftView().type === "analysis"
-                                    }
-                                >
-                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
-                                        <AnalysisView />
-                                    </div>
-                                </Match>
-                                <Match
-                                    when={currentDraftView().type === "builds"}
-                                >
-                                    <BuildsView />
-                                </Match>
-                                <Match
-                                    when={currentDraftView().type === "focus"}
-                                >
-                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
-                                        <FocusView />
-                                    </div>
-                                </Match>
-                            </Switch>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "builds"
+                                        }
+                                    >
+                                        <BuildsView />
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "focus"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <FocusView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type ===
+                                            "nuzlocke"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <NuzlockeView />
+                                        </div>
+                                    </Match>
+                                </Switch>
                             </ErrorBoundary>
                         </div>
                     </Match>

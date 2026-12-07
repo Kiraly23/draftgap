@@ -13,6 +13,9 @@ type DraftView =
       }
     | {
           type: "focus";
+      }
+    | {
+          type: "nuzlocke";
       };
 
 function createDraftViewContext() {

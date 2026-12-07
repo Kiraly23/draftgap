@@ -13,7 +13,7 @@ export type LcuParticipant = {
     championId?: number;
     spell1Id?: number;
     spell2Id?: number;
-    stats?: { win?: boolean };
+    stats?: { win?: boolean; pentaKills?: number };
     timeline?: { lane?: string; role?: string };
 };
 
@@ -52,10 +52,10 @@ export type LcuTimeline = {
  * solo, blind, ranked flex, swiftplay and quickplay. ARAM and the modes are
  * exactly the games that inflate Riot's mastery without teaching the lane.
  */
-const RIFT_QUEUES = new Set([400, 420, 430, 440, 480, 490]);
+export const RIFT_QUEUES = new Set([400, 420, 430, 440, 480, 490]);
 
 /** A remake is voted from three minutes; it teaches nothing about the lane. */
-const MIN_GAME_SECONDS = 300;
+export const MIN_GAME_SECONDS = 300;
 
 const SMITE = 11;
 
@@ -189,7 +189,7 @@ export function assignPositions(
     return positions;
 }
 
-function findMe(game: LcuGame, puuid: string) {
+export function findMe(game: LcuGame, puuid: string) {
     const id = game.participantIdentities?.find(
         (identity) => identity.player?.puuid === puuid,
     )?.participantId;
@@ -228,9 +228,7 @@ function leadAt15(
     meId: number,
     opponentId: number,
 ): LaneLead | undefined {
-    const frame = timeline?.frames?.find(
-        (f) => minuteOf(f.timestamp) === 15,
-    );
+    const frame = timeline?.frames?.find((f) => minuteOf(f.timestamp) === 15);
     const me = frame?.participantFrames?.[String(meId)];
     const them = frame?.participantFrames?.[String(opponentId)];
     if (!me || !them) return undefined;
