@@ -9,16 +9,26 @@ import {
 } from "solid-js";
 import { Role } from "@draftgap/core/src/models/Role";
 import {
+    BoxSlot,
     NuzlockeAction,
     NuzlockeGame,
+    NuzlockeMode,
     NuzlockeRun,
-    drawStarters,
+    NuzlockeState,
+    drawRunStarters,
+    normalizeRun,
     parseNuzlockeGame,
     pendingNuzlockeGameIds,
-    playableInRole,
+    playableInRoles,
     replayRun,
-    starterCandidates,
+    slotKey,
 } from "@draftgap/core/src/nuzlocke/nuzlocke";
+import {
+    RunOwner,
+    decodeRunCode,
+    encodeRunCode,
+} from "@draftgap/core/src/nuzlocke/share";
+import { LcuGame, LcuTimeline } from "@draftgap/core/src/focus/lcu-games";
 import { useDataset } from "./DatasetContext";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useDraft } from "./DraftContext";
@@ -29,6 +39,7 @@ import {
     getMatch,
     getMatchHistory,
     getMatchTimeline,
+    getPlayerMatchHistory,
 } from "../api/lcu-api";
 
 const NUZLOCKE_KEY = "draftgap-nuzlocke";
@@ -37,7 +48,10 @@ const NUZLOCKE_KEY = "draftgap-nuzlocke";
 export type PastRun = {
     startedAt: number;
     endedAt: number;
-    role: Role;
+    mode?: NuzlockeMode;
+    roles?: Role[];
+    /** Runs ended before several roles existed. */
+    role?: Role;
     wins: number;
     losses: number;
     arenas: number;
@@ -45,26 +59,58 @@ export type PastRun = {
     wiped: boolean;
 };
 
+/** A premade's run, from the code they shared, and their games read since. */
+export type FollowedRun = {
+    owner: RunOwner;
+    run: NuzlockeRun;
+    sharedAt: number;
+    games: Record<string, NuzlockeGame>;
+};
+
 type Stored = {
     run?: NuzlockeRun;
     /** The run's games read so far, by game id. */
     games: Record<string, NuzlockeGame>;
     pastRuns: PastRun[];
+    /** By the owner's puuid. */
+    followed: Record<string, FollowedRun>;
 };
 
 function readStored(): Stored {
     try {
         const raw = localStorage.getItem(NUZLOCKE_KEY);
-        const parsed = raw ? (JSON.parse(raw) as Partial<Stored>) : {};
+        const parsed = raw
+            ? (JSON.parse(raw) as Partial<Record<keyof Stored, unknown>>)
+            : {};
+        const followed: Record<string, FollowedRun> = {};
+        for (const [puuid, entry] of Object.entries(
+            (parsed.followed ?? {}) as Record<string, FollowedRun>,
+        )) {
+            const run = normalizeRun(entry?.run);
+            if (run)
+                followed[puuid] = { ...entry, run, games: entry.games ?? {} };
+        }
         return {
-            run: parsed.run,
-            games: parsed.games ?? {},
-            pastRuns: parsed.pastRuns ?? [],
+            run: normalizeRun(parsed.run),
+            games: (parsed.games ?? {}) as Record<string, NuzlockeGame>,
+            pastRuns: (parsed.pastRuns ?? []) as PastRun[],
+            followed,
         };
     } catch {
-        return { games: {}, pastRuns: [] };
+        return { games: {}, pastRuns: [], followed: {} };
     }
 }
+
+/** What the draft table shows for the selected slot, when a box limits it. */
+export type BoxFilter = {
+    /** The premade's name, or undefined for your own run. */
+    owner?: string;
+    mode: NuzlockeMode;
+    roles: Role[];
+    /** Slot keys of the living champions. */
+    alive: Set<string>;
+    showAll: () => void;
+};
 
 export function createNuzlockeContext() {
     const { dataset30Days, isLoaded } = useDataset();
@@ -82,15 +128,15 @@ export function createNuzlockeContext() {
     });
 
     const run = () => stored().run;
+    const followed = () => stored().followed;
 
     function updateRun(update: (run: NuzlockeRun) => NuzlockeRun) {
         setStored((s) => (s.run ? { ...s, run: update(s.run) } : s));
     }
 
     const canPlay = createMemo(() => {
-        const current = run();
-        if (!current || !isLoaded()) return () => true;
-        return playableInRole(dataset30Days()!, current.role);
+        if (!isLoaded()) return () => true;
+        return playableInRoles(dataset30Days()!);
     });
 
     const state = createMemo(() => {
@@ -99,24 +145,49 @@ export function createNuzlockeContext() {
         return replayRun(current, Object.values(stored().games), canPlay());
     });
 
+    const followedStates = createMemo(() => {
+        const states: Record<string, NuzlockeState> = {};
+        for (const [puuid, entry] of Object.entries(followed())) {
+            states[puuid] = replayRun(
+                entry.run,
+                Object.values(entry.games),
+                canPlay(),
+            );
+        }
+        return states;
+    });
+
     const aliveKeys = createMemo(
-        () => new Set(state()?.box.map((c) => c.championKey) ?? []),
+        () => new Set(state()?.box.map((c) => c.key) ?? []),
     );
 
-    /** Three champions to start a run with, redrawn as often as you like. */
-    function drawRunStarters(role: Role) {
+    /**
+     * Starters for a new run, redrawn as often as you like. Those in `keep`
+     * stay for the roles they are in: adding a role draws only that one.
+     */
+    function drawStarters(
+        mode: NuzlockeMode,
+        roles: Role[],
+        keep: BoxSlot[] = [],
+    ) {
         if (!isLoaded()) return [];
-        return drawStarters(
-            starterCandidates(dataset30Days()!, role, ownedChampions()),
+        return drawRunStarters(
+            dataset30Days()!,
+            mode,
+            roles,
+            ownedChampions(),
+            Math.random,
+            keep,
         );
     }
 
-    function startRun(role: Role, starters: string[]) {
+    function startRun(mode: NuzlockeMode, roles: Role[], starters: BoxSlot[]) {
         setStored((s) => ({
             ...s,
             run: {
                 startedAt: Date.now(),
-                role,
+                mode,
+                roles: mode === "hardcore" ? [] : roles,
                 starters,
                 actions: [],
                 ignoredGames: [],
@@ -133,13 +204,15 @@ export function createNuzlockeContext() {
         const final = state();
         if (!current || !final) return;
         setStored((s) => ({
+            ...s,
             run: undefined,
             games: {},
             pastRuns: [
                 {
                     startedAt: current.startedAt,
                     endedAt: Date.now(),
-                    role: current.role,
+                    mode: current.mode,
+                    roles: current.roles,
                     wins: final.wins,
                     losses: final.losses,
                     arenas: final.arenas,
@@ -151,10 +224,18 @@ export function createNuzlockeContext() {
         }));
     }
 
-    function act(type: NuzlockeAction["type"], championKey: string) {
+    function act(type: NuzlockeAction["type"], slot: BoxSlot) {
         updateRun((r) => ({
             ...r,
-            actions: [...r.actions, { type, championKey, at: Date.now() }],
+            actions: [
+                ...r.actions,
+                {
+                    type,
+                    championKey: slot.championKey,
+                    role: slot.role,
+                    at: Date.now(),
+                },
+            ],
         }));
     }
 
@@ -172,11 +253,11 @@ export function createNuzlockeContext() {
         }));
     }
 
-    function setNickname(championKey: string, nickname: string) {
+    function setNickname(slot: BoxSlot, nickname: string) {
         updateRun((r) => {
             const nicknames = { ...r.nicknames };
-            if (nickname.trim()) nicknames[championKey] = nickname.trim();
-            else delete nicknames[championKey];
+            if (nickname.trim()) nicknames[slotKey(slot)] = nickname.trim();
+            else delete nicknames[slotKey(slot)];
             return { ...r, nicknames };
         });
     }
@@ -185,88 +266,260 @@ export function createNuzlockeContext() {
         updateRun((r) => ({ ...r, onlyBox }));
     }
 
-    /**
-     * The ally slot you play in champion select: your teammates' picks are
-     * not bound by your box. Outside champion select every ally slot is yours.
-     */
-    const ownAllyIndex = createMemo(() => {
-        if (clientState() !== ClientState.InChampSelect) return undefined;
-        const index =
-            champSelectSession.myTeam?.findIndex(
-                (s) => s.cellId === champSelectSession.localPlayerCellId,
-            ) ?? -1;
-        return index >= 0 ? index : undefined;
-    });
+    function setFollowedOnlyBox(puuid: string, onlyBox: boolean) {
+        setStored((s) => {
+            const entry = s.followed[puuid];
+            if (!entry) return s;
+            return {
+                ...s,
+                followed: {
+                    ...s.followed,
+                    [puuid]: { ...entry, run: { ...entry.run, onlyBox } },
+                },
+            };
+        });
+    }
 
-    /** Whether the draft table should only suggest your living champions. */
-    function restrictsPick(
+    // Who you are in the client, for your code and to tell it from a
+    // premade's
+    const [me, setMe] = createSignal<RunOwner>();
+
+    async function currentOwner() {
+        const summoner = (await getCurrentSummoner()) as
+            | (Awaited<ReturnType<typeof getCurrentSummoner>> & {
+                  gameName?: string;
+                  tagLine?: string;
+              })
+            | null;
+        if (!summoner?.puuid) {
+            throw new Error("Le client League n'est pas prêt.");
+        }
+        const owner = {
+            puuid: summoner.puuid,
+            name: summoner.gameName
+                ? `${summoner.gameName}#${summoner.tagLine ?? ""}`
+                : summoner.displayName || "Premade",
+        };
+        setMe(owner);
+        return owner;
+    }
+
+    /** Your run as a code for your premades. Desktop only: it needs your puuid. */
+    async function shareCode() {
+        const current = run();
+        if (!current) throw new Error("Pas de run en cours.");
+        const owner = await currentOwner();
+        return encodeRunCode({ owner, run: current, sharedAt: Date.now() });
+    }
+
+    /**
+     * Follows the run in a premade's code, or refreshes it with a newer one.
+     * Games already read are kept while it is the same run. Returns an error
+     * to show, or undefined.
+     */
+    function importCode(code: string) {
+        const shared = decodeRunCode(code);
+        if (!shared) return "Code illisible : copie-le en entier.";
+        if (shared.owner.puuid === me()?.puuid) {
+            return "C'est ton propre code.";
+        }
+
+        const previous = followed()[shared.owner.puuid];
+        if (
+            previous &&
+            previous.run.startedAt === shared.run.startedAt &&
+            previous.sharedAt > shared.sharedAt
+        ) {
+            return "Tu as déjà un code plus récent pour cette run.";
+        }
+
+        const sameRun = previous?.run.startedAt === shared.run.startedAt;
+        setStored((s) => ({
+            ...s,
+            followed: {
+                ...s.followed,
+                [shared.owner.puuid]: {
+                    owner: shared.owner,
+                    sharedAt: shared.sharedAt,
+                    run: {
+                        ...shared.run,
+                        onlyBox: previous?.run.onlyBox ?? true,
+                    },
+                    games: sameRun ? previous!.games : {},
+                },
+            },
+        }));
+        void syncGames();
+        return undefined;
+    }
+
+    function unfollow(puuid: string) {
+        setStored((s) => {
+            const rest = { ...s.followed };
+            delete rest[puuid];
+            return { ...s, followed: rest };
+        });
+    }
+
+    /**
+     * The ally slot of a player in champion select: yours, a followed
+     * premade's, or someone else's. Outside champion select every ally slot
+     * is yours.
+     */
+    function slotOwner(
         team: "ally" | "opponent" | undefined,
         index: number,
-    ) {
-        const current = run();
-        if (!current?.onlyBox || state()?.wiped) return false;
-        if (team === "opponent") return false;
-        const own = ownAllyIndex();
-        return own === undefined || team === undefined || own === index;
+    ): "me" | string | undefined {
+        if (team === "opponent") return undefined;
+        if (clientState() !== ClientState.InChampSelect) return "me";
+        const cell = champSelectSession.myTeam?.[index];
+        if (!cell || team === undefined) return "me";
+        if (cell.cellId === champSelectSession.localPlayerCellId) return "me";
+        return cell.puuid && followed()[cell.puuid] ? cell.puuid : undefined;
+    }
+
+    /** The box the draft table is limited to for this slot, if any. */
+    function boxFilterFor(
+        team: "ally" | "opponent" | undefined,
+        index: number,
+    ): BoxFilter | undefined {
+        const owner = slotOwner(team, index);
+        if (owner === undefined) return undefined;
+
+        if (owner === "me") {
+            const current = run();
+            if (!current?.onlyBox || state()?.wiped) return undefined;
+            return {
+                mode: current.mode,
+                roles: current.roles,
+                alive: aliveKeys(),
+                showAll: () => setOnlyBox(false),
+            };
+        }
+
+        const entry = followed()[owner];
+        const entryState = followedStates()[owner];
+        if (!entry?.run.onlyBox || !entryState || entryState.wiped) {
+            return undefined;
+        }
+        return {
+            owner: entry.owner.name,
+            mode: entry.run.mode,
+            roles: entry.run.roles,
+            alive: new Set(entryState.box.map((c) => c.key)),
+            showAll: () => setFollowedOnlyBox(owner, false),
+        };
     }
 
     const [syncing, setSyncing] = createSignal(false);
     const [syncError, setSyncError] = createSignal<string>();
     const [lastSync, setLastSync] = createSignal<number>();
 
-    // Games that could not be read this session, not asked for again
-    const unreadable = new Set<number>();
+    // Games that could not be read this session, by `puuid:gameId`, not
+    // asked for again
+    const unreadable = new Set<string>();
 
+    /**
+     * Reads the new games of your run and of every followed premade. A game
+     * played together is fetched once for all.
+     */
     async function syncGames() {
+        if (!isDesktop || syncing()) return;
         const current = run();
-        if (!current || !isDesktop || syncing()) return;
+        const following = Object.values(followed());
+        if (!current && following.length === 0) return;
 
         setSyncing(true);
         setSyncError(undefined);
         try {
-            const summoner = await getCurrentSummoner();
-            if (!summoner?.puuid) {
-                throw new Error("Le client League n'est pas prêt.");
+            const fetched = new Map<
+                number,
+                { game: LcuGame; timeline?: LcuTimeline } | null
+            >();
+            async function fetchGame(gameId: number) {
+                if (!fetched.has(gameId)) {
+                    const game = await getMatch(gameId);
+                    const timeline = game
+                        ? await getMatchTimeline(gameId).catch(() => null)
+                        : null;
+                    fetched.set(
+                        gameId,
+                        game ? { game, timeline: timeline ?? undefined } : null,
+                    );
+                }
+                return fetched.get(gameId);
             }
 
-            const history = await getMatchHistory();
-            const known = new Set([
-                ...Object.keys(stored().games).map(Number),
-                ...unreadable,
-            ]);
-            const pending = pendingNuzlockeGameIds(
-                history?.games?.games ?? [],
-                current.startedAt,
-                known,
-            );
+            async function readGames(
+                puuid: string,
+                history: LcuGame[],
+                startedAt: number,
+                known: Record<string, NuzlockeGame>,
+            ) {
+                const pending = pendingNuzlockeGameIds(
+                    history,
+                    startedAt,
+                    new Set(Object.keys(known).map(Number)),
+                ).filter((id) => !unreadable.has(`${puuid}:${id}`));
 
-            // The history list only carries your own participant: the enemy
-            // laners take the full game, and their positions the timeline
-            const games: Record<string, NuzlockeGame> = {};
-            for (const gameId of pending) {
-                const game = await getMatch(gameId);
-                const timeline = game
-                    ? await getMatchTimeline(gameId).catch(() => null)
-                    : null;
-                const parsed = game
-                    ? parseNuzlockeGame(
-                          game,
-                          timeline ?? undefined,
-                          summoner.puuid,
-                      )
-                    : undefined;
-                if (parsed) games[gameId] = parsed;
-                else unreadable.add(gameId);
+                const games: Record<string, NuzlockeGame> = {};
+                for (const gameId of pending) {
+                    const entry = await fetchGame(gameId);
+                    const parsed = entry
+                        ? parseNuzlockeGame(entry.game, entry.timeline, puuid)
+                        : undefined;
+                    if (parsed) games[gameId] = parsed;
+                    else unreadable.add(`${puuid}:${gameId}`);
+                }
+                return games;
             }
 
-            if (Object.keys(games).length) {
-                setStored((s) =>
-                    // The run may have ended while the games were read
-                    s.run?.startedAt === current.startedAt
-                        ? { ...s, games: { ...s.games, ...games } }
-                        : s,
+            const owner = await currentOwner();
+
+            if (current) {
+                const history = await getMatchHistory();
+                const games = await readGames(
+                    owner.puuid,
+                    history?.games?.games ?? [],
+                    current.startedAt,
+                    stored().games,
                 );
+                if (Object.keys(games).length) {
+                    setStored((s) =>
+                        // The run may have ended while the games were read
+                        s.run?.startedAt === current.startedAt
+                            ? { ...s, games: { ...s.games, ...games } }
+                            : s,
+                    );
+                }
             }
+
+            for (const entry of following) {
+                const puuid = entry.owner.puuid;
+                const history = await getPlayerMatchHistory(puuid);
+                const games = await readGames(
+                    puuid,
+                    history?.games?.games ?? [],
+                    entry.run.startedAt,
+                    entry.games,
+                );
+                if (!Object.keys(games).length) continue;
+                setStored((s) => {
+                    const latest = s.followed[puuid];
+                    if (latest?.run.startedAt !== entry.run.startedAt) return s;
+                    return {
+                        ...s,
+                        followed: {
+                            ...s.followed,
+                            [puuid]: {
+                                ...latest,
+                                games: { ...latest.games, ...games },
+                            },
+                        },
+                    };
+                });
+            }
+
             setLastSync(Date.now());
         } catch (e) {
             setSyncError(e instanceof Error ? e.message : String(e));
@@ -276,15 +529,20 @@ export function createNuzlockeContext() {
         }
     }
 
-    // The last game is in the history by the time you are back in the menu
+    // The last game is in the history by the time you are back in the menu,
+    // and champion select is when the premades' boxes matter
     createEffect(
         on(
-            () => [clientState(), run()?.startedAt] as const,
-            ([client, startedAt]) => {
+            () =>
+                [
+                    clientState(),
+                    run()?.startedAt,
+                    Object.keys(followed()).length,
+                ] as const,
+            ([client]) => {
                 if (
-                    startedAt !== undefined &&
-                    (client === ClientState.MainMenu ||
-                        client === ClientState.InChampSelect)
+                    client === ClientState.MainMenu ||
+                    client === ClientState.InChampSelect
                 ) {
                     void syncGames();
                 }
@@ -295,20 +553,26 @@ export function createNuzlockeContext() {
     const ctx = {
         run,
         state,
+        followed,
+        followedStates,
         pastRuns: () => stored().pastRuns,
         aliveKeys,
         canPlay,
-        drawRunStarters,
+        drawStarters,
         startRun,
         endRun,
-        revive: (championKey: string) => act("revive", championKey),
-        capture: (championKey: string) => act("capture", championKey),
-        kill: (championKey: string) => act("kill", championKey),
+        revive: (slot: BoxSlot) => act("revive", slot),
+        capture: (slot: BoxSlot) => act("capture", slot),
+        kill: (slot: BoxSlot) => act("kill", slot),
         undoLastAction,
         toggleIgnored,
         setNickname,
         setOnlyBox,
-        restrictsPick,
+        setFollowedOnlyBox,
+        shareCode,
+        importCode,
+        unfollow,
+        boxFilterFor,
         syncGames,
         syncing,
         syncError,
@@ -318,15 +582,27 @@ export function createNuzlockeContext() {
     const debug = ((window as any).DRAFTGAP_DEBUG ??= {});
     debug.nuzlocke = {
         ...ctx,
+        encodeRunCode,
         /** Adds games by hand, to try the view without the client. */
-        addGames: (games: NuzlockeGame[]) =>
-            setStored((s) => ({
-                ...s,
-                games: {
-                    ...s.games,
-                    ...Object.fromEntries(games.map((g) => [g.gameId, g])),
-                },
-            })),
+        addGames: (games: NuzlockeGame[], puuid?: string) =>
+            setStored((s) => {
+                const byId = Object.fromEntries(
+                    games.map((g) => [g.gameId, g]),
+                );
+                if (!puuid) return { ...s, games: { ...s.games, ...byId } };
+                const entry = s.followed[puuid];
+                if (!entry) return s;
+                return {
+                    ...s,
+                    followed: {
+                        ...s.followed,
+                        [puuid]: {
+                            ...entry,
+                            games: { ...entry.games, ...byId },
+                        },
+                    },
+                };
+            }),
     };
 
     return ctx;

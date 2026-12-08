@@ -238,6 +238,29 @@ async fn get_match_history(
     .await
 }
 
+/// Another player's recent games, by their puuid: what the client shows on a
+/// profile. The Nuzlocke reads a premade's run from it.
+#[tauri::command]
+async fn get_player_match_history(
+    state: tauri::State<'_, AppState>,
+    puuid: String,
+    beg_index: u32,
+    end_index: u32,
+) -> Result<Value, String> {
+    // The puuid goes into the URL: only what a puuid is made of
+    if !is_plain(&puuid, 100, |c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Invalid puuid".to_owned());
+    }
+    get_lcu_response(
+        &state,
+        &format!(
+            "lol-match-history/v1/products/lol/{}/matches?begIndex={}&endIndex={}",
+            puuid, beg_index, end_index
+        ),
+    )
+    .await
+}
+
 /// One full game from the client's history, with all ten participants: the
 /// history list only carries your own.
 #[tauri::command]
@@ -532,6 +555,7 @@ fn main() {
             get_grid_champions,
             get_pickable_champion_ids,
             get_match_history,
+            get_player_match_history,
             get_champion_mastery,
             get_match,
             get_match_timeline,

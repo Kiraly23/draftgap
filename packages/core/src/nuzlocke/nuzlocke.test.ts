@@ -1,9 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { Role } from "../models/Role";
 import { LcuGame } from "../focus/lcu-games";
+import { Dataset } from "../models/dataset/Dataset";
 import {
     chanceToReach,
+    drawRunStarters,
     drawStarters,
+    encounterOrder,
+    normalizeRun,
     NuzlockeGame,
     NuzlockeRun,
     parseNuzlockeGame,
@@ -11,6 +15,7 @@ import {
     replayRun,
     WINS_PER_ARENA,
 } from "./nuzlocke";
+import { decodeRunCode, encodeRunCode } from "./share";
 
 const KOGMAW = "96";
 const JINX = "222";
@@ -19,11 +24,17 @@ const CAITLYN = "51";
 const THRESH = "412";
 const LULU = "117";
 const AHRI = "103";
+const ZED = "238";
+const MALPHITE = "54";
+
+const bottom = (...keys: string[]) =>
+    keys.map((championKey) => ({ championKey, role: Role.Bottom }));
 
 const run = (overrides: Partial<NuzlockeRun> = {}): NuzlockeRun => ({
     startedAt: 1000,
-    role: Role.Bottom,
-    starters: [KOGMAW, ASHE],
+    mode: "lane",
+    roles: [Role.Bottom],
+    starters: bottom(KOGMAW, ASHE),
     actions: [],
     ignoredGames: [],
     nicknames: {},
@@ -51,8 +62,12 @@ const game = (
     };
 };
 
-// Lulu is a support nobody plays bottom
-const canPlay = (key: string) => key !== LULU && key !== AHRI;
+// Lulu is a support nobody plays bottom; Ahri and Zed are played mid only
+const canPlay = (key: string, role: Role) => {
+    if (key === LULU) return role === Role.Support;
+    if (key === AHRI || key === ZED) return role === Role.Middle;
+    return role === Role.Bottom;
+};
 
 const keys = (champions: { championKey: string }[]) =>
     champions.map((c) => c.championKey).sort();
@@ -77,7 +92,10 @@ describe("replayRun", () => {
             canPlay,
         );
         expect(keys(state.box)).toEqual([ASHE, JINX, KOGMAW].sort());
-        expect(state.journal[0]).toMatchObject({ kind: "win", capture: JINX });
+        expect(state.journal[0]).toMatchObject({
+            kind: "win",
+            capture: { championKey: JINX, role: Role.Bottom },
+        });
         expect(state.box.find((c) => c.championKey === KOGMAW)?.wins).toBe(1);
     });
 
@@ -97,7 +115,7 @@ describe("replayRun", () => {
 
     it("falls back on the enemy support when the opponent is a dupe", () => {
         const state = replayRun(
-            run({ starters: [KOGMAW, JINX] }),
+            run({ starters: bottom(KOGMAW, JINX) }),
             [
                 game(KOGMAW, true, {
                     [Role.Bottom]: JINX,
@@ -106,12 +124,14 @@ describe("replayRun", () => {
             ],
             canPlay,
         );
-        expect(state.journal[0]).toMatchObject({ capture: CAITLYN });
+        expect(state.journal[0]).toMatchObject({
+            capture: { championKey: CAITLYN },
+        });
     });
 
     it("captures nothing when the fallback is not played bottom", () => {
         const state = replayRun(
-            run({ starters: [KOGMAW, JINX] }),
+            run({ starters: bottom(KOGMAW, JINX) }),
             [game(KOGMAW, true, { [Role.Bottom]: JINX, [Role.Support]: LULU })],
             canPlay,
         );
@@ -133,22 +153,8 @@ describe("replayRun", () => {
     });
 
     it("says why a win captured nothing", () => {
-        const state = replayRun(
-            run(),
-            [
-                game(KOGMAW, true, {}),
-                // Autofilled mid: the mid laner is not played bottom
-                game(
-                    ASHE,
-                    true,
-                    { [Role.Middle]: AHRI },
-                    { role: Role.Middle },
-                ),
-            ],
-            canPlay,
-        );
-        expect(state.journal[1]).toMatchObject({ missed: "unknown" });
-        expect(state.journal[0]).toMatchObject({ missed: "offrole" });
+        const state = replayRun(run(), [game(KOGMAW, true, {})], canPlay);
+        expect(state.journal[0]).toMatchObject({ missed: "unknown" });
     });
 
     it("leaves out games on a champion outside the box, and ignored games", () => {
@@ -183,7 +189,12 @@ describe("replayRun", () => {
         const state = replayRun(
             run({
                 actions: [
-                    { type: "revive", championKey: KOGMAW, at: 1_000_000 },
+                    {
+                        type: "revive",
+                        championKey: KOGMAW,
+                        role: Role.Bottom,
+                        at: 1_000_000,
+                    },
                 ],
             }),
             [loss, ...wins],
@@ -200,7 +211,12 @@ describe("replayRun", () => {
         const state = replayRun(
             run({
                 actions: [
-                    { type: "capture", championKey: JINX, at: 1_000_000 },
+                    {
+                        type: "capture",
+                        championKey: JINX,
+                        role: Role.Bottom,
+                        at: 1_000_000,
+                    },
                 ],
             }),
             [game(KOGMAW, false, {}, { pentaKill: true })],
@@ -212,10 +228,17 @@ describe("replayRun", () => {
         );
     });
 
-    it("records a capture or revive without anything to pay as made by hand", () => {
+    it("records a capture without anything to pay as made by hand", () => {
         const state = replayRun(
             run({
-                actions: [{ type: "capture", championKey: JINX, at: 2000 }],
+                actions: [
+                    {
+                        type: "capture",
+                        championKey: JINX,
+                        role: Role.Bottom,
+                        at: 2000,
+                    },
+                ],
             }),
             [],
             canPlay,
@@ -240,7 +263,14 @@ describe("replayRun", () => {
     it("is not wiped while a revive is left", () => {
         const state = replayRun(
             run({
-                actions: [{ type: "kill", championKey: ASHE, at: 1001 }],
+                actions: [
+                    {
+                        type: "kill",
+                        championKey: ASHE,
+                        role: Role.Bottom,
+                        at: 1001,
+                    },
+                ],
             }),
             [
                 ...Array.from({ length: WINS_PER_ARENA }, () =>
@@ -253,6 +283,220 @@ describe("replayRun", () => {
         expect(state.box).toHaveLength(0);
         expect(state.revives).toBe(1);
         expect(state.wiped).toBe(false);
+    });
+});
+
+describe("replayRun over several roles", () => {
+    const twoRoles = () =>
+        run({
+            roles: [Role.Bottom, Role.Middle],
+            starters: [
+                { championKey: KOGMAW, role: Role.Bottom },
+                { championKey: AHRI, role: Role.Middle },
+            ],
+        });
+
+    it("captures for the role played", () => {
+        const state = replayRun(
+            twoRoles(),
+            [game(AHRI, true, { [Role.Middle]: ZED }, { role: Role.Middle })],
+            canPlay,
+        );
+        expect(state.journal[0]).toMatchObject({
+            capture: { championKey: ZED, role: Role.Middle },
+        });
+        expect(state.box.map((c) => c.key).sort()).toEqual(
+            [`${KOGMAW}:3`, `${AHRI}:2`, `${ZED}:2`].sort(),
+        );
+    });
+
+    it("does not count a box champion played off its role", () => {
+        const state = replayRun(
+            twoRoles(),
+            [game(KOGMAW, false, {}, { role: Role.Middle })],
+            canPlay,
+        );
+        expect(state.journal[0]).toMatchObject({
+            kind: "outside",
+            reason: "offrole",
+        });
+        expect(state.box).toHaveLength(2);
+    });
+
+    it("takes the champion's place when the position could not be read", () => {
+        const state = replayRun(
+            twoRoles(),
+            [game(AHRI, false, {}, { role: undefined })],
+            canPlay,
+        );
+        expect(state.graveyard[0]).toMatchObject({
+            championKey: AHRI,
+            role: Role.Middle,
+        });
+    });
+
+    it("needs a role for a capture by hand", () => {
+        const state = replayRun(
+            run({
+                actions: [{ type: "capture", championKey: JINX, at: 2000 }],
+            }),
+            [],
+            canPlay,
+        );
+        expect(state.box).toHaveLength(2);
+    });
+});
+
+describe("replayRun in hardcore", () => {
+    const hardcore = (overrides: Partial<NuzlockeRun> = {}) =>
+        run({
+            mode: "hardcore",
+            roles: [],
+            starters: [{ championKey: MALPHITE }, { championKey: KOGMAW }],
+            ...overrides,
+        });
+    const team = [JINX, THRESH, AHRI, ZED, CAITLYN];
+
+    it("counts a box champion in any position", () => {
+        const state = replayRun(
+            hardcore(),
+            [game(MALPHITE, false, {}, { role: Role.Bottom })],
+            canPlay,
+        );
+        expect(state.losses).toBe(1);
+        expect(state.graveyard[0].role).toBeUndefined();
+    });
+
+    it("captures one of the five enemies, the same one on every replay", () => {
+        const win = game(KOGMAW, true, {}, { enemyTeam: team });
+        const first = replayRun(hardcore(), [win], canPlay);
+        const again = replayRun(hardcore(), [win], canPlay);
+
+        const capture = (
+            first.journal[0] as { capture?: { championKey: string } }
+        ).capture;
+        expect(team).toContain(capture?.championKey);
+        expect(again.journal[0]).toEqual(first.journal[0]);
+        // Whatever its role: a support can be captured to play anywhere
+        expect(capture?.championKey).toBe(encounterOrder(win)[0]);
+    });
+
+    it("draws again past a dupe", () => {
+        const win = game(KOGMAW, true, {}, { enemyTeam: team });
+        const firstDraw = encounterOrder(win)[0];
+        const state = replayRun(
+            hardcore({
+                starters: [{ championKey: KOGMAW }, { championKey: firstDraw }],
+            }),
+            [win],
+            canPlay,
+        );
+        expect(state.journal[0]).toMatchObject({
+            capture: { championKey: encounterOrder(win)[1] },
+        });
+    });
+
+    it("draws from the positions read on games from before", () => {
+        const win = game(KOGMAW, true, { [Role.Middle]: ZED });
+        const state = replayRun(hardcore(), [win], canPlay);
+        expect(state.journal[0]).toMatchObject({
+            capture: { championKey: ZED },
+        });
+    });
+});
+
+describe("normalizeRun", () => {
+    it("brings a run with a single role to the current shape", () => {
+        const normalized = normalizeRun({
+            startedAt: 1000,
+            role: Role.Bottom,
+            starters: [KOGMAW, ASHE],
+            actions: [{ type: "revive", championKey: KOGMAW, at: 2000 }],
+            ignoredGames: [5],
+            nicknames: { [KOGMAW]: "Gérard" },
+            onlyBox: false,
+        });
+        expect(normalized).toEqual({
+            startedAt: 1000,
+            mode: "lane",
+            roles: [Role.Bottom],
+            starters: bottom(KOGMAW, ASHE),
+            actions: [
+                {
+                    type: "revive",
+                    championKey: KOGMAW,
+                    role: Role.Bottom,
+                    at: 2000,
+                },
+            ],
+            ignoredGames: [5],
+            nicknames: { [`${KOGMAW}:${Role.Bottom}`]: "Gérard" },
+            onlyBox: false,
+        });
+    });
+
+    it("keeps a current run as it is", () => {
+        const current = run({
+            roles: [Role.Bottom, Role.Middle],
+            starters: [
+                { championKey: KOGMAW, role: Role.Bottom },
+                { championKey: AHRI, role: Role.Middle },
+            ],
+            nicknames: { [`${AHRI}:${Role.Middle}`]: "Renarde" },
+        });
+        expect(normalizeRun(current)).toEqual(current);
+    });
+
+    it("rejects what is not a run", () => {
+        expect(normalizeRun(null)).toBeUndefined();
+        expect(normalizeRun({ startedAt: 1, starters: [] })).toBeUndefined();
+        expect(
+            normalizeRun({ startedAt: 1, roles: [9], starters: [KOGMAW] }),
+        ).toBeUndefined();
+        expect(
+            normalizeRun({
+                startedAt: 1,
+                roles: [Role.Bottom],
+                starters: ["<script>"],
+            }),
+        ).toBeUndefined();
+    });
+});
+
+describe("run codes", () => {
+    const owner = { puuid: "abc-DEF_123", name: "Duo#EUW" };
+
+    it("carry a run to a premade and back", () => {
+        const shared = {
+            owner,
+            run: run({ onlyBox: false, nicknames: { "96:3": "Gérard" } }),
+            sharedAt: 5000,
+        };
+        const decoded = decodeRunCode(encodeRunCode(shared));
+        expect(decoded).toEqual({
+            owner,
+            // The owner's own table filter does not travel
+            run: { ...shared.run, onlyBox: true },
+            sharedAt: 5000,
+        });
+    });
+
+    it("are found inside a pasted message", () => {
+        const code = encodeRunCode({ owner, run: run(), sharedAt: 1 });
+        expect(
+            decodeRunCode(`voilà ma run : ${code} bonne chance`)?.owner,
+        ).toEqual(owner);
+    });
+
+    it("reject anything else", () => {
+        expect(decodeRunCode("bonjour")).toBeUndefined();
+        expect(decodeRunCode("NZL1.pas-du-json")).toBeUndefined();
+        const badOwner = encodeRunCode({
+            owner: { puuid: "../../lol-chat", name: "x" },
+            run: run(),
+            sharedAt: 1,
+        });
+        expect(decodeRunCode(badOwner)).toBeUndefined();
     });
 });
 
@@ -301,8 +545,9 @@ describe("parseNuzlockeGame", () => {
             championKey: "96",
             win: true,
             role: Role.Bottom,
-            // Two enemies read mid: neither is kept
+            // Two enemies read mid: neither is kept by position
             enemies: { [Role.Bottom]: "222", [Role.Support]: "117" },
+            enemyTeam: ["222", "117", "103", "238"],
             pentaKill: true,
         });
     });
@@ -340,6 +585,71 @@ describe("drawStarters", () => {
 
     it("draws what there is when the pool is small", () => {
         expect(drawStarters(["a"], 3)).toEqual(["a"]);
+    });
+});
+
+describe("drawRunStarters", () => {
+    // Ten champions played in every role, the same amount
+    const dataset = {
+        championData: Object.fromEntries(
+            Array.from({ length: 10 }, (_, i) => [
+                `${i}`,
+                {
+                    key: `${i}`,
+                    statsByRole: Object.fromEntries(
+                        [0, 1, 2, 3, 4].map((r) => [r, { games: 100 }]),
+                    ),
+                },
+            ]),
+        ),
+    } as unknown as Dataset;
+
+    it("never draws a champion twice across roles", () => {
+        const drawn = drawRunStarters(dataset, "lane", [
+            Role.Middle,
+            Role.Bottom,
+            Role.Support,
+        ]);
+        expect(drawn).toHaveLength(9);
+        expect(new Set(keys(drawn)).size).toBe(9);
+    });
+
+    it("keeps the starters of the roles still in the run", () => {
+        const first = drawRunStarters(dataset, "lane", [Role.Bottom]);
+        const next = drawRunStarters(
+            dataset,
+            "lane",
+            [Role.Middle, Role.Bottom],
+            undefined,
+            Math.random,
+            first,
+        );
+        expect(next.filter((s) => s.role === Role.Bottom)).toEqual(first);
+        const middle = next.filter((s) => s.role === Role.Middle);
+        expect(middle).toHaveLength(3);
+        expect(keys(middle).some((k) => keys(first).includes(k))).toBe(false);
+    });
+
+    it("drops the starters of a role taken out", () => {
+        const first = drawRunStarters(dataset, "lane", [
+            Role.Middle,
+            Role.Bottom,
+        ]);
+        const next = drawRunStarters(
+            dataset,
+            "lane",
+            [Role.Bottom],
+            undefined,
+            Math.random,
+            first,
+        );
+        expect(next).toEqual(first.filter((s) => s.role === Role.Bottom));
+    });
+
+    it("draws three champions without a role in hardcore", () => {
+        const drawn = drawRunStarters(dataset, "hardcore", []);
+        expect(drawn).toHaveLength(3);
+        expect(drawn.every((s) => s.role === undefined)).toBe(true);
     });
 });
 

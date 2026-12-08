@@ -80,9 +80,12 @@ export default function DraftTable() {
     const { isFavourite, setFavourite, config, championMastery } = useUser();
     const nuzlocke = useNuzlocke();
 
-    /** A Nuzlocke run limits your own pick to the living champions of its box. */
-    const boxOnly = () =>
-        nuzlocke.restrictsPick(selection.team, selection.index);
+    /**
+     * A Nuzlocke run limits a pick to the living champions of its box: yours
+     * for your slot, a followed premade's for theirs.
+     */
+    const boxFilter = () =>
+        nuzlocke.boxFilterFor(selection.team, selection.index);
 
     const suggestions = () =>
         selection.team === "opponent"
@@ -118,17 +121,22 @@ export default function DraftTable() {
             });
         }
 
-        // The box has its own role, which a role filter left on another one
-        // would empty
-        if (roleFilter() !== undefined && !boxOnly()) {
+        const box = boxFilter();
+        // A box by role has its own roles, which a role filter left on another
+        // one would empty
+        const roleOutsideBox =
+            box?.mode === "lane" && !box.roles.includes(roleFilter()!);
+        if (roleFilter() !== undefined && !roleOutsideBox) {
             filtered = filtered.filter((s) => s.role === roleFilter());
         }
 
-        if (boxOnly()) {
-            const alive = nuzlocke.aliveKeys();
-            const role = nuzlocke.run()!.role;
-            filtered = filtered.filter(
-                (s) => alive.has(s.championKey) && s.role === role,
+        if (box) {
+            filtered = filtered.filter((s) =>
+                box.alive.has(
+                    box.mode === "hardcore"
+                        ? s.championKey
+                        : `${s.championKey}:${s.role}`,
+                ),
             );
         }
 
@@ -769,23 +777,31 @@ export default function DraftTable() {
 
     return (
         <>
-            <Show when={boxOnly()}>
-                <div class="px-4 py-1 text-sm font-body flex items-center gap-x-2 flex-wrap">
-                    <span class="text-yellow-400 uppercase">Nuzlocke</span>
-                    <span class="text-neutral-400">
-                        {nuzlocke.aliveKeys().size} champion
-                        {nuzlocke.aliveKeys().size > 1 ? "s" : ""} vivant
-                        {nuzlocke.aliveKeys().size > 1 ? "s" : ""} en{" "}
-                        {displayNameByRole[nuzlocke.run()!.role]}, le reste est
-                        masqué
-                    </span>
-                    <button
-                        class="text-neutral-500 underline hover:text-neutral-300"
-                        onClick={() => nuzlocke.setOnlyBox(false)}
-                    >
-                        tout afficher
-                    </button>
-                </div>
+            <Show when={boxFilter()}>
+                {(box) => (
+                    <div class="px-4 py-1 text-sm font-body flex items-center gap-x-2 flex-wrap">
+                        <span class="text-yellow-400 uppercase">
+                            Nuzlocke{box().owner ? ` de ${box().owner}` : ""}
+                        </span>
+                        <span class="text-neutral-400">
+                            {box().alive.size} champion
+                            {box().alive.size > 1 ? "s" : ""} vivant
+                            {box().alive.size > 1 ? "s" : ""}
+                            {box().mode === "hardcore"
+                                ? ", tous rôles"
+                                : ` en ${box()
+                                      .roles.map((r) => displayNameByRole[r])
+                                      .join(", ")}`}
+                            , le reste est masqué
+                        </span>
+                        <button
+                            class="text-neutral-500 underline hover:text-neutral-300"
+                            onClick={() => box().showAll()}
+                        >
+                            tout afficher
+                        </button>
+                    </div>
+                )}
             </Show>
             <Show when={recommendedPick()}>
                 {(pick) => (

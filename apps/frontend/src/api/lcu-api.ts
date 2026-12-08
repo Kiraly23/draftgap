@@ -42,7 +42,8 @@ export async function getChampionMastery(): Promise<
     LcuChampionMastery[] | null
 > {
     return (await invoke("get_champion_mastery")) as
-        LcuChampionMastery[] | null;
+        | LcuChampionMastery[]
+        | null;
 }
 
 export type LcuMatchHistory = {
@@ -65,6 +66,22 @@ export async function getMatchHistory(
     })) as LcuMatchHistory | null;
 }
 
+/**
+ * Another player's recent games, by puuid, the way the client shows them on
+ * a profile.
+ */
+export async function getPlayerMatchHistory(
+    puuid: string,
+    begIndex = 0,
+    endIndex = 49,
+): Promise<LcuMatchHistory | null> {
+    return (await invoke("get_player_match_history", {
+        puuid,
+        begIndex,
+        endIndex,
+    })) as LcuMatchHistory | null;
+}
+
 /** One full game, with all ten participants. */
 export async function getMatch(gameId: number): Promise<LcuGame | null> {
     return (await invoke("get_match", { gameId })) as LcuGame | null;
@@ -74,7 +91,9 @@ export async function getMatch(gameId: number): Promise<LcuGame | null> {
 export async function getMatchTimeline(
     gameId: number,
 ): Promise<LcuTimeline | null> {
-    return (await invoke("get_match_timeline", { gameId })) as LcuTimeline | null;
+    return (await invoke("get_match_timeline", {
+        gameId,
+    })) as LcuTimeline | null;
 }
 
 /**
