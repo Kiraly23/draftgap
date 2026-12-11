@@ -41,6 +41,9 @@ export const LolClientStatusBadge: Component<Props> = (props) => {
             <Match when={clientState() === ClientState.InChampSelect}>
                 <Badge theme="primary">Champ Select</Badge>
             </Match>
+            <Match when={clientState() === ClientState.InGame}>
+                <Badge theme="primary">In Game</Badge>
+            </Match>
             <Match when={clientState() === ClientState.NotFound}>
                 <Dialog>
                     <DialogTrigger>

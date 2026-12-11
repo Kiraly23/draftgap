@@ -16,6 +16,9 @@ type DraftView =
       }
     | {
           type: "nuzlocke";
+      }
+    | {
+          type: "live";
       };
 
 function createDraftViewContext() {

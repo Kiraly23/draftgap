@@ -6,6 +6,7 @@ import {
     ErrorBoundary,
     For,
     Match,
+    on,
     Show,
     Switch,
 } from "solid-js";
@@ -17,7 +18,7 @@ import { TeamSidebar } from "./components/draft/TeamSidebar";
 import { cog_6Tooth } from "solid-heroicons/solid";
 import AnalysisView from "./components/views/analysis/AnalysisView";
 import { LolClientStatusBadge } from "./components/draft/LolClientStatusBadge";
-import { useLolClient } from "./contexts/LolClientContext";
+import { ClientState, useLolClient } from "./contexts/LolClientContext";
 import { Badge } from "./components/common/Badge";
 import { FilterMenu } from "./components/draft/FilterMenu";
 import { formatDistance } from "date-fns";
@@ -42,6 +43,7 @@ import { cn } from "./utils/style";
 import { LanguageDropdownMenu } from "./components/LanguageMenu";
 import FocusView from "./components/views/focus/FocusView";
 import NuzlockeView from "./components/views/nuzlocke/NuzlockeView";
+import LiveGameView from "./components/views/live/LiveGameView";
 import { championName } from "./utils/i18n";
 import { CrashScreen } from "./components/common/CrashScreen";
 
@@ -51,8 +53,12 @@ const App: Component = () => {
     const { dataset, isLoaded } = useDataset();
     const { analysisPick, setAnalysisPick, showAnalysisPick } =
         useDraftAnalysis();
-    const { startLolClientIntegration, stopLolClientIntegration } =
-        useLolClient();
+    const {
+        startLolClientIntegration,
+        stopLolClientIntegration,
+        clientState,
+        liveGame,
+    } = useLolClient();
     const { isDesktop } = useMedia();
 
     createEffect(() => {
@@ -62,6 +68,23 @@ const App: Component = () => {
             startLolClientIntegration();
         }
     });
+
+    // A game that starts opens its tab, once: going back to another tab
+    // during the game is up to you
+    let openedGameId: number | undefined;
+    createEffect(
+        on(
+            () => liveGame()?.gameId,
+            (gameId) => {
+                if (gameId === undefined || gameId === openedGameId) return;
+                openedGameId = gameId;
+                setCurrentDraftView({ type: "live" });
+            },
+        ),
+    );
+    const showLiveTab = () =>
+        clientState() === ClientState.InGame ||
+        currentDraftView().type === "live";
 
     const [showSettings, setShowSettings] = createSignal(false);
     const [showFAQ, setShowFAQ] = createSignal(false);
@@ -144,6 +167,14 @@ const App: Component = () => {
                                             label: "Nuzlocke",
                                             value: "nuzlocke",
                                         },
+                                        ...(showLiveTab()
+                                            ? [
+                                                  {
+                                                      label: "En partie",
+                                                      value: "live",
+                                                  } as const,
+                                              ]
+                                            : []),
                                     ] as const
                                 }
                                 selected={currentDraftView().type}
@@ -224,6 +255,15 @@ const App: Component = () => {
                                     >
                                         <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
                                             <NuzlockeView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "live"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <LiveGameView />
                                         </div>
                                     </Match>
                                 </Switch>

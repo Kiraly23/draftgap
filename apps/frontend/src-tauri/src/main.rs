@@ -198,6 +198,15 @@ async fn get_champ_select_session(
     get_lcu_response_within(&state, "lol-champ-select/v1/session", LCU_POLL_TIMEOUT).await
 }
 
+/// The game being loaded or played: its id, queue and both teams. Polled
+/// only outside champion select, to tell when a game starts.
+#[tauri::command]
+async fn get_gameflow_session(
+    state: tauri::State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    get_lcu_response_within(&state, "lol-gameflow/v1/session", LCU_POLL_TIMEOUT).await
+}
+
 #[tauri::command]
 async fn get_current_summoner(state: tauri::State<'_, AppState>) -> Result<Value, String> {
     get_lcu_response(&state, "lol-summoner/v1/current-summoner").await
@@ -551,6 +560,7 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             get_champ_select_session,
+            get_gameflow_session,
             get_current_summoner,
             get_grid_champions,
             get_pickable_champion_ids,

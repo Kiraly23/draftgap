@@ -1,6 +1,8 @@
 import {
     batch,
     createContext,
+    createEffect,
+    createMemo,
     createSignal,
     JSX,
     onCleanup,
@@ -10,11 +12,16 @@ import { createStore } from "solid-js/store";
 import {
     getChampSelectSession,
     getCurrentSummoner,
+    getGameflowSession,
     getGridChampions,
     getPickableChampionIds,
 } from "../api/lcu-api";
 import { getRoleFromString, Role } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
+import {
+    isLivePhase,
+    parseGameflowSession,
+} from "@draftgap/core/src/live/live-game";
 import {
     LolChampSelectChampSelectPlayerSelection,
     LolChampSelectChampSelectSession,
@@ -92,10 +99,31 @@ export const ClientState = {
     NotFound: "NotFound",
     MainMenu: "MainMenu",
     InChampSelect: "InChampSelect",
+    /** A game is loading or being played. */
+    InGame: "InGame",
     Disabled: "Disabled",
 } as const;
 
 export type ClientState = (typeof ClientState)[keyof typeof ClientState];
+
+/** The structure of a gameflow session, without who is in it. */
+function describeSession(session: unknown, puuid: string) {
+    const s = (session ?? {}) as Record<string, any>;
+    const data = (s.gameData ?? {}) as Record<string, any>;
+    const team = (value: unknown) =>
+        Array.isArray(value)
+            ? `${value.length} [${Object.keys(value[0] ?? {}).join(",")}]`
+            : typeof value;
+    return JSON.stringify({
+        phase: s.phase,
+        gameId: typeof data.gameId,
+        queue: typeof data.queue?.id,
+        teamOne: team(data.teamOne),
+        teamTwo: team(data.teamTwo),
+        selections: team(data.playerChampionSelections),
+        puuidKnown: Boolean(puuid),
+    });
+}
 
 export const createLolClientContext = () => {
     const { isDesktop } = useMedia();
@@ -121,6 +149,8 @@ export const createLolClientContext = () => {
         createStore<LolChampSelectChampSelectSession>(
             createChampSelectSession(),
         );
+    /** The client's gameflow session while a game is on. */
+    const [gameflowSession, setGameflowSession] = createSignal<unknown>();
     const [hasCurrentSummoner, setHasCurrentSummoner] = createSignal(false);
     const [currentSummoner, setCurrentSummoner] =
         createStore<LolSummonerSummoner>({
@@ -336,7 +366,18 @@ export const createLolClientContext = () => {
 
                 const session = await getChampSelectSession();
                 if (session == null) {
-                    if (clientState() !== ClientState.MainMenu) {
+                    // Outside champion select, a game may be loading or on
+                    const flow = await getGameflowSession();
+                    const next = isLivePhase(
+                        (flow as { phase?: unknown } | null)?.phase,
+                    )
+                        ? ClientState.InGame
+                        : ClientState.MainMenu;
+
+                    if (
+                        clientState() !== ClientState.MainMenu &&
+                        clientState() !== ClientState.InGame
+                    ) {
                         setBans([]);
                         setOwnedChampions(new Set<string>());
                     }
@@ -344,7 +385,12 @@ export const createLolClientContext = () => {
                         leaveChampSelect();
                     }
 
-                    setClientState(ClientState.MainMenu);
+                    batch(() => {
+                        setGameflowSession(
+                            next === ClientState.InGame ? flow : undefined,
+                        );
+                        setClientState(next);
+                    });
                 } else {
                     batch(() => {
                         if (clientState() !== ClientState.InChampSelect) {
@@ -384,6 +430,8 @@ export const createLolClientContext = () => {
             const timeoutMs = {
                 [ClientState.MainMenu]: 1000,
                 [ClientState.InChampSelect]: 500,
+                // Nothing in the session changes once the game has loaded
+                [ClientState.InGame]: 3000,
                 [ClientState.NotFound]: 2000,
                 [ClientState.Disabled]: 2000,
             }[clientState()];
@@ -404,9 +452,47 @@ export const createLolClientContext = () => {
         setClientState(ClientState.NotFound);
     });
 
+    /** The game being loaded or played, seen from you. */
+    const liveGame = createMemo(() =>
+        clientState() === ClientState.InGame
+            ? parseGameflowSession(gameflowSession(), currentSummoner.puuid)
+            : undefined,
+    );
+
+    // A game the session cannot be read for would leave the game tab
+    // closed with no sign why: write its shape, not its players, to the log
+    createEffect(() => {
+        if (clientState() !== ClientState.InGame || liveGame()) return;
+        logError(
+            "live",
+            `Could not read the game session: ${describeSession(
+                gameflowSession(),
+                currentSummoner.puuid,
+            )}`,
+        );
+    });
+
+    const debug = ((window as any).DRAFTGAP_DEBUG ??= {});
+    debug.live = {
+        /** Shows a game as if the client were in it, to try the view. */
+        show: (session: unknown, puuid: string) =>
+            batch(() => {
+                setCurrentSummoner("puuid", puuid);
+                setGameflowSession(session);
+                setClientState(ClientState.InGame);
+            }),
+        end: () =>
+            batch(() => {
+                setGameflowSession(undefined);
+                setClientState(ClientState.MainMenu);
+            }),
+    };
+
     return {
         clientState,
         champSelectSession,
+        currentSummoner,
+        liveGame,
         startLolClientIntegration,
         stopLolClientIntegration,
         clientError,

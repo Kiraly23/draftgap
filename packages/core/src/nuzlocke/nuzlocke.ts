@@ -207,6 +207,63 @@ export function encounterOrder(game: NuzlockeGame) {
     return drawStarters(pool, pool.length, seededRandom(game.gameId));
 }
 
+/** A run's place for a champion: no role in hardcore. */
+function slotFor(hardcore: boolean, championKey: string, role?: Role): BoxSlot {
+    return hardcore ? { championKey } : { championKey, role };
+}
+
+/** The box place a game is played with, or why it does not count. */
+function placeIn(
+    hardcore: boolean,
+    alive: Map<string, BoxChampion>,
+    game: Pick<NuzlockeGame, "championKey" | "role">,
+): BoxChampion | OutsideReason {
+    if (hardcore) return alive.get(game.championKey) ?? "absent";
+
+    const held = [...alive.values()].filter(
+        (c) => c.championKey === game.championKey,
+    );
+    if (held.length === 0) return "absent";
+    if (game.role === undefined) return held[0];
+    return held.find((c) => c.role === game.role) ?? "offrole";
+}
+
+/**
+ * What a win captures, or why it captures nothing. `role` is the position
+ * played; `seen` tells a place already in the box or the graveyard.
+ */
+function winCapture(
+    hardcore: boolean,
+    game: NuzlockeGame,
+    role: Role | undefined,
+    seen: (slot: BoxSlot) => boolean,
+    canPlay: (championKey: string, role: Role) => boolean,
+): { capture?: BoxSlot; missed?: MissedCapture } {
+    if (hardcore) {
+        const order = encounterOrder(game);
+        const key = order.find((c) => !seen(slotFor(true, c)));
+        if (key) return { capture: slotFor(true, key) };
+        return { missed: order.length ? "dupe" : "unknown" };
+    }
+
+    const opponent = role !== undefined ? game.enemies[role] : undefined;
+    const partnerRole = role !== undefined ? lanePartnerRole(role) : undefined;
+    const fallback =
+        partnerRole !== undefined ? game.enemies[partnerRole] : undefined;
+    const key = [opponent, fallback].find(
+        (c): c is string =>
+            c !== undefined &&
+            role !== undefined &&
+            !seen(slotFor(false, c, role)) &&
+            canPlay(c, role),
+    );
+    if (key) return { capture: slotFor(false, key, role) };
+    if (opponent === undefined) return { missed: "unknown" };
+    return {
+        missed: seen(slotFor(false, opponent, role)) ? "dupe" : "offrole",
+    };
+}
+
 /**
  * Replays the run from its starters through every game and action in time
  * order. Nothing is stored but the inputs, so ignoring a misread game or
@@ -230,9 +287,8 @@ export function replayRun(
     let revives = 0;
     let freeCaptures = 0;
 
-    /** A run's place for a champion: no role in hardcore. */
-    const slotOf = (championKey: string, role?: Role): BoxSlot =>
-        hardcore ? { championKey } : { championKey, role };
+    const slotOf = (championKey: string, role?: Role) =>
+        slotFor(hardcore, championKey, role);
 
     const join = (slot: BoxSlot, origin: BoxOrigin, at: number) => {
         const key = slotKey(slot);
@@ -259,17 +315,7 @@ export function replayRun(
         alive.has(slotKey(slot)) || dead.has(slotKey(slot));
     const ignored = new Set(run.ignoredGames);
 
-    /** The box place a game was played with, or why it does not count. */
-    const placeOf = (game: NuzlockeGame): BoxChampion | OutsideReason => {
-        if (hardcore) return alive.get(game.championKey) ?? "absent";
-
-        const held = [...alive.values()].filter(
-            (c) => c.championKey === game.championKey,
-        );
-        if (held.length === 0) return "absent";
-        if (game.role === undefined) return held[0];
-        return held.find((c) => c.role === game.role) ?? "offrole";
-    };
+    const placeOf = (game: NuzlockeGame) => placeIn(hardcore, alive, game);
 
     const events = [
         ...games
@@ -312,36 +358,13 @@ export function replayRun(
                 wins++;
                 place.wins++;
 
-                let capture: BoxSlot | undefined;
-                let missed: MissedCapture | undefined;
-
-                if (hardcore) {
-                    const order = encounterOrder(game);
-                    const key = order.find((c) => !seen(slotOf(c)));
-                    if (key) capture = slotOf(key);
-                    else missed = order.length ? "dupe" : "unknown";
-                } else {
-                    const partnerRole =
-                        role !== undefined ? lanePartnerRole(role) : undefined;
-                    const fallback =
-                        partnerRole !== undefined
-                            ? game.enemies[partnerRole]
-                            : undefined;
-                    const key = [opponent, fallback].find(
-                        (c): c is string =>
-                            c !== undefined &&
-                            role !== undefined &&
-                            !seen(slotOf(c, role)) &&
-                            canPlay(c, role),
-                    );
-                    if (key) capture = slotOf(key, role);
-                    else if (opponent === undefined) missed = "unknown";
-                    else {
-                        missed = seen(slotOf(opponent, role))
-                            ? "dupe"
-                            : "offrole";
-                    }
-                }
+                const { capture, missed } = winCapture(
+                    hardcore,
+                    game,
+                    role,
+                    seen,
+                    canPlay,
+                );
 
                 if (capture) join(capture, "capture", game.playedAt);
 
@@ -435,6 +458,50 @@ const isChampionKey = (value: unknown): value is string =>
 
 const isTime = (value: unknown): value is number =>
     typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+export type NuzlockeStake =
+    | { kind: "outside"; reason: OutsideReason }
+    | {
+          kind: "stake";
+          /** The box place the game is played with: a loss kills it. */
+          place: BoxChampion;
+          /** What a win captures, with the positions known so far. */
+          capture?: BoxSlot;
+          missed?: MissedCapture;
+          /** A win opens an arena, and a revive with it. */
+          arena: boolean;
+      };
+
+/**
+ * What a game being played puts at stake as the run stands: the box place a
+ * loss kills and the champion a win captures, by the same rules as the
+ * replay. The positions are those known at loading; the replay reads them
+ * from the timeline after the game, so a lane swap can change the capture.
+ * Undefined for a wiped run.
+ */
+export function nuzlockeStake(
+    run: NuzlockeRun,
+    state: NuzlockeState,
+    game: NuzlockeGame,
+    canPlay: (championKey: string, role: Role) => boolean,
+): NuzlockeStake | undefined {
+    if (state.wiped) return undefined;
+    const hardcore = run.mode === "hardcore";
+    const alive = new Map(state.box.map((c) => [c.key, c]));
+    const dead = new Set(state.graveyard.map((c) => c.key));
+
+    const place = placeIn(hardcore, alive, game);
+    if (typeof place === "string") return { kind: "outside", reason: place };
+
+    const seen = (slot: BoxSlot) =>
+        alive.has(slotKey(slot)) || dead.has(slotKey(slot));
+    return {
+        kind: "stake",
+        place,
+        ...winCapture(hardcore, game, game.role ?? place.role, seen, canPlay),
+        arena: (state.wins + 1) % WINS_PER_ARENA === 0,
+    };
+}
 
 /**
  * A run as stored or shared, checked field by field and brought to the

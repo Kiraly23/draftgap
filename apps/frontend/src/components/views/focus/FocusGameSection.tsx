@@ -76,7 +76,9 @@ function LaneBlock(props: { analysis: FocusAnalysis }) {
             <Show
                 when={props.analysis.lane}
                 fallback={
-                    <Muted>Ton adversaire de lane n'est pas encore connu.</Muted>
+                    <Muted>
+                        Ton adversaire de lane n'est pas encore connu.
+                    </Muted>
                 }
             >
                 {(lane) => {
@@ -84,7 +86,9 @@ function LaneBlock(props: { analysis: FocusAnalysis }) {
                         laneBenchmark()?.byOpponent[lane().otherChampionKey];
                     const reliable = () => {
                         const m = matchup();
-                        return m && m.games >= MIN_BENCHMARK_GAMES ? m : undefined;
+                        return m && m.games >= MIN_BENCHMARK_GAMES
+                            ? m
+                            : undefined;
                     };
                     const verdict = () =>
                         laneVerdict(lane().winrate, reliable()?.gold);
@@ -115,18 +119,26 @@ function LaneBlock(props: { analysis: FocusAnalysis }) {
                                 {(m) => (
                                     <p class="text-sm text-neutral-400">
                                         À 15 min en moyenne :{" "}
-                                        <span class={directionClass(m().gold, 50)}>
+                                        <span
+                                            class={directionClass(m().gold, 50)}
+                                        >
                                             {signed(m().gold, 0)} gold
                                         </span>
                                         {" · "}
-                                        <span class={directionClass(m().xp, 50)}>
+                                        <span
+                                            class={directionClass(m().xp, 50)}
+                                        >
                                             {signed(m().xp, 0)} XP
                                         </span>
                                         {" · "}
                                         <span class={directionClass(m().cs, 1)}>
                                             {signed(m().cs, 1)} CS
                                         </span>
-                                        <Show when={m().firstToLevel2 !== undefined}>
+                                        <Show
+                                            when={
+                                                m().firstToLevel2 !== undefined
+                                            }
+                                        >
                                             {" · "}niveau 2 en premier{" "}
                                             {Math.round(m().firstToLevel2!)}%
                                         </Show>
@@ -229,7 +241,9 @@ function DuoLaneBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane }) {
                     )}
                 </Show>
                 <Show when={props.duo.known === 1}>
-                    <Muted>Personne d'autre n'est encore connu dans la lane.</Muted>
+                    <Muted>
+                        Personne d'autre n'est encore connu dans la lane.
+                    </Muted>
                 </Show>
             </div>
         </FocusBlock>
@@ -278,22 +292,47 @@ const ENEMY_SUPPORT_THREAT: Record<SupportStyle, string> = {
  * what your archetype is there to do, who wins that kind of lane, how to hold
  * the wave for your support, what their support threatens, and the timers.
  */
-function BotLanePlanBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane }) {
-    const { dataset } = useDataset();
+function BotLanePlanBlock(props: {
+    analysis: FocusAnalysis;
+    duo: FocusDuoLane;
+}) {
     const { config } = useUser();
+
+    return (
+        <Show when={config.focus?.championKey}>
+            {(you) => (
+                <BotLanePlanAdvice
+                    you={you()}
+                    enemy={props.analysis.lane?.otherChampionKey}
+                    partner={props.duo.partner?.otherChampionKey}
+                    enemySupport={props.duo.opponent?.otherChampionKey}
+                />
+            )}
+        </Show>
+    );
+}
+
+/** The bottom lane plan for a bottom lane known so far, by champion key. */
+export function BotLanePlanAdvice(props: {
+    you: string;
+    enemy?: string;
+    partner?: string;
+    enemySupport?: string;
+}) {
+    const { dataset } = useDataset();
     const name = useChampionName();
 
     const champion = (key?: string) =>
         key ? dataset()?.championData[key] : undefined;
 
     const plan = () => {
-        const you = champion(config.focus?.championKey);
+        const you = champion(props.you);
         if (!you) return undefined;
         return botLanePlan(
             you,
-            champion(props.analysis.lane?.otherChampionKey),
-            champion(props.duo.partner?.otherChampionKey),
-            champion(props.duo.opponent?.otherChampionKey),
+            champion(props.enemy),
+            champion(props.partner),
+            champion(props.enemySupport),
         );
     };
 
@@ -306,8 +345,8 @@ function BotLanePlanBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane })
                             when={p().you}
                             fallback={
                                 <li class="text-neutral-500">
-                                    {name(config.focus!.championKey)} n'est pas
-                                    classé par tes guides.
+                                    {name(props.you)} n'est pas classé par tes
+                                    guides.
                                 </li>
                             }
                         >
@@ -316,7 +355,10 @@ function BotLanePlanBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane })
                                     <strong>{ARCHETYPE_NAME[you()]}</strong>
                                     <Show when={p().enemy}>
                                         {(enemy) => (
-                                            <> contre {ARCHETYPE_NAME[enemy()]}</>
+                                            <>
+                                                {" "}
+                                                contre {ARCHETYPE_NAME[enemy()]}
+                                            </>
                                         )}
                                     </Show>
                                     {" — "}
@@ -337,8 +379,8 @@ function BotLanePlanBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane })
                         </Show>
                     </ul>
                     <p class="text-sm text-neutral-400">
-                        Niveau 2 : la 1re vague et les 3 mêlées de la 2e.
-                        Niveau 3 : 2 mêlées de la vague après le canon. Gank :
+                        Niveau 2 : la 1re vague et les 3 mêlées de la 2e. Niveau
+                        3 : 2 mêlées de la vague après le canon. Gank :
                         2:40–3:10 le plus souvent, 1:55–2:25 s'il est rapide,
                         puis vers 4:10.
                     </p>
@@ -361,7 +403,10 @@ function PairingList(props: {
 
     return (
         <FocusBlock title={props.title}>
-            <Show when={props.items.length} fallback={<Muted>{props.empty}</Muted>}>
+            <Show
+                when={props.items.length}
+                fallback={<Muted>{props.empty}</Muted>}
+            >
                 <div class="flex flex-col gap-1">
                     <For each={props.items}>
                         {(item) => (
@@ -497,7 +542,10 @@ export function FocusGameSection() {
     return (
         <section class="flex flex-col gap-6 font-body">
             <h2 class="text-xl uppercase font-semibold">Cette partie</h2>
-            <Show when={focusAnalysis()} fallback={<Muted>{unavailable()}</Muted>}>
+            <Show
+                when={focusAnalysis()}
+                fallback={<Muted>{unavailable()}</Muted>}
+            >
                 {(analysis) => (
                     <>
                         <Show

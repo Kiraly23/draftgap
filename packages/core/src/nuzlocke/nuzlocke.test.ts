@@ -8,6 +8,7 @@ import {
     drawStarters,
     encounterOrder,
     normalizeRun,
+    nuzlockeStake,
     NuzlockeGame,
     NuzlockeRun,
     parseNuzlockeGame,
@@ -402,6 +403,104 @@ describe("replayRun in hardcore", () => {
         expect(state.journal[0]).toMatchObject({
             capture: { championKey: ZED },
         });
+    });
+});
+
+describe("nuzlockeStake", () => {
+    // The game being played: not in the history yet
+    const live = (
+        championKey: string,
+        enemies: Partial<Record<Role, string>>,
+        overrides: Partial<NuzlockeGame> = {},
+    ) => game(championKey, false, enemies, overrides);
+
+    it("names the place a loss kills and the opponent a win captures", () => {
+        const r = run();
+        const state = replayRun(r, [], canPlay);
+        const stake = nuzlockeStake(
+            r,
+            state,
+            live(KOGMAW, { [Role.Bottom]: JINX, [Role.Support]: THRESH }),
+            canPlay,
+        );
+        expect(stake?.kind).toBe("stake");
+        if (stake?.kind !== "stake") return;
+        expect(stake.place.championKey).toBe(KOGMAW);
+        expect(stake.capture).toEqual({
+            championKey: JINX,
+            role: Role.Bottom,
+        });
+        expect(stake.arena).toBe(false);
+    });
+
+    it("agrees with the replay once the game is won", () => {
+        const r = run();
+        const before = replayRun(r, [], canPlay);
+        const played = live(KOGMAW, {
+            [Role.Bottom]: ASHE,
+            [Role.Support]: THRESH,
+        });
+        const stake = nuzlockeStake(r, before, played, canPlay);
+        const after = replayRun(r, [{ ...played, win: true }], canPlay);
+        const won = after.journal.find((e) => e.kind === "win");
+        expect(stake?.kind === "stake" && stake.capture).toEqual(
+            won?.kind === "win" ? won.capture : undefined,
+        );
+    });
+
+    it("says a game outside the box does not count", () => {
+        const r = run();
+        const state = replayRun(r, [], canPlay);
+        expect(nuzlockeStake(r, state, live(JINX, {}), canPlay)).toEqual({
+            kind: "outside",
+            reason: "absent",
+        });
+        expect(
+            nuzlockeStake(
+                r,
+                state,
+                live(KOGMAW, {}, { role: Role.Middle }),
+                canPlay,
+            ),
+        ).toEqual({ kind: "outside", reason: "offrole" });
+    });
+
+    it("tells when the next win opens an arena", () => {
+        const r = run();
+        const wins = Array.from({ length: WINS_PER_ARENA - 1 }, () =>
+            game(KOGMAW, true),
+        );
+        const state = replayRun(r, wins, canPlay);
+        const stake = nuzlockeStake(r, state, live(KOGMAW, {}), canPlay);
+        expect(stake?.kind === "stake" && stake.arena).toBe(true);
+    });
+
+    it("draws the hardcore encounter of this very game", () => {
+        const r = run({
+            mode: "hardcore",
+            roles: [],
+            starters: [{ championKey: MALPHITE }],
+        });
+        const team = [JINX, THRESH, AHRI, ZED, CAITLYN];
+        const played = live(MALPHITE, {}, { enemyTeam: team });
+        const stake = nuzlockeStake(
+            r,
+            replayRun(r, [], canPlay),
+            played,
+            canPlay,
+        );
+        expect(stake?.kind === "stake" && stake.capture).toEqual({
+            championKey: encounterOrder(played)[0],
+        });
+    });
+
+    it("has nothing at stake for a wiped run", () => {
+        const r = run({ starters: bottom(KOGMAW) });
+        const state = replayRun(r, [game(KOGMAW, false)], canPlay);
+        expect(state.wiped).toBe(true);
+        expect(
+            nuzlockeStake(r, state, live(KOGMAW, {}), canPlay),
+        ).toBeUndefined();
     });
 });
 

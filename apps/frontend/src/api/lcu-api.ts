@@ -13,6 +13,11 @@ export async function getChampSelectSession(): Promise<LolChampSelectChampSelect
     )) as LolChampSelectChampSelectSession | null;
 }
 
+/** The game being loaded or played; parsed by `parseGameflowSession`. */
+export async function getGameflowSession(): Promise<unknown> {
+    return await invoke("get_gameflow_session");
+}
+
 export async function getCurrentSummoner(): Promise<LolSummonerSummoner | null> {
     return (await invoke("get_current_summoner")) as LolSummonerSummoner | null;
 }
