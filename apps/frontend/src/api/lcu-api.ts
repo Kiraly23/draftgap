@@ -87,6 +87,11 @@ export async function getPlayerMatchHistory(
     })) as LcuMatchHistory | null;
 }
 
+/** A player's ranked queues; parsed by `parseRankedStats`. */
+export async function getRankedStats(puuid: string): Promise<unknown> {
+    return await invoke("get_ranked_stats", { puuid });
+}
+
 /** One full game, with all ten participants. */
 export async function getMatch(gameId: number): Promise<LcuGame | null> {
     return (await invoke("get_match", { gameId })) as LcuGame | null;

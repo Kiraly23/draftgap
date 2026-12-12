@@ -270,6 +270,19 @@ async fn get_player_match_history(
     .await
 }
 
+/// A player's ranked queues, by puuid, yours or anyone's: tier, division and
+/// LP. The duo page reads both players' climb from it.
+#[tauri::command]
+async fn get_ranked_stats(
+    state: tauri::State<'_, AppState>,
+    puuid: String,
+) -> Result<Value, String> {
+    if !is_plain(&puuid, 100, |c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Invalid puuid".to_owned());
+    }
+    get_lcu_response(&state, &format!("lol-ranked/v1/ranked-stats/{}", puuid)).await
+}
+
 /// One full game from the client's history, with all ten participants: the
 /// history list only carries your own.
 #[tauri::command]
@@ -566,6 +579,7 @@ fn main() {
             get_pickable_champion_ids,
             get_match_history,
             get_player_match_history,
+            get_ranked_stats,
             get_champion_mastery,
             get_match,
             get_match_timeline,

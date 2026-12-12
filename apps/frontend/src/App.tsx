@@ -44,6 +44,7 @@ import { LanguageDropdownMenu } from "./components/LanguageMenu";
 import FocusView from "./components/views/focus/FocusView";
 import NuzlockeView from "./components/views/nuzlocke/NuzlockeView";
 import LiveGameView from "./components/views/live/LiveGameView";
+import DuoView from "./components/views/duo/DuoView";
 import { championName } from "./utils/i18n";
 import { CrashScreen } from "./components/common/CrashScreen";
 
@@ -167,6 +168,10 @@ const App: Component = () => {
                                             label: "Nuzlocke",
                                             value: "nuzlocke",
                                         },
+                                        {
+                                            label: "Duo",
+                                            value: "duo",
+                                        },
                                         ...(showLiveTab()
                                             ? [
                                                   {
@@ -255,6 +260,13 @@ const App: Component = () => {
                                     >
                                         <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
                                             <NuzlockeView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={currentDraftView().type === "duo"}
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <DuoView />
                                         </div>
                                     </Match>
                                     <Match

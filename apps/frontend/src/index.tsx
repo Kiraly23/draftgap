@@ -21,6 +21,7 @@ import { DraftFiltersProvider } from "./contexts/DraftFiltersContext";
 import { ExtraDraftAnalysisProvider } from "./contexts/ExtraDraftAnalysisContext";
 import { FocusProvider } from "./contexts/FocusContext";
 import { NuzlockeProvider } from "./contexts/NuzlockeContext";
+import { DuoProvider } from "./contexts/DuoContext";
 import { CrashScreen } from "./components/common/CrashScreen";
 import { logError } from "./utils/log";
 
@@ -37,6 +38,20 @@ window.addEventListener("unhandledrejection", (event) =>
 );
 
 const queryClient = new QueryClient();
+
+/**
+ * The views fed by the League client, under its provider. Kept out of the
+ * tree below: nested one level deeper, Solid's compiler emits broken code.
+ */
+const ClientViews = () => (
+    <FocusProvider>
+        <NuzlockeProvider>
+            <DuoProvider>
+                <App />
+            </DuoProvider>
+        </NuzlockeProvider>
+    </FocusProvider>
+);
 
 render(
     () => (
@@ -59,11 +74,7 @@ render(
                                                 <DraftSuggestionsProvider>
                                                     <BuildProvider>
                                                         <LolClientProvider>
-                                                            <FocusProvider>
-                                                                <NuzlockeProvider>
-                                                                    <App />
-                                                                </NuzlockeProvider>
-                                                            </FocusProvider>
+                                                            <ClientViews />
                                                             <Toaster
                                                                 position="bottom-right"
                                                                 toastOptions={{

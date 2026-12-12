@@ -1,0 +1,393 @@
+import { describe, expect, it } from "bun:test";
+import { LcuGame } from "../focus/lcu-games";
+import { Dataset } from "../models/dataset/Dataset";
+import { Role } from "../models/Role";
+import {
+    DEFAULT_RULES,
+    DuoGame,
+    MASTER_POINTS,
+    addSnapshot,
+    bestInRole,
+    bestPairs,
+    currentSession,
+    frequentAllies,
+    ladderPoints,
+    pairSynergy,
+    parseDuoGame,
+    parseRankedStats,
+    pendingDuoGameIds,
+    playedPairs,
+    pointsLabel,
+    rankAtPoints,
+    sessionVerdict,
+    weekStart,
+    weeklySummaries,
+} from "./duo";
+
+const ME = "me-puuid";
+const DUO = "duo-puuid";
+
+function game(
+    gameId: number,
+    options: {
+        queueId?: number;
+        duoTeam?: number;
+        win?: boolean;
+        others?: string[];
+        at?: number;
+    } = {},
+): LcuGame {
+    const players = [
+        { puuid: ME, team: 100, champion: 222 },
+        { puuid: DUO, team: options.duoTeam ?? 100, champion: 64 },
+        ...(options.others ?? []).map((puuid, i) => ({
+            puuid,
+            team: 100,
+            champion: 1 + i,
+        })),
+    ];
+    return {
+        gameId,
+        gameCreation: options.at ?? 1_000_000,
+        gameDuration: 1800,
+        queueId: options.queueId ?? 420,
+        participants: players.map((p, i) => ({
+            participantId: i + 1,
+            teamId: p.team,
+            championId: p.champion,
+            stats: {
+                win: p.team === 100 ? (options.win ?? true) : !options.win,
+                kills: 5,
+                deaths: 2,
+                assists: 7,
+            },
+        })),
+        participantIdentities: players.map((p, i) => ({
+            participantId: i + 1,
+            player: { puuid: p.puuid, gameName: p.puuid, tagLine: "EUW" },
+        })),
+    };
+}
+
+const duoGame = (
+    gameId: number,
+    playedAt: number,
+    win: boolean,
+    mine = "222",
+    theirs = "64",
+): DuoGame => ({
+    gameId,
+    playedAt,
+    duration: 1800,
+    win,
+    me: { championKey: mine, kills: 0, deaths: 0, assists: 0 },
+    partner: { championKey: theirs, kills: 0, deaths: 0, assists: 0 },
+});
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+describe("parseDuoGame", () => {
+    it("reads both players' lines from a game played together", () => {
+        expect(parseDuoGame(game(1), ME, DUO)).toEqual({
+            gameId: 1,
+            playedAt: 1_000_000,
+            duration: 1800,
+            win: true,
+            me: { championKey: "222", kills: 5, deaths: 2, assists: 7 },
+            partner: { championKey: "64", kills: 5, deaths: 2, assists: 7 },
+        });
+    });
+
+    it("tells a solo game, with the partner absent or against you", () => {
+        expect(parseDuoGame(game(1), ME, "someone-else")).toBeNull();
+        expect(parseDuoGame(game(1, { duoTeam: 200 }), ME, DUO)).toBeNull();
+    });
+
+    it("cannot read a game you are not in", () => {
+        expect(parseDuoGame(game(1), "stranger", DUO)).toBeUndefined();
+    });
+});
+
+describe("pendingDuoGameIds", () => {
+    it("keeps solo/duo games since the start that are not read yet", () => {
+        const history = [
+            game(1, { at: 500 }),
+            game(2, { at: 2000 }),
+            game(3, { at: 2000, queueId: 440 }),
+            game(4, { at: 3000 }),
+            { ...game(5, { at: 3000 }), gameDuration: 200 },
+        ];
+        expect(pendingDuoGameIds(history, 1000, new Set([4]))).toEqual([2]);
+    });
+});
+
+describe("frequentAllies", () => {
+    it("finds the player on your team game after game", () => {
+        const games = [
+            game(1, { others: ["random-1"], at: 1 }),
+            game(2, { others: ["random-2"], at: 2 }),
+            game(3, { duoTeam: 200, at: 3 }),
+            game(4, { queueId: 450, at: 4 }),
+        ];
+        expect(frequentAllies(games, ME)).toEqual([
+            { puuid: DUO, name: "duo-puuid#EUW", games: 2, lastPlayed: 2 },
+        ]);
+    });
+});
+
+describe("ranks", () => {
+    it("reads the solo/duo queue of the client's ranked stats", () => {
+        expect(
+            parseRankedStats({
+                queueMap: {
+                    RANKED_SOLO_5x5: {
+                        tier: "EMERALD",
+                        division: "II",
+                        leaguePoints: 45,
+                        wins: 30,
+                        losses: 25,
+                    },
+                },
+            }),
+        ).toEqual({
+            tier: "EMERALD",
+            division: "II",
+            lp: 45,
+            wins: 30,
+            losses: 25,
+        });
+        expect(
+            parseRankedStats({
+                queues: [
+                    { queueType: "RANKED_FLEX_SR", tier: "GOLD" },
+                    {
+                        queueType: "RANKED_SOLO_5x5",
+                        tier: "MASTER",
+                        division: "NA",
+                        leaguePoints: 120,
+                    },
+                ],
+            }),
+        ).toEqual({ tier: "MASTER", lp: 120, wins: 0, losses: 0 });
+    });
+
+    it("tells an unranked player from an answer it cannot read", () => {
+        expect(
+            parseRankedStats({ queueMap: { RANKED_SOLO_5x5: { tier: "" } } }),
+        ).toBeNull();
+        expect(parseRankedStats({ queueMap: {} })).toBeNull();
+        expect(parseRankedStats("nope")).toBeUndefined();
+    });
+
+    it("puts every rank on one ladder, Master at 2800", () => {
+        expect(ladderPoints({ tier: "IRON", division: "IV", lp: 0 })).toBe(0);
+        expect(ladderPoints({ tier: "EMERALD", division: "II", lp: 45 })).toBe(
+            5 * 400 + 2 * 100 + 45,
+        );
+        expect(ladderPoints({ tier: "DIAMOND", division: "I", lp: 100 })).toBe(
+            MASTER_POINTS,
+        );
+        expect(ladderPoints({ tier: "MASTER", lp: 120 })).toBe(
+            MASTER_POINTS + 120,
+        );
+        expect(rankAtPoints(2245)).toBe("Émeraude II");
+        expect(rankAtPoints(2900)).toBe("Master");
+        expect(pointsLabel(2245)).toBe("Émeraude II · 45 LP");
+        expect(pointsLabel(2920)).toBe("Master · 120 LP");
+    });
+
+    it("logs a rank only when it moves", () => {
+        const rank = {
+            tier: "GOLD" as const,
+            division: "I" as const,
+            lp: 10,
+            wins: 1,
+            losses: 0,
+        };
+        const once = addSnapshot([], rank, 1);
+        expect(addSnapshot(once, { ...rank, wins: 2 }, 2)).toBe(once);
+        expect(addSnapshot(once, { ...rank, lp: 30 }, 3)).toHaveLength(2);
+    });
+});
+
+describe("sessions", () => {
+    const now = 10 * HOUR;
+    // Each game lasts 30 minutes
+    const at = (minutesAgo: number) => now - minutesAgo * MINUTE;
+
+    it("groups the games without a long break, up to now", () => {
+        const games = [
+            duoGame(1, at(600), true),
+            duoGame(2, at(100), true),
+            duoGame(3, at(60), false),
+        ];
+        expect(currentSession(games, now).map((g) => g.gameId)).toEqual([2, 3]);
+        expect(currentSession(games, now + 5 * HOUR)).toEqual([]);
+    });
+
+    it("plays on, pauses, then stops on losses in a row", () => {
+        const rules = DEFAULT_RULES;
+        expect(sessionVerdict([], rules, now)).toEqual({ kind: "fresh" });
+
+        const oneLoss = [duoGame(1, at(100), true), duoGame(2, at(40), false)];
+        expect(sessionVerdict(oneLoss, rules, now)).toEqual({
+            kind: "go",
+            lossStreak: 1,
+        });
+
+        // The second loss ended 5 minutes ago: 10 more minutes of pause
+        const twoLosses = [...oneLoss, duoGame(3, at(35), false)];
+        expect(sessionVerdict(twoLosses, rules, now)).toEqual({
+            kind: "pause",
+            until: now + 10 * MINUTE,
+        });
+        expect(sessionVerdict(twoLosses, rules, now + 11 * MINUTE)).toEqual({
+            kind: "go",
+            lossStreak: 2,
+        });
+
+        const threeLosses = [...twoLosses, duoGame(4, at(0), false)];
+        expect(sessionVerdict(threeLosses, rules, now)).toEqual({
+            kind: "stop",
+            reason: "losses",
+        });
+    });
+
+    it("stops after the session's games, even winning", () => {
+        const games = Array.from({ length: 6 }, (_, i) =>
+            duoGame(i, at(300 - i * 40), true),
+        );
+        expect(sessionVerdict(games, DEFAULT_RULES, now)).toEqual({
+            kind: "stop",
+            reason: "games",
+        });
+    });
+});
+
+describe("reviews", () => {
+    it("starts weeks on Monday", () => {
+        // Wednesday 16 December 2026, 21:00 local time
+        const wednesday = new Date(2026, 11, 16, 21).getTime();
+        expect(weekStart(wednesday)).toBe(new Date(2026, 11, 14).getTime());
+        const sunday = new Date(2026, 11, 20, 23).getTime();
+        expect(weekStart(sunday)).toBe(new Date(2026, 11, 14).getTime());
+    });
+
+    it("sums each week and ranks its causes of defeat", () => {
+        const monday = new Date(2026, 11, 14, 20).getTime();
+        const games = [
+            duoGame(1, monday, false),
+            duoGame(2, monday + HOUR, false),
+            duoGame(3, monday + 2 * HOUR, false),
+            duoGame(4, monday + 3 * HOUR, true),
+            duoGame(5, monday - 24 * HOUR, true),
+        ];
+        const causes: Record<number, string> = {
+            1: "Draft",
+            2: "Lane",
+            3: "Lane",
+            4: "Draft",
+        };
+        const weeks = weeklySummaries(games, (id) => causes[id]);
+        expect(weeks).toHaveLength(2);
+        expect(weeks[0]).toEqual({
+            start: new Date(2026, 11, 14).getTime(),
+            games: 4,
+            wins: 1,
+            lossCauses: [
+                ["Lane", 2],
+                ["Draft", 1],
+            ],
+        });
+    });
+
+    it("counts the champion pairs played", () => {
+        const pairs = playedPairs([
+            duoGame(1, 0, true),
+            duoGame(2, 0, false),
+            duoGame(3, 0, true, "51", "64"),
+        ]);
+        expect(pairs[0]).toEqual({
+            mine: "222",
+            theirs: "64",
+            games: 2,
+            wins: 1,
+        });
+    });
+});
+
+function dataset(): Dataset {
+    const role = (games: number, wins: number, synergy = {}) => ({
+        games,
+        wins,
+        synergy: { [Role.Jungle]: synergy },
+    });
+    return {
+        championData: {
+            // Bottom: Jinx 52 %, Ezreal 48 %; Jungle: Lee Sin 50 %, Sion 50 %
+            "222": {
+                statsByRole: {
+                    [Role.Bottom]: role(10000, 5200, {
+                        "64": { games: 2000, wins: 1100 },
+                        "14": { games: 2000, wins: 1000 },
+                    }),
+                },
+            },
+            "81": {
+                statsByRole: {
+                    [Role.Bottom]: role(10000, 4800, {
+                        "64": { games: 100, wins: 80 },
+                    }),
+                },
+            },
+            "64": { statsByRole: { [Role.Jungle]: role(10000, 5000) } },
+            "14": { statsByRole: { [Role.Jungle]: role(10000, 5000) } },
+        },
+    } as unknown as Dataset;
+}
+
+describe("pools", () => {
+    it("measures a pair against what its two winrates promise", () => {
+        const synergy = pairSynergy(
+            dataset(),
+            "222",
+            Role.Bottom,
+            "64",
+            Role.Jungle,
+        )!;
+        expect(synergy.expected).toBeCloseTo(0.52, 5);
+        expect(synergy.delta).toBeCloseTo(0.55 - 0.52, 5);
+        expect(
+            pairSynergy(dataset(), "222", Role.Bottom, "1", Role.Jungle),
+        ).toBeUndefined();
+    });
+
+    it("ranks the pairs played on enough games", () => {
+        const pairs = bestPairs(dataset(), Role.Bottom, Role.Jungle, {
+            minGames: 1000,
+            minPickrate: 0,
+            limit: 5,
+        });
+        expect(pairs.map((p) => `${p.mine}+${p.theirs}`)).toEqual([
+            "222+64",
+            "222+14",
+        ]);
+    });
+
+    it("keeps to the pools when given", () => {
+        const pairs = bestPairs(dataset(), Role.Bottom, Role.Jungle, {
+            minGames: 1000,
+            minPickrate: 0,
+            limit: 5,
+            among: { mine: ["222"], theirs: ["14"] },
+        });
+        expect(pairs.map((p) => `${p.mine}+${p.theirs}`)).toEqual(["222+14"]);
+    });
+
+    it("ranks a role's champions by winrate", () => {
+        expect(
+            bestInRole(dataset(), Role.Bottom, 0, 5).map((c) => c.championKey),
+        ).toEqual(["222", "81"]);
+    });
+});

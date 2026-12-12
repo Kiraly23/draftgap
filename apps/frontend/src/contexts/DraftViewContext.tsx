@@ -18,6 +18,9 @@ type DraftView =
           type: "nuzlocke";
       }
     | {
+          type: "duo";
+      }
+    | {
           type: "live";
       };
 

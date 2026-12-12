@@ -13,7 +13,13 @@ export type LcuParticipant = {
     championId?: number;
     spell1Id?: number;
     spell2Id?: number;
-    stats?: { win?: boolean; pentaKills?: number };
+    stats?: {
+        win?: boolean;
+        pentaKills?: number;
+        kills?: number;
+        deaths?: number;
+        assists?: number;
+    };
     timeline?: { lane?: string; role?: string };
 };
 
@@ -26,7 +32,12 @@ export type LcuGame = {
     participants?: LcuParticipant[];
     participantIdentities?: {
         participantId?: number;
-        player?: { puuid?: string };
+        player?: {
+            puuid?: string;
+            gameName?: string;
+            tagLine?: string;
+            summonerName?: string;
+        };
     }[];
 };
 
