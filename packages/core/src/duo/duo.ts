@@ -2,7 +2,10 @@ import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
 import { LcuGame, MIN_GAME_SECONDS } from "../focus/lcu-games";
 import { rolePickrates } from "../draft/pickrate";
-import { getDuoWinrate } from "../rating/ratings";
+import { analyzeChampion, analyzeDuo } from "../draft/analysis";
+import { ratingToWinrate } from "../rating/ratings";
+import { ratingErrorToWinrateError } from "../rating/uncertainty";
+import { PriorGames } from "../risk/risk-level";
 
 /**
  * A climb played as a duo: the games two players play together in ranked
@@ -630,114 +633,237 @@ export function playedPairs(games: DuoGame[]): PlayedPair[] {
     );
 }
 
-// Champion pools, from the dataset
+// Champion pools and pair synergy, from the dataset
+//
+// Every figure is shrunk the way the draft analysis shrinks it, so that a
+// champion or a pair on few games does not top a list on luck: a champion's
+// patch winrate is pulled toward its 30 days, a pair's synergy toward none.
 
-export type PairSynergy = {
+export type PoolData = {
+    /** The current patch: what each champion wins now. */
+    patch: Dataset;
+    /** The last 30 days: the champions' prior, and the pairs (the patch has none). */
+    month: Dataset;
+    priors: PriorGames;
+};
+
+export type ChampionStrength = {
+    championKey: string;
     games: number;
     wins: number;
-    /** What the two champions win together if they did not help each other. */
-    expected: number;
-    /** Winrate together minus `expected`. */
+    pickrate: number;
+    /** The winrate to expect, shrunk: a few hundred games move it little. */
+    winrate: number;
+    /** One standard error of `winrate`. */
+    error: number;
+    rating: number;
+    ratingError: number;
+};
+
+const pickratesByDataset = new WeakMap<
+    Dataset,
+    ReturnType<typeof rolePickrates>
+>();
+function pickrateOf(dataset: Dataset) {
+    let pickrate = pickratesByDataset.get(dataset);
+    if (!pickrate) {
+        pickrate = rolePickrates(dataset);
+        pickratesByDataset.set(dataset, pickrate);
+    }
+    return pickrate;
+}
+
+/** A champion in a role, rated as the draft analysis rates it. */
+export function championStrength(
+    data: PoolData,
+    role: Role,
+    championKey: string,
+): ChampionStrength | undefined {
+    if (!data.patch.championData[championKey]?.statsByRole[role]) {
+        return undefined;
+    }
+    const result = analyzeChampion(
+        data.patch,
+        data.month,
+        role,
+        championKey,
+        data.priors.champion,
+    );
+    const winrate = ratingToWinrate(result.rating);
+    return {
+        championKey,
+        games: result.games,
+        wins: result.wins,
+        pickrate: pickrateOf(data.patch)(championKey, role),
+        winrate,
+        error: ratingErrorToWinrateError(result.ratingStdError, winrate),
+        rating: result.rating,
+        ratingError: result.ratingStdError,
+    };
+}
+
+/** The best winrates among the champions commonly played in a role. */
+export function bestInRole(
+    data: PoolData,
+    role: Role,
+    minPickrate: number,
+    limit: number,
+): ChampionStrength[] {
+    const pickrate = pickrateOf(data.patch);
+    return Object.keys(data.patch.championData)
+        .filter((key) => pickrate(key, role) >= minPickrate)
+        .map((key) => championStrength(data, role, key))
+        .filter((c): c is ChampionStrength => c !== undefined && c.games > 0)
+        .sort((a, b) => b.winrate - a.winrate)
+        .slice(0, limit);
+}
+
+export type PairSynergy = {
+    /** Games the two played on the same team, in the last 30 days. */
+    games: number;
+    /** What the pair wins beyond its two winrates, in points at 50 %. */
     delta: number;
+    /** One standard error of `delta`. */
+    error: number;
+    /** `delta` before the shrink: what the games alone say. */
+    rawDelta: number;
+    /** Two standard errors clear of none: more than the luck of the games. */
+    significant: boolean;
+    rating: number;
+    ratingError: number;
 };
 
 /**
  * How two champions do together against what each does alone: a pair whose
- * kits help each other wins more than their two winrates add up to.
+ * kits help each other wins more than their two winrates add up to. Shrunk
+ * toward none like the draft analysis: at as many games together as the
+ * prior, half of what was measured counts.
  */
 export function pairSynergy(
-    dataset: Dataset,
+    data: PoolData,
     mine: string,
     myRole: Role,
     theirs: string,
     theirRole: Role,
 ): PairSynergy | undefined {
-    const a = dataset.championData[mine]?.statsByRole[myRole];
-    const b = dataset.championData[theirs]?.statsByRole[theirRole];
-    const together = a?.synergy[theirRole]?.[theirs];
-    if (!a?.games || !b?.games || !together?.games) return undefined;
-    const expected = getDuoWinrate(a.wins / a.games, b.wins / b.games);
+    if (
+        !data.month.championData[mine]?.statsByRole[myRole]?.games ||
+        !data.month.championData[theirs]?.statsByRole[theirRole]?.games
+    ) {
+        return undefined;
+    }
+    const result = analyzeDuo(
+        data.month,
+        myRole,
+        mine,
+        theirRole,
+        theirs,
+        data.priors.duo,
+    );
+    if (!result.games) return undefined;
     return {
-        games: together.games,
-        wins: together.wins,
-        expected,
-        delta: together.wins / together.games - expected,
+        games: result.games,
+        delta: ratingToWinrate(result.rating) - 0.5,
+        error: ratingErrorToWinrateError(result.ratingStdError, 0.5),
+        // analyzeDuo's wins are already set against the two winrates
+        rawDelta: result.wins / result.games - 0.5,
+        significant: Math.abs(result.rating) > 2 * result.ratingStdError,
+        rating: result.rating,
+        ratingError: result.ratingStdError,
     };
 }
 
-export type PoolChampion = {
-    championKey: string;
-    games: number;
-    wins: number;
-    pickrate: number;
+export type PairOutlook = {
+    mine: ChampionStrength;
+    theirs: ChampionStrength;
+    /** Absent when the two never played together in 30 days. */
+    synergy?: PairSynergy;
+    /**
+     * What a team with the two wins against an average one, the other picks
+     * aside: both champions' strength and what they add together.
+     */
+    winrate: number;
+    /** One standard error of `winrate`. */
+    error: number;
 };
 
-/** The best winrates among the champions commonly played in a role. */
-export function bestInRole(
-    dataset: Dataset,
-    role: Role,
-    minPickrate: number,
-    limit: number,
-): PoolChampion[] {
-    const pickrate = rolePickrates(dataset);
-    return Object.keys(dataset.championData)
-        .map((championKey) => {
-            const stats = dataset.championData[championKey].statsByRole[role];
-            return {
-                championKey,
-                games: stats?.games ?? 0,
-                wins: stats?.wins ?? 0,
-                pickrate: pickrate(championKey, role),
-            };
-        })
-        .filter((c) => c.games > 0 && c.pickrate >= minPickrate)
-        .sort((a, b) => b.wins / b.games - a.wins / a.games)
-        .slice(0, limit);
+function outlookOf(
+    mine: ChampionStrength,
+    theirs: ChampionStrength,
+    synergy: PairSynergy | undefined,
+): PairOutlook {
+    const rating = mine.rating + theirs.rating + (synergy?.rating ?? 0);
+    const ratingError = Math.sqrt(
+        mine.ratingError ** 2 +
+            theirs.ratingError ** 2 +
+            (synergy?.ratingError ?? 0) ** 2,
+    );
+    const winrate = ratingToWinrate(rating);
+    return {
+        mine,
+        theirs,
+        synergy,
+        winrate,
+        error: ratingErrorToWinrateError(ratingError, winrate),
+    };
 }
 
-export type BestPair = PairSynergy & { mine: string; theirs: string };
+/** Two champions as a pair: what each brings and what they add together. */
+export function pairOutlook(
+    data: PoolData,
+    mine: string,
+    myRole: Role,
+    theirs: string,
+    theirRole: Role,
+): PairOutlook | undefined {
+    const a = championStrength(data, myRole, mine);
+    const b = championStrength(data, theirRole, theirs);
+    if (!a || !b) return undefined;
+    return outlookOf(a, b, pairSynergy(data, mine, myRole, theirs, theirRole));
+}
 
 /**
- * The pairs of common picks that win the most beyond what their two
- * winrates promise, on enough games together to be more than noise.
+ * Every pair of the two roles, best pair winrate first. Each side is the
+ * champions given, whatever their pickrate, or else the ones played at least
+ * `minPickrate` this patch.
  */
-export function bestPairs(
-    dataset: Dataset,
+export function pairOutlooks(
+    data: PoolData,
     myRole: Role,
     theirRole: Role,
     options: {
-        minGames: number;
         minPickrate: number;
-        limit: number;
-        /** Only these champions, when given: the two pools. */
-        among?: { mine: string[]; theirs: string[] };
+        among?: { mine?: string[]; theirs?: string[] };
     },
-): BestPair[] {
-    const allowedMine = options.among && new Set(options.among.mine);
-    const allowedTheirs = options.among && new Set(options.among.theirs);
-    const pickrate = rolePickrates(dataset);
-    const pairs: BestPair[] = [];
-    for (const mine of Object.keys(dataset.championData)) {
-        if (allowedMine && !allowedMine.has(mine)) continue;
-        if (pickrate(mine, myRole) < options.minPickrate) continue;
-        const partners =
-            dataset.championData[mine].statsByRole[myRole]?.synergy[
-                theirRole
-            ] ?? {};
-        for (const theirs of Object.keys(partners)) {
-            if (theirs === mine) continue;
-            if (allowedTheirs && !allowedTheirs.has(theirs)) continue;
-            if (pickrate(theirs, theirRole) < options.minPickrate) continue;
-            if ((partners[theirs]?.games ?? 0) < options.minGames) continue;
+): PairOutlook[] {
+    const pickrate = pickrateOf(data.patch);
+    const side = (role: Role, given: string[] | undefined) =>
+        [
+            ...new Set(
+                given ??
+                    Object.keys(data.patch.championData).filter(
+                        (key) => pickrate(key, role) >= options.minPickrate,
+                    ),
+            ),
+        ]
+            .map((key) => championStrength(data, role, key))
+            .filter((c): c is ChampionStrength => c !== undefined);
+    const mine = side(myRole, options.among?.mine);
+    const theirs = side(theirRole, options.among?.theirs);
+
+    const pairs: PairOutlook[] = [];
+    for (const a of mine) {
+        for (const b of theirs) {
+            if (a.championKey === b.championKey) continue;
             const synergy = pairSynergy(
-                dataset,
-                mine,
+                data,
+                a.championKey,
                 myRole,
-                theirs,
+                b.championKey,
                 theirRole,
             );
-            if (synergy) pairs.push({ ...synergy, mine, theirs });
+            pairs.push(outlookOf(a, b, synergy));
         }
     }
-    return pairs.sort((a, b) => b.delta - a.delta).slice(0, options.limit);
+    return pairs.sort((a, b) => b.winrate - a.winrate);
 }

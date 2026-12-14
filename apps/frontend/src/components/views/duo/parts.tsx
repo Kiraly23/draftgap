@@ -1,0 +1,149 @@
+import { createMemo, JSXElement, Show } from "solid-js";
+import { PairSynergy, PoolData } from "@draftgap/core/src/duo/duo";
+import {
+    getPriorGames,
+    resolvePublishedPriorGames,
+} from "@draftgap/core/src/risk/risk-level";
+import { useDataset } from "../../../contexts/DatasetContext";
+import { useUser } from "../../../contexts/UserContext";
+import { ChampionIcon } from "../../icons/ChampionIcon";
+import { cn } from "../../../utils/style";
+import { count, signedPoints } from "./format";
+
+export function Section(props: {
+    title: string;
+    aside?: JSXElement;
+    class?: string;
+    children: JSXElement;
+}) {
+    return (
+        <section
+            class={cn(
+                "flex flex-col gap-4 rounded-xl border border-neutral-800 bg-[#151515] p-5",
+                props.class,
+            )}
+        >
+            <div class="flex items-baseline justify-between gap-4">
+                <h3 class="font-header text-2xl uppercase">{props.title}</h3>
+                {props.aside}
+            </div>
+            {props.children}
+        </section>
+    );
+}
+
+/** A champion's icon, or nothing for one the dataset does not know yet. */
+export function Icon(props: {
+    championKey?: string;
+    size: number;
+    class?: string;
+}) {
+    const { dataset } = useDataset();
+    return (
+        <Show
+            when={
+                props.championKey && dataset()?.championData[props.championKey]
+            }
+            fallback={
+                <div
+                    class={cn("rounded-sm bg-neutral-800", props.class)}
+                    style={{
+                        width: `${props.size}px`,
+                        height: `${props.size}px`,
+                    }}
+                />
+            }
+        >
+            <ChampionIcon
+                championKey={props.championKey!}
+                size={props.size}
+                class={props.class}
+            />
+        </Show>
+    );
+}
+
+export function PairIcons(props: {
+    mine: string;
+    theirs: string;
+    size?: number;
+}) {
+    const size = () => props.size ?? 44;
+    return (
+        <div class="flex shrink-0 -space-x-3">
+            <Icon
+                championKey={props.mine}
+                size={size()}
+                class="rounded-full ring-2 ring-[#d6b598]"
+            />
+            <Icon
+                championKey={props.theirs}
+                size={size()}
+                class="rounded-full ring-2 ring-[#60a5fa]"
+            />
+        </div>
+    );
+}
+
+/**
+ * The patch and 30-day datasets with the draft analysis' priors, at the risk
+ * level set for it, so both tabs rate a champion and a pair the same way.
+ */
+export function usePoolData() {
+    const { dataset, dataset30Days } = useDataset();
+    const { config } = useUser();
+    const data = createMemo((): PoolData | undefined => {
+        const patch = dataset();
+        const month = dataset30Days();
+        if (!patch || !month) return undefined;
+        return {
+            patch,
+            month,
+            priors: getPriorGames(
+                config.riskLevel,
+                resolvePublishedPriorGames(month.priorGames),
+            ),
+        };
+    });
+    return data;
+}
+
+/** Green or red only when the synergy is more than the luck of the games. */
+export function synergyTone(synergy: PairSynergy | undefined) {
+    if (!synergy?.significant) return "neutral";
+    return synergy.delta > 0 ? "good" : "bad";
+}
+
+export function synergyDetails(synergy: PairSynergy) {
+    return (
+        `Synergie ${signedPoints(synergy.delta)} ± ${points(synergy.error)}, ` +
+        `sur ${count(Math.round(synergy.games))} parties ensemble en 30 jours ` +
+        `(${signedPoints(synergy.rawDelta)} mesurés avant la pondération)` +
+        (synergy.significant ? "" : ". Dans le bruit : rien de sûr")
+    );
+}
+
+/** A share in points, to a tenth, without its sign. */
+export const points = (share: number) =>
+    `${(Math.abs(share) * 100).toLocaleString("fr-FR", {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+    })}`;
+
+export function SynergyBadge(props: { synergy: PairSynergy }) {
+    return (
+        <span
+            title={synergyDetails(props.synergy)}
+            class={cn(
+                "whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold",
+                {
+                    good: "bg-green-500/20 text-green-300",
+                    bad: "bg-red-500/20 text-red-300",
+                    neutral: "bg-neutral-700/60 text-neutral-300",
+                }[synergyTone(props.synergy)],
+            )}
+        >
+            synergie {signedPoints(props.synergy.delta)}
+        </span>
+    );
+}

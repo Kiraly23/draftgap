@@ -1,14 +1,7 @@
-import {
-    createMemo,
-    createSignal,
-    For,
-    JSXElement,
-    Match,
-    Show,
-    Switch,
-} from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { Role, displayNameByRole } from "@draftgap/core/src/models/Role";
 import {
+    ChampionStrength,
     ClimbForecast,
     DEFAULT_LP_RATES,
     DuoGame,
@@ -21,13 +14,12 @@ import {
     TIER_NAMES,
     averageGamesTo,
     bestInRole,
-    bestPairs,
     forecastClimb,
     gamesPerWeek,
     ladderPoints,
     lpPerGame,
     lpRates,
-    pairSynergy,
+    pairOutlook,
     plannedWinrate,
     playedPairs,
     TIERS,
@@ -39,7 +31,6 @@ import {
 } from "@draftgap/core/src/duo/duo";
 import { CAUSES, Cause, useDuo } from "../../../contexts/DuoContext";
 import { useDataset } from "../../../contexts/DatasetContext";
-import { ChampionIcon } from "../../icons/ChampionIcon";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
 import { LoadingIcon } from "../../icons/LoadingIcon";
 import { Chart } from "../../common/Chart";
@@ -47,6 +38,15 @@ import { useChampionName } from "../focus/FocusGameSection";
 import { formatMoment } from "../nuzlocke/format";
 import { cn } from "../../../utils/style";
 import { DuoSetup } from "./DuoSetup";
+import { Synergy } from "./DuoSynergy";
+import {
+    Icon,
+    PairIcons,
+    Section,
+    SynergyBadge,
+    points,
+    usePoolData,
+} from "./parts";
 import {
     ME_COLOR,
     PARTNER_COLOR,
@@ -56,12 +56,9 @@ import {
     formatWeek,
     percent,
     signedLp,
-    signedPoints,
     width,
 } from "./format";
 
-/** Below that, a pair's synergy in the dataset is noise. */
-const MIN_PAIR_GAMES = 1000;
 const JOURNAL_PAGE = 15;
 
 export default function DuoView() {
@@ -93,57 +90,9 @@ export default function DuoView() {
                 </div>
             </Show>
             <Pools />
+            <Synergy />
             <GamePlan />
         </div>
-    );
-}
-
-function Section(props: {
-    title: string;
-    aside?: JSXElement;
-    class?: string;
-    children: JSXElement;
-}) {
-    return (
-        <section
-            class={cn(
-                "flex flex-col gap-4 rounded-xl border border-neutral-800 bg-[#151515] p-5",
-                props.class,
-            )}
-        >
-            <div class="flex items-baseline justify-between gap-4">
-                <h3 class="font-header text-2xl uppercase">{props.title}</h3>
-                {props.aside}
-            </div>
-            {props.children}
-        </section>
-    );
-}
-
-/** A champion's icon, or nothing for one the dataset does not know yet. */
-function Icon(props: { championKey?: string; size: number; class?: string }) {
-    const { dataset } = useDataset();
-    return (
-        <Show
-            when={
-                props.championKey && dataset()?.championData[props.championKey]
-            }
-            fallback={
-                <div
-                    class={cn("rounded-sm bg-neutral-800", props.class)}
-                    style={{
-                        width: `${props.size}px`,
-                        height: `${props.size}px`,
-                    }}
-                />
-            }
-        >
-            <ChampionIcon
-                championKey={props.championKey!}
-                size={props.size}
-                class={props.class}
-            />
-        </Show>
     );
 }
 
@@ -160,14 +109,12 @@ function mostPlayed(games: DuoGame[], side: "me" | "partner") {
 
 function Hero(props: { onEdit: () => void }) {
     const duo = useDuo();
-    const { dataset } = useDataset();
+    const data = usePoolData();
     const setup = () => duo.setup()!;
 
     const fallbackChampion = (role: Role) => {
-        const data = dataset();
-        return data
-            ? bestInRole(data, role, 0.03, 1)[0]?.championKey
-            : undefined;
+        const d = data();
+        return d ? bestInRole(d, role, 0.03, 1)[0]?.championKey : undefined;
     };
     const myChampion = () =>
         mostPlayed(duo.games(), "me") ?? fallbackChampion(setup().myRole);
@@ -1429,7 +1376,7 @@ function Weeks() {
 
 function PlayedPairs() {
     const duo = useDuo();
-    const { dataset30Days } = useDataset();
+    const data = usePoolData();
     const name = useChampionName();
     const pairs = createMemo(() => playedPairs(duo.games()).slice(0, 8));
 
@@ -1447,19 +1394,18 @@ function PlayedPairs() {
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <For each={pairs()}>
                         {(pair) => {
-                            const synergy = () => {
-                                const data = dataset30Days();
+                            const outlook = () => {
+                                const d = data();
                                 const setup = duo.setup()!;
-                                const s = data
-                                    ? pairSynergy(
-                                          data,
+                                return d
+                                    ? pairOutlook(
+                                          d,
                                           pair.mine,
                                           setup.myRole,
                                           pair.theirs,
                                           setup.partnerRole,
                                       )
                                     : undefined;
-                                return s && s.games >= 300 ? s : undefined;
                             };
                             return (
                                 <div class="flex items-center gap-3 rounded-lg bg-black/30 p-3">
@@ -1472,7 +1418,7 @@ function PlayedPairs() {
                                             {name(pair.mine)} +{" "}
                                             {name(pair.theirs)}
                                         </span>
-                                        <div class="flex items-center gap-2 text-sm">
+                                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                                             <span
                                                 class={cn("font-semibold", {
                                                     "text-green-400":
@@ -1486,11 +1432,29 @@ function PlayedPairs() {
                                                 {pair.wins} V –{" "}
                                                 {pair.games - pair.wins} D
                                             </span>
-                                            <Show when={synergy()}>
-                                                {(s) => (
-                                                    <SynergyBadge
-                                                        delta={s().delta}
-                                                    />
+                                            <Show when={outlook()}>
+                                                {(o) => (
+                                                    <>
+                                                        <span
+                                                            class="text-xs text-neutral-400"
+                                                            title="Ce qu'une équipe avec les deux gagne contre une équipe moyenne, selon le patch"
+                                                        >
+                                                            attendu{" "}
+                                                            {percent(
+                                                                o().winrate,
+                                                                1,
+                                                            )}
+                                                        </span>
+                                                        <Show
+                                                            when={o().synergy}
+                                                        >
+                                                            {(s) => (
+                                                                <SynergyBadge
+                                                                    synergy={s()}
+                                                                />
+                                                            )}
+                                                        </Show>
+                                                    </>
                                                 )}
                                             </Show>
                                         </div>
@@ -1505,78 +1469,21 @@ function PlayedPairs() {
     );
 }
 
-function PairIcons(props: { mine: string; theirs: string; size?: number }) {
-    const size = () => props.size ?? 44;
-    return (
-        <div class="flex shrink-0 -space-x-3">
-            <Icon
-                championKey={props.mine}
-                size={size()}
-                class="rounded-full ring-2 ring-[#d6b598]"
-            />
-            <Icon
-                championKey={props.theirs}
-                size={size()}
-                class="rounded-full ring-2 ring-[#60a5fa]"
-            />
-        </div>
-    );
-}
-
-function SynergyBadge(props: { delta: number }) {
-    return (
-        <span
-            title="Victoires de la paire au-delà de ce que ses deux winrates promettent, 30 derniers jours"
-            class={cn(
-                "rounded-full px-2 py-0.5 text-xs font-semibold",
-                props.delta >= 0.01
-                    ? "bg-green-500/20 text-green-300"
-                    : props.delta <= -0.01
-                      ? "bg-red-500/20 text-red-300"
-                      : "bg-neutral-700/60 text-neutral-300",
-            )}
-        >
-            synergie {signedPoints(props.delta)}
-        </span>
-    );
-}
-
 // Pools from the dataset
 
 function Pools() {
     const duo = useDuo();
-    const { dataset, dataset30Days } = useDataset();
+    const { dataset } = useDataset();
+    const data = usePoolData();
     const name = useChampionName();
     const myRole = () => duo.setup()?.myRole ?? Role.Bottom;
     const partnerRole = () => duo.setup()?.partnerRole ?? Role.Jungle;
 
     const mine = createMemo(() =>
-        dataset() ? bestInRole(dataset()!, myRole(), 0.02, 6) : [],
+        data() ? bestInRole(data()!, myRole(), 0.02, 6) : [],
     );
     const theirs = createMemo(() =>
-        dataset() ? bestInRole(dataset()!, partnerRole(), 0.015, 6) : [],
-    );
-    // Pairs among the two pools and what you two actually play
-    const played = (side: "me" | "partner") =>
-        [...new Set(duo.games().map((g) => g[side].championKey))].slice(0, 6);
-    const pairs = createMemo(() =>
-        dataset30Days()
-            ? bestPairs(dataset30Days()!, myRole(), partnerRole(), {
-                  minGames: MIN_PAIR_GAMES,
-                  minPickrate: 0.005,
-                  limit: 8,
-                  among: {
-                      mine: [
-                          ...mine().map((c) => c.championKey),
-                          ...played("me"),
-                      ],
-                      theirs: [
-                          ...theirs().map((c) => c.championKey),
-                          ...played("partner"),
-                      ],
-                  },
-              })
-            : [],
+        data() ? bestInRole(data()!, partnerRole(), 0.015, 6) : [],
     );
 
     return (
@@ -1604,43 +1511,11 @@ function Pools() {
                     name={name}
                 />
             </div>
-            <Show when={pairs().length}>
-                <div class="flex flex-col gap-3">
-                    <h4 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
-                        Les duos qui se renforcent dans vos pools · 30 derniers
-                        jours
-                    </h4>
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                        <For each={pairs()}>
-                            {(pair) => (
-                                <div class="flex flex-col items-center gap-2 rounded-lg bg-gradient-to-b from-white/5 to-transparent p-4 text-center">
-                                    <PairIcons
-                                        mine={pair.mine}
-                                        theirs={pair.theirs}
-                                        size={52}
-                                    />
-                                    <span class="text-sm uppercase">
-                                        {name(pair.mine)} + {name(pair.theirs)}
-                                    </span>
-                                    <span class="font-header text-2xl text-green-400">
-                                        {percent(pair.wins / pair.games, 1)}
-                                    </span>
-                                    <SynergyBadge delta={pair.delta} />
-                                    <span class="text-xs text-neutral-500">
-                                        {count(pair.games)} parties ensemble
-                                    </span>
-                                </div>
-                            )}
-                        </For>
-                    </div>
-                    <p class="text-xs text-neutral-500">
-                        La synergie compare le winrate de la paire à ce que ses
-                        deux champions gagnent chacun de leur côté. Les écarts
-                        de 1 à 2 points départagent deux choix proches, ils ne
-                        justifient pas d'apprendre un champion.
-                    </p>
-                </div>
-            </Show>
+            <p class="text-xs text-neutral-500">
+                Winrates du patch pondérés comme dans Draft Analysis : un
+                champion sur peu de parties reste près de son winrate des 30
+                derniers jours. À droite, le pickrate au poste.
+            </p>
         </Section>
     );
 }
@@ -1648,14 +1523,13 @@ function Pools() {
 function PoolColumn(props: {
     title: string;
     role: Role;
-    champions: ReturnType<typeof bestInRole>;
+    champions: ChampionStrength[];
     color: string;
     name: (key: string) => string;
 }) {
-    const winrates = () => props.champions.map((c) => c.wins / c.games);
     // Bars run from 46 % to the best, so the differences show
     const floor = 0.46;
-    const top = () => Math.max(0.53, ...winrates());
+    const top = () => Math.max(0.53, ...props.champions.map((c) => c.winrate));
 
     return (
         <div class="flex flex-col gap-2">
@@ -1666,46 +1540,37 @@ function PoolColumn(props: {
                 </h4>
             </div>
             <For each={props.champions}>
-                {(c) => {
-                    const wr = () => c.wins / c.games;
-                    const margin = () =>
-                        1.96 * Math.sqrt((wr() * (1 - wr())) / c.games);
-                    return (
-                        <div class="flex items-center gap-3">
-                            <Icon championKey={c.championKey} size={36} />
-                            <span class="w-28 truncate text-sm uppercase">
-                                {props.name(c.championKey)}
-                            </span>
-                            <div class="relative h-6 flex-1 overflow-hidden rounded bg-neutral-800/60">
-                                <div
-                                    class="absolute inset-y-0 left-0 rounded"
-                                    style={{
-                                        width: width(
-                                            (wr() - floor) / (top() - floor),
-                                        ),
-                                        background: `linear-gradient(90deg, ${props.color}33, ${props.color}cc)`,
-                                    }}
-                                />
-                                <span class="absolute inset-y-0 left-2 flex items-center text-sm font-semibold">
-                                    {percent(wr(), 1)}
-                                    <span class="ml-1 font-normal text-neutral-300">
-                                        ±
-                                        {(margin() * 100).toLocaleString(
-                                            "fr-FR",
-                                            {
-                                                minimumFractionDigits: 1,
-                                                maximumFractionDigits: 1,
-                                            },
-                                        )}
-                                    </span>
+                {(c) => (
+                    <div class="flex items-center gap-3">
+                        <Icon championKey={c.championKey} size={36} />
+                        <span class="w-28 truncate text-sm uppercase">
+                            {props.name(c.championKey)}
+                        </span>
+                        <div
+                            class="relative h-6 flex-1 overflow-hidden rounded bg-neutral-800/60"
+                            title={`${percent(c.winrate, 1)} attendus sur ${count(c.games)} parties ce patch (${percent(c.wins / c.games, 1)} bruts)`}
+                        >
+                            <div
+                                class="absolute inset-y-0 left-0 rounded"
+                                style={{
+                                    width: width(
+                                        (c.winrate - floor) / (top() - floor),
+                                    ),
+                                    background: `linear-gradient(90deg, ${props.color}33, ${props.color}cc)`,
+                                }}
+                            />
+                            <span class="absolute inset-y-0 left-2 flex items-center text-sm font-semibold">
+                                {percent(c.winrate, 1)}
+                                <span class="ml-1 font-normal text-neutral-300">
+                                    ± {points(1.96 * c.error)}
                                 </span>
-                            </div>
-                            <span class="w-14 text-right text-xs text-neutral-500">
-                                {percent(c.pickrate, 1)}
                             </span>
                         </div>
-                    );
-                }}
+                        <span class="w-14 text-right text-xs text-neutral-500">
+                            {percent(c.pickrate, 1)}
+                        </span>
+                    </div>
+                )}
             </For>
         </div>
     );

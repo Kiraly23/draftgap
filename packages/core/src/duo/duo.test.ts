@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { LcuGame } from "../focus/lcu-games";
 import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
+import { ratingToWinrate, winrateToRating } from "../rating/ratings";
 import {
     DEFAULT_LP_RATES,
     DEFAULT_RULES,
@@ -12,8 +13,9 @@ import {
     Tier,
     addSnapshot,
     averageGamesTo,
+    PoolData,
     bestInRole,
-    bestPairs,
+    championStrength,
     currentSession,
     forecastClimb,
     frequentAllies,
@@ -21,6 +23,8 @@ import {
     ladderPoints,
     lpPerGame,
     lpRates,
+    pairOutlook,
+    pairOutlooks,
     pairSynergy,
     parseDuoGame,
     parseRankedStats,
@@ -441,78 +445,184 @@ describe("reviews", () => {
         });
     });
 });
-
-function dataset(): Dataset {
-    const role = (games: number, wins: number, synergy = {}) => ({
-        games,
-        wins,
-        synergy: { [Role.Jungle]: synergy },
+// Bottom: Jinx 52 %, Ezreal 48 %; Jungle: Lee Sin 50 %, Sion 50 %. Jinx and
+// Lee Sin win 55 % together on 2000 games, Ezreal and Lee Sin 80 % on 100.
+function dataset(ezreal = { games: 10000, wins: 4800 }): Dataset {
+    const role = (
+        stats: { games: number; wins: number },
+        partners: Record<string, { games: number; wins: number }>,
+        partnerRole: Role,
+    ) => ({ ...stats, synergy: { [partnerRole]: partners } });
+    const together = (games: number, wins: number) => ({ games, wins });
+    const bottom = (stats: { games: number; wins: number }, partners = {}) => ({
+        statsByRole: { [Role.Bottom]: role(stats, partners, Role.Jungle) },
+    });
+    const jungle = (partners = {}) => ({
+        statsByRole: {
+            [Role.Jungle]: role(
+                { games: 10000, wins: 5000 },
+                partners,
+                Role.Bottom,
+            ),
+        },
     });
     return {
         championData: {
-            // Bottom: Jinx 52 %, Ezreal 48 %; Jungle: Lee Sin 50 %, Sion 50 %
-            "222": {
-                statsByRole: {
-                    [Role.Bottom]: role(10000, 5200, {
-                        "64": { games: 2000, wins: 1100 },
-                        "14": { games: 2000, wins: 1000 },
-                    }),
-                },
-            },
-            "81": {
-                statsByRole: {
-                    [Role.Bottom]: role(10000, 4800, {
-                        "64": { games: 100, wins: 80 },
-                    }),
-                },
-            },
-            "64": { statsByRole: { [Role.Jungle]: role(10000, 5000) } },
-            "14": { statsByRole: { [Role.Jungle]: role(10000, 5000) } },
+            "222": bottom(
+                { games: 10000, wins: 5200 },
+                { "64": together(2000, 1100), "14": together(2000, 1000) },
+            ),
+            "81": bottom(ezreal, { "64": together(100, 80) }),
+            "64": jungle({
+                "222": together(2000, 1100),
+                "81": together(100, 80),
+            }),
+            "14": jungle({ "222": together(2000, 1000) }),
         },
     } as unknown as Dataset;
 }
 
+const PRIORS = {
+    champion: 1000,
+    duo: 2000,
+    laneMatchup: 600,
+    crossMatchup: 1600,
+};
+const pools = (patch = dataset()): PoolData => ({
+    patch,
+    month: dataset(),
+    priors: PRIORS,
+});
+/** The winrate points a rating is worth at 50 %. */
+const points = (rating: number) => ratingToWinrate(rating) - 0.5;
+
 describe("pools", () => {
-    it("measures a pair against what its two winrates promise", () => {
-        const synergy = pairSynergy(
-            dataset(),
+    it("pulls a champion on few patch games toward its 30 days", () => {
+        // Ezreal wins 70 % of 100 games this patch, 48 % over 30 days
+        const ezreal = championStrength(
+            pools(dataset({ games: 100, wins: 70 })),
+            Role.Bottom,
+            "81",
+        )!;
+        expect(ezreal.winrate).toBeCloseTo((70 + 1000 * 0.48) / 1100, 6);
+        expect(ezreal.error).toBeGreaterThan(0);
+        expect(championStrength(pools(), Role.Jungle, "222")).toBeUndefined();
+    });
+
+    it("ranks a role's champions by their shrunk winrate", () => {
+        expect(
+            bestInRole(pools(), Role.Bottom, 0, 5).map((c) => c.championKey),
+        ).toEqual(["222", "81"]);
+        // Ezreal's 70 % on 100 games does not outrank Jinx's 52 % on 10000
+        expect(
+            bestInRole(
+                pools(dataset({ games: 100, wins: 70 })),
+                Role.Bottom,
+                0,
+                5,
+            ).map((c) => c.championKey),
+        ).toEqual(["222", "81"]);
+    });
+
+    it("shrinks a pair's synergy toward none by its games together", () => {
+        const jinx = pairSynergy(
+            pools(),
             "222",
             Role.Bottom,
             "64",
             Role.Jungle,
         )!;
-        expect(synergy.expected).toBeCloseTo(0.52, 5);
-        expect(synergy.delta).toBeCloseTo(0.55 - 0.52, 5);
+        // Expected 52 %; 2000 games at 55 % plus 2000 prior games at 52 %
+        const expected = winrateToRating(0.52);
+        expect(jinx.games).toBe(2000);
+        expect(jinx.delta).toBeCloseTo(
+            points(winrateToRating(0.535) - expected),
+            6,
+        );
+        expect(jinx.rawDelta).toBeCloseTo(
+            points(winrateToRating(0.55) - expected),
+            6,
+        );
+        expect(jinx.significant).toBe(true);
+
+        // 80 % on 100 games: the biggest gap measured, a twentieth of it kept
+        const ezreal = pairSynergy(
+            pools(),
+            "81",
+            Role.Bottom,
+            "64",
+            Role.Jungle,
+        )!;
+        expect(ezreal.rawDelta).toBeGreaterThan(0.3);
+        expect(ezreal.delta).toBeGreaterThan(0);
+        expect(ezreal.delta).toBeLessThan(ezreal.rawDelta / 10);
+
+        // Jinx and Sion win what their two winrates promise, a bit less
+        const sion = pairSynergy(
+            pools(),
+            "222",
+            Role.Bottom,
+            "14",
+            Role.Jungle,
+        )!;
+        expect(sion.delta).toBeLessThan(0);
         expect(
-            pairSynergy(dataset(), "222", Role.Bottom, "1", Role.Jungle),
+            pairSynergy(pools(), "81", Role.Bottom, "14", Role.Jungle),
         ).toBeUndefined();
     });
 
-    it("ranks the pairs played on enough games", () => {
-        const pairs = bestPairs(dataset(), Role.Bottom, Role.Jungle, {
-            minGames: 1000,
-            minPickrate: 0,
-            limit: 5,
-        });
-        expect(pairs.map((p) => `${p.mine}+${p.theirs}`)).toEqual([
-            "222+64",
-            "222+14",
-        ]);
+    it("adds both champions and their synergy into a pair's winrate", () => {
+        const pair = pairOutlook(
+            pools(),
+            "222",
+            Role.Bottom,
+            "64",
+            Role.Jungle,
+        )!;
+        expect(pair.winrate).toBeCloseTo(
+            ratingToWinrate(
+                pair.mine.rating + pair.theirs.rating + pair.synergy!.rating,
+            ),
+            9,
+        );
+        expect(pair.error).toBeGreaterThan(pair.synergy!.error);
+        // Never played together: the two champions alone
+        const apart = pairOutlook(
+            pools(),
+            "81",
+            Role.Bottom,
+            "14",
+            Role.Jungle,
+        )!;
+        expect(apart.synergy).toBeUndefined();
+        expect(apart.winrate).toBeCloseTo(
+            ratingToWinrate(apart.mine.rating + apart.theirs.rating),
+            9,
+        );
     });
 
-    it("keeps to the pools when given", () => {
-        const pairs = bestPairs(dataset(), Role.Bottom, Role.Jungle, {
-            minGames: 1000,
+    it("ranks every pair of the two roles by what it wins", () => {
+        const pairs = pairOutlooks(pools(), Role.Bottom, Role.Jungle, {
             minPickrate: 0,
-            limit: 5,
-            among: { mine: ["222"], theirs: ["14"] },
         });
-        expect(pairs.map((p) => `${p.mine}+${p.theirs}`)).toEqual(["222+14"]);
-    });
-
-    it("ranks a role's champions by winrate", () => {
         expect(
-            bestInRole(dataset(), Role.Bottom, 0, 5).map((c) => c.championKey),
-        ).toEqual(["222", "81"]);
+            pairs.map((p) => `${p.mine.championKey}+${p.theirs.championKey}`),
+        ).toEqual(["222+64", "222+14", "81+64", "81+14"]);
+    });
+
+    it("keeps to the champions given, whatever their pickrate", () => {
+        const pairs = pairOutlooks(pools(), Role.Bottom, Role.Jungle, {
+            minPickrate: 1.01,
+            among: { theirs: ["14"] },
+        });
+        // No champion reaches the minimum: none on the side not given
+        expect(pairs).toEqual([]);
+        const given = pairOutlooks(pools(), Role.Bottom, Role.Jungle, {
+            minPickrate: 1.01,
+            among: { mine: ["81", "222"], theirs: ["14"] },
+        });
+        expect(
+            given.map((p) => `${p.mine.championKey}+${p.theirs.championKey}`),
+        ).toEqual(["222+14", "81+14"]);
     });
 });
