@@ -29,6 +29,7 @@ import { ClientState, useLolClient } from "./LolClientContext";
 import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
+import { LolSummonerSummoner } from "../types/Lcu";
 import {
     getCurrentSummoner,
     getMatch,
@@ -52,6 +53,12 @@ export type Cause = (typeof CAUSES)[number];
 export type GameNote = { cause?: Cause; note?: string };
 
 export type DuoSetup = {
+    /**
+     * The account the climb is played on: another one logged in is not read,
+     * so a main account's rank never mixes into the rush's. Absent on a duo
+     * set up before this existed, until its first sync.
+     */
+    me?: DuoPlayer;
     partner: DuoPlayer;
     myRole: Role;
     partnerRole: Role;
@@ -106,6 +113,19 @@ export function defaultSince() {
     return date.getTime();
 }
 
+/** The logged-in account, by Riot ID. */
+function accountOf(
+    summoner: Partial<LolSummonerSummoner> | null | undefined,
+): DuoPlayer | undefined {
+    if (!summoner?.puuid) return undefined;
+    const name = summoner.gameName
+        ? summoner.tagLine
+            ? `${summoner.gameName}#${summoner.tagLine}`
+            : summoner.gameName
+        : summoner.displayName || "Ce compte";
+    return { puuid: summoner.puuid, name };
+}
+
 export function createDuoContext() {
     const { clientState, currentSummoner } = useLolClient();
     const nuzlocke = useNuzlocke();
@@ -135,12 +155,20 @@ export function createDuoContext() {
         sessionVerdict(session(), setup()?.rules ?? DEFAULT_RULES, now()),
     );
 
-    function start(next: Omit<DuoSetup, "rules">) {
+    async function start(next: Omit<DuoSetup, "rules" | "me">) {
+        const me = await myAccount().catch(() => undefined);
         setStored((s) => {
-            const samePartner = s.setup?.partner.puuid === next.partner.puuid;
+            const sameAccount =
+                !s.setup?.me || !me || s.setup.me.puuid === me.puuid;
+            const samePartner =
+                sameAccount && s.setup?.partner.puuid === next.partner.puuid;
             return {
                 ...s,
-                setup: { ...next, rules: s.setup?.rules ?? DEFAULT_RULES },
+                setup: {
+                    ...next,
+                    me: me ?? s.setup?.me,
+                    rules: s.setup?.rules ?? DEFAULT_RULES,
+                },
                 // A new partner or an earlier start: the games are read again
                 games:
                     samePartner && next.since >= (s.setup?.since ?? 0)
@@ -154,7 +182,9 @@ export function createDuoContext() {
                     samePartner && next.since >= (s.setup?.since ?? 0)
                         ? s.solo
                         : [],
-                ranks: samePartner ? s.ranks : { me: s.ranks.me, partner: [] },
+                ranks: samePartner
+                    ? s.ranks
+                    : { me: sameAccount ? s.ranks.me : [], partner: [] },
             };
         });
         void sync();
@@ -195,12 +225,19 @@ export function createDuoContext() {
     // Games that could not be read this session, not asked for again
     const unreadable = new Set<number>();
 
-    async function myPuuid() {
-        const puuid =
-            currentSummoner.puuid || (await getCurrentSummoner())?.puuid;
-        if (!puuid) throw new Error("Le client League n'est pas prêt.");
-        return puuid;
+    async function myAccount() {
+        const account =
+            accountOf(currentSummoner) ?? accountOf(await getCurrentSummoner());
+        if (!account) throw new Error("Le client League n'est pas prêt.");
+        return account;
     }
+
+    async function myPuuid() {
+        return (await myAccount()).puuid;
+    }
+
+    /** The account logged in, when it is not the one the rush is played on. */
+    const [otherAccount, setOtherAccount] = createSignal<DuoPlayer>();
 
     async function readRank(puuid: string) {
         try {
@@ -218,7 +255,21 @@ export function createDuoContext() {
         setSyncing(true);
         setSyncError(undefined);
         try {
-            const me = await myPuuid();
+            const account = await myAccount();
+            if (current.me && current.me.puuid !== account.puuid) {
+                setOtherAccount(account);
+                return;
+            }
+            setOtherAccount(undefined);
+            if (!current.me) {
+                // A duo set up before accounts were kept takes this one
+                setStored((s) =>
+                    s.setup && !s.setup.me
+                        ? { ...s, setup: { ...s.setup, me: account } }
+                        : s,
+                );
+            }
+            const me = account.puuid;
             const history = (await getMatchHistory())?.games?.games ?? [];
             const known = new Set([
                 ...Object.keys(stored().games).map(Number),
@@ -275,17 +326,16 @@ export function createDuoContext() {
 
     /**
      * The players you queued with lately, to pick the duo from: the allies
-     * seen more than once in your last ranked games, and the premades whose
+     * seen more than once in your last games, and the premades whose
      * Nuzlocke you follow.
      */
     async function findAllies(): Promise<Ally[]> {
         const me = await myPuuid();
         const history = (await getMatchHistory(0, 49))?.games?.games ?? [];
-        const ranked = history
-            .filter((g) => g.queueId === 420 || g.queueId === 440)
-            .slice(0, 20);
+        // Every queue: two accounts under level 30 play normals together
+        const recent = history.slice(0, 20);
         const full: LcuGame[] = [];
-        for (const g of ranked) {
+        for (const g of recent) {
             const game = g.gameId ? await getMatch(g.gameId) : null;
             if (game) full.push(game);
         }
@@ -301,7 +351,12 @@ export function createDuoContext() {
     // The last game is in the history by the time you are back in the menu
     createEffect(
         on(
-            () => [clientState(), setup()?.partner.puuid] as const,
+            () =>
+                [
+                    clientState(),
+                    setup()?.partner.puuid,
+                    currentSummoner.puuid,
+                ] as const,
             ([client]) => {
                 if (
                     client === ClientState.MainMenu ||
@@ -332,6 +387,9 @@ export function createDuoContext() {
         syncError,
         lastSync,
         findAllies,
+        /** The account logged in now, if the client is. */
+        account: () => accountOf(currentSummoner),
+        otherAccount,
     };
 
     const debug = ((window as any).DRAFTGAP_DEBUG ??= {});

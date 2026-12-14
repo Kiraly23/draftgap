@@ -77,6 +77,24 @@ export default function DuoView() {
                     />
                 }
             >
+                <Show when={duo.otherAccount()}>
+                    {(other) => (
+                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-5 py-4">
+                            <span class="text-amber-200">
+                                Connecté sur <strong>{other().name}</strong> :
+                                le suivi du rush ne lit que{" "}
+                                <strong>{duo.setup()!.me?.name}</strong>. Ni les
+                                parties ni le rang de ce compte ne comptent.
+                            </span>
+                            <button
+                                class="text-sm text-amber-300 underline-offset-2 hover:underline"
+                                onClick={() => setEditing(true)}
+                            >
+                                Changer de compte de rush
+                            </button>
+                        </div>
+                    )}
+                </Show>
                 <Hero onEdit={() => setEditing(true)} />
                 <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <SessionPanel />

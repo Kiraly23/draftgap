@@ -99,6 +99,9 @@ export type LolChampSelectChampSelectTradeContract = {
 export type LolSummonerSummoner = {
     accountId: string;
     displayName: string;
+    /** The Riot ID, on clients since its introduction. */
+    gameName?: string;
+    tagLine?: string;
     internalName: string;
     nameChangeFlag: boolean;
     percentCompleteForNextLevel: number;

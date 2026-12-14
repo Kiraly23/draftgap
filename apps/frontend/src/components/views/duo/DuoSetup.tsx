@@ -57,7 +57,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
     function start() {
         const chosen = partner();
         if (!chosen) return;
-        duo.start({
+        void duo.start({
             partner: { puuid: chosen.puuid, name: chosen.name },
             myRole: myRole(),
             partnerRole: partnerRole(),
@@ -92,6 +92,38 @@ export function DuoSetup(props: { onDone?: () => void }) {
                         </p>
                     }
                 >
+                    <Show when={duo.account()}>
+                        {(account) => (
+                            <section class="flex flex-col gap-2">
+                                <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+                                    Compte du rush
+                                </h3>
+                                <p class="text-lg">
+                                    {account().name}
+                                    <span class="ml-2 text-sm text-neutral-400">
+                                        le compte connecté au client
+                                    </span>
+                                </p>
+                                <p class="text-sm text-neutral-400">
+                                    Le suivi ne lira que ce compte : sur un
+                                    autre, ni ses parties ni son rang ne
+                                    comptent.
+                                </p>
+                                <Show
+                                    when={
+                                        current?.me &&
+                                        current.me.puuid !== account().puuid
+                                    }
+                                >
+                                    <p class="text-sm text-amber-300">
+                                        Ce duo suivait {current!.me!.name} : en
+                                        validant, il passe sur {account().name}{" "}
+                                        et repart de zéro.
+                                    </p>
+                                </Show>
+                            </section>
+                        )}
+                    </Show>
                     <section class="flex flex-col gap-3">
                         <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
                             Ton duo
@@ -99,7 +131,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                         <Show when={searching()}>
                             <div class="flex items-center gap-3 text-neutral-400">
                                 <LoadingIcon class="h-5 w-5 animate-spin" />
-                                Lecture de tes dernières parties classées…
+                                Lecture de tes dernières parties…
                             </div>
                         </Show>
                         <Show when={error()}>
@@ -111,7 +143,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                 fallback={
                                     <p class="text-neutral-400">
                                         Personne n'apparaît deux fois dans tes
-                                        20 dernières classées. Joue une partie
+                                        20 dernières parties. Joue une partie
                                         ensemble, puis relance la recherche.
                                     </p>
                                 }
@@ -149,7 +181,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                                     </span>
                                                     <span class="text-sm text-neutral-400">
                                                         {ally.games
-                                                            ? `${ally.games} classées ensemble sur les 20 dernières`
+                                                            ? `${ally.games} parties ensemble sur tes 20 dernières`
                                                             : "suivi dans la Nuzlocke"}
                                                     </span>
                                                 </span>
