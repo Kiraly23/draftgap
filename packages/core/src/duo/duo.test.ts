@@ -3,19 +3,29 @@ import { LcuGame } from "../focus/lcu-games";
 import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
 import {
+    DEFAULT_LP_RATES,
     DEFAULT_RULES,
+    Division,
     DuoGame,
     MASTER_POINTS,
+    RankSnapshot,
+    Tier,
     addSnapshot,
+    averageGamesTo,
     bestInRole,
     bestPairs,
     currentSession,
+    forecastClimb,
     frequentAllies,
+    gamesPerWeek,
     ladderPoints,
+    lpPerGame,
+    lpRates,
     pairSynergy,
     parseDuoGame,
     parseRankedStats,
     pendingDuoGameIds,
+    plannedWinrate,
     playedPairs,
     pointsLabel,
     rankAtPoints,
@@ -86,6 +96,7 @@ const duoGame = (
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 describe("parseDuoGame", () => {
     it("reads both players' lines from a game played together", () => {
@@ -197,7 +208,7 @@ describe("ranks", () => {
         expect(pointsLabel(2920)).toBe("Master · 120 LP");
     });
 
-    it("logs a rank only when it moves", () => {
+    it("logs a rank only when it or the games played move", () => {
         const rank = {
             tier: "GOLD" as const,
             division: "I" as const,
@@ -206,8 +217,122 @@ describe("ranks", () => {
             losses: 0,
         };
         const once = addSnapshot([], rank, 1);
-        expect(addSnapshot(once, { ...rank, wins: 2 }, 2)).toBe(once);
+        expect(addSnapshot(once, { ...rank }, 2)).toBe(once);
         expect(addSnapshot(once, { ...rank, lp: 30 }, 3)).toHaveLength(2);
+        // A loss that costs no LP still tells what a loss costs
+        expect(addSnapshot(once, { ...rank, losses: 1 }, 4)).toHaveLength(2);
+    });
+});
+
+describe("forecast", () => {
+    const snap = (
+        lp: number,
+        wins: number,
+        losses: number,
+        tier: Tier = "GOLD",
+        division: Division = "I",
+    ): RankSnapshot => ({ tier, division, lp, wins, losses, at: 0 });
+
+    it("measures LP per win and per loss between snapshots", () => {
+        const rates = lpRates([
+            snap(10, 0, 0),
+            snap(35, 1, 0),
+            snap(60, 2, 0),
+            snap(40, 2, 1),
+            snap(90, 4, 1),
+            // A promotion counts the LP across it
+            snap(12, 5, 1, "PLATINUM", "IV"),
+            snap(0, 5, 2, "PLATINUM", "IV"),
+            // A mix of a win and a loss cannot be split
+            snap(5, 6, 3, "PLATINUM", "IV"),
+            // Neither can a new season
+            snap(0, 0, 0, "SILVER", "II"),
+            snap(0, 0, 1, "SILVER", "II"),
+        ]);
+        // Wins: +25, +25, +50 over two, +22; losses: −20, −12, a shielded 0
+        expect(rates.gain).toBeCloseTo(122 / 5);
+        expect(rates.loss).toBeCloseTo(32 / 3);
+        expect(rates.measuredWins).toBe(5);
+        expect(rates.measuredLosses).toBe(3);
+    });
+
+    it("keeps the default rates until three games of an outcome", () => {
+        expect(lpRates([snap(10, 0, 0), snap(35, 1, 0)])).toEqual({
+            ...DEFAULT_LP_RATES,
+            measuredWins: 0,
+            measuredLosses: 0,
+        });
+    });
+
+    it("plans on a winrate pulled to 50 % while games are few", () => {
+        expect(plannedWinrate(0, 0)).toBe(0.5);
+        expect(plannedWinrate(15, 20)).toBe(25 / 40);
+        expect(plannedWinrate(600, 1000)).toBeCloseTo(0.598, 3);
+    });
+
+    it("counts the games to climb on average", () => {
+        const rates = { gain: 25, loss: 20 };
+        expect(lpPerGame(rates, 0.6)).toBeCloseTo(7);
+        expect(averageGamesTo(100, rates, 0.6)).toBe(15);
+        expect(averageGamesTo(0, rates, 0.4)).toBe(0);
+        expect(averageGamesTo(100, { gain: 25, loss: 25 }, 0.5)).toBe(
+            undefined,
+        );
+    });
+
+    it("plays the climb out, the same way each time", () => {
+        const options = {
+            points: MASTER_POINTS - 400,
+            rates: { gain: 30, loss: 10 },
+            wins: 90,
+            games: 100,
+        };
+        const forecast = forecastClimb(options);
+        expect(forecastClimb(options)).toEqual(forecast);
+        // About 23 LP a game at that winrate: 17 games, give or take
+        expect(forecast.games.median).toBeGreaterThanOrEqual(14);
+        expect(forecast.games.median).toBeLessThanOrEqual(18);
+        expect(forecast.games.low).toBeLessThanOrEqual(forecast.games.median);
+        expect(forecast.games.high).toBeGreaterThanOrEqual(
+            forecast.games.median,
+        );
+        expect(forecast.path[0]).toEqual({
+            game: 0,
+            low: MASTER_POINTS - 400,
+            median: MASTER_POINTS - 400,
+            high: MASTER_POINTS - 400,
+        });
+    });
+
+    it("sees no Master in reach when a game is worth nothing", () => {
+        const forecast = forecastClimb({
+            points: 1200,
+            rates: { gain: 25, loss: 25 },
+            wins: 0,
+            games: 0,
+        });
+        expect(forecast.games.median).toBe(Infinity);
+        expect(
+            forecastClimb({
+                points: MASTER_POINTS,
+                rates: { gain: 25, loss: 25 },
+                wins: 0,
+                games: 0,
+            }).games,
+        ).toEqual({ low: 0, median: 0, high: 0 });
+    });
+
+    it("reads the duo's pace over the last two weeks", () => {
+        const now = 100 * DAY;
+        const games = [
+            duoGame(1, now - 20 * DAY, true),
+            duoGame(2, now - 10 * DAY, true),
+            duoGame(3, now - 2 * DAY, false),
+        ];
+        expect(gamesPerWeek(games, now, 0)).toBe(1);
+        // Started three days ago: a week is the shortest span
+        expect(gamesPerWeek(games, now, now - 3 * DAY)).toBe(1);
+        expect(gamesPerWeek([], now, 0)).toBeUndefined();
     });
 });
 

@@ -35,6 +35,12 @@ export const signedPoints = (delta: number) =>
         maximumFractionDigits: 1,
     })} pt`;
 
+/** LP with its sign, to a tenth: "+3,1", "−0,4". */
+export const signedLp = (lp: number) =>
+    `${lp >= 0 ? "+" : "−"}${Math.abs(lp).toLocaleString("fr-FR", {
+        maximumFractionDigits: 1,
+    })}`;
+
 export function formatClock(time: number) {
     return new Date(time).toLocaleTimeString("fr-FR", {
         hour: "2-digit",

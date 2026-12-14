@@ -9,16 +9,26 @@ import {
 } from "solid-js";
 import { Role, displayNameByRole } from "@draftgap/core/src/models/Role";
 import {
+    ClimbForecast,
+    DEFAULT_LP_RATES,
     DuoGame,
+    LpRates,
     MASTER_POINTS,
+    MIN_MEASURED_GAMES,
     Rank,
     RankSnapshot,
     SessionRules,
     TIER_NAMES,
+    averageGamesTo,
     bestInRole,
     bestPairs,
+    forecastClimb,
+    gamesPerWeek,
     ladderPoints,
+    lpPerGame,
+    lpRates,
     pairSynergy,
+    plannedWinrate,
     playedPairs,
     TIERS,
     pointsLabel,
@@ -45,6 +55,7 @@ import {
     formatClock,
     formatWeek,
     percent,
+    signedLp,
     signedPoints,
     width,
 } from "./format";
@@ -74,6 +85,7 @@ export default function DuoView() {
                     <SessionPanel />
                     <LpChart />
                 </div>
+                <Forecast />
                 <Journal />
                 <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <Weeks />
@@ -603,8 +615,6 @@ function LpChart() {
         const top = Math.ceil((Math.max(...ys) + 30) / 100) * 100;
         const showMaster = MASTER_POINTS - top <= 300;
         const maxY = showMaster ? Math.max(top, MASTER_POINTS + 100) : top;
-        // A division a line on a short climb, a tier a line on a long one
-        const step = maxY - minY > 1200 ? 400 : 100;
         const line = (color: string) => ({
             borderColor: color,
             backgroundColor: color,
@@ -662,33 +672,7 @@ function LpChart() {
                                 ),
                         },
                     },
-                    y: {
-                        min: minY,
-                        max: maxY,
-                        grid: {
-                            color: (ctx: { tick?: { value: number } }) =>
-                                (ctx.tick?.value ?? 1) % 400 === 0
-                                    ? "#3f3f3f"
-                                    : "#252525",
-                        },
-                        ticks: {
-                            stepSize: step,
-                            autoSkip: false,
-                            font: { size: 12 },
-                            color: (ctx: { tick?: { value: number } }) => {
-                                const v = ctx.tick?.value ?? 0;
-                                const tier =
-                                    v >= MASTER_POINTS
-                                        ? "MASTER"
-                                        : TIERS[Math.floor(v / 400)];
-                                return tier ? TIER_COLORS[tier] : "#a3a3a3";
-                            },
-                            callback: (v: number | string) =>
-                                Number(v) % 100 === 0
-                                    ? rankAtPoints(Number(v))
-                                    : "",
-                        },
-                    },
+                    y: ladderAxis(minY, maxY),
                 },
                 plugins: {
                     legend: {
@@ -732,6 +716,476 @@ function LpChart() {
                 </div>
             </Show>
         </Section>
+    );
+}
+
+/** A y axis in ranks: a line a division, or a tier on a long climb. */
+function ladderAxis(minY: number, maxY: number) {
+    const step = maxY - minY > 1200 ? 400 : 100;
+    return {
+        min: minY,
+        max: maxY,
+        grid: {
+            color: (ctx: { tick?: { value: number } }) =>
+                (ctx.tick?.value ?? 1) % 400 === 0 ? "#3f3f3f" : "#252525",
+        },
+        ticks: {
+            stepSize: step,
+            autoSkip: false,
+            font: { size: 12 },
+            color: (ctx: { tick?: { value: number } }) => {
+                const v = ctx.tick?.value ?? 0;
+                const tier =
+                    v >= MASTER_POINTS ? "MASTER" : TIERS[Math.floor(v / 400)];
+                return tier ? TIER_COLORS[tier] : "#a3a3a3";
+            },
+            // Master has no divisions: one label, at its floor
+            callback: (v: number | string) =>
+                Number(v) % 100 === 0 && Number(v) <= MASTER_POINTS
+                    ? rankAtPoints(Number(v))
+                    : "",
+        },
+    };
+}
+
+// Forecast: the games left to Master, played out many times
+
+const SCENARIO_WINRATES = [0.5, 0.52, 0.55, 0.58, 0.6];
+/** Games a simulated climb plays at most. */
+const FORECAST_CAP = 500;
+
+type Outlook = {
+    name: string;
+    color: string;
+    points: number;
+    rates: LpRates;
+    forecast: ClimbForecast;
+};
+
+function Forecast() {
+    const duo = useDuo();
+    const setup = () => duo.setup()!;
+    const wins = () => duo.games().filter((g) => g.win).length;
+    const winrate = () => plannedWinrate(wins(), duo.games().length);
+
+    const outlooks = createMemo(() => {
+        const read = (
+            ranks: RankSnapshot[],
+            name: string,
+            color: string,
+        ): Outlook | undefined => {
+            const last = ranks[ranks.length - 1];
+            if (!last) return undefined;
+            const rates = lpRates(ranks);
+            const points = ladderPoints(last);
+            // One seed for both: the two climbs play the same games
+            const forecast = forecastClimb({
+                points,
+                rates,
+                wins: wins(),
+                games: duo.games().length,
+                cap: FORECAST_CAP,
+            });
+            return { name, color, points, rates, forecast };
+        };
+        return [
+            read(duo.ranks().me, "Moi", ME_COLOR),
+            read(
+                duo.ranks().partner,
+                setup().partner.name.split("#")[0],
+                PARTNER_COLOR,
+            ),
+        ].filter((o): o is Outlook => o !== undefined);
+    });
+    const pace = () => gamesPerWeek(duo.games(), duo.now(), setup().since);
+
+    return (
+        <Section
+            title="Prévision Master"
+            aside={
+                <span class="text-sm text-neutral-400">
+                    au winrate de {percent(winrate())}
+                </span>
+            }
+        >
+            <p class="text-sm text-neutral-400">
+                600 suites de parties simulées au winrate du duo ({wins()}{" "}
+                victoires sur {duo.games().length} parties, ramené vers 50 %
+                tant qu'elles sont peu nombreuses) et aux LP mesurés à chaque
+                partie, d'un relevé de rang au suivant.
+            </p>
+            <Show
+                when={outlooks().length}
+                fallback={
+                    <div class="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-700 text-center text-neutral-400">
+                        <span class="font-header text-xl uppercase text-neutral-300">
+                            La prévision arrive
+                        </span>
+                        Elle part du rang relevé au prochain retour au menu.
+                    </div>
+                }
+            >
+                <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <For each={outlooks()}>
+                        {(outlook) => (
+                            <OutlookCard
+                                outlook={outlook}
+                                winrate={winrate()}
+                                pace={pace()}
+                                sessionGames={setup().rules.maxGames}
+                            />
+                        )}
+                    </For>
+                </div>
+                <div class="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                    <ForecastChart outlooks={outlooks()} />
+                    <Scenarios outlooks={outlooks()} winrate={winrate()} />
+                </div>
+            </Show>
+        </Section>
+    );
+}
+
+function OutlookCard(props: {
+    outlook: Outlook;
+    winrate: number;
+    pace?: number;
+    sessionGames: number;
+}) {
+    const games = () => props.outlook.forecast.games;
+    const reached = () => props.outlook.points >= MASTER_POINTS;
+    const inReach = () => Number.isFinite(games().median);
+    const rates = () => props.outlook.rates;
+    const measured = (games: number, what: string, fallback: number) =>
+        games
+            ? `${what} mesurées sur ${games} parties`
+            : `${what} : ${fallback} LP par défaut, en attendant ${MIN_MEASURED_GAMES} parties mesurées`;
+
+    return (
+        <div
+            class="flex flex-col gap-3 rounded-lg border border-neutral-800 bg-black/30 p-4"
+            style={{ "border-top": `3px solid ${props.outlook.color}` }}
+        >
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span
+                    class="font-header text-xl uppercase"
+                    style={{ color: props.outlook.color }}
+                >
+                    {props.outlook.name}
+                </span>
+                <span class="text-sm text-neutral-400">
+                    {pointsLabel(props.outlook.points)}
+                    <Show when={!reached()}>
+                        {" "}
+                        · {count(MASTER_POINTS - props.outlook.points)} LP à
+                        faire
+                    </Show>
+                </span>
+            </div>
+            <Switch>
+                <Match when={reached()}>
+                    <span
+                        class="font-header text-4xl uppercase"
+                        style={{ color: TIER_COLORS.MASTER }}
+                    >
+                        Master atteint
+                    </span>
+                </Match>
+                <Match when={inReach()}>
+                    <div class="flex items-baseline gap-3">
+                        <span class="font-header text-5xl leading-none">
+                            ≈ {count(games().median)}
+                        </span>
+                        <span class="font-header text-xl uppercase text-neutral-300">
+                            parties
+                        </span>
+                    </div>
+                    <span class="text-sm text-neutral-300">
+                        8 fois sur 10 entre{" "}
+                        <strong class="text-white">{count(games().low)}</strong>{" "}
+                        et{" "}
+                        <strong class="text-white">
+                            {Number.isFinite(games().high)
+                                ? count(games().high)
+                                : `plus de ${FORECAST_CAP}`}
+                        </strong>{" "}
+                        parties.
+                    </span>
+                    <span class="text-sm text-neutral-300">
+                        Soit environ{" "}
+                        {count(Math.ceil(games().median / props.sessionGames))}{" "}
+                        sessions de {props.sessionGames}
+                        <Show when={props.pace}>
+                            , ou{" "}
+                            {count(Math.ceil(games().median / props.pace!))}{" "}
+                            semaines au rythme actuel (
+                            {count(Math.round(props.pace!))} parties par
+                            semaine)
+                        </Show>
+                        .
+                    </span>
+                </Match>
+                <Match when={true}>
+                    <span class="font-header text-3xl uppercase text-neutral-300">
+                        Pas en vue
+                    </span>
+                    <span class="text-sm text-neutral-400">
+                        À ce winrate et à ces LP, moins d'une simulation sur
+                        deux atteint Master en {FORECAST_CAP} parties : il faut
+                        plus de victoires ou plus de LP par victoire.
+                    </span>
+                </Match>
+            </Switch>
+            <div class="flex flex-wrap gap-2 text-sm">
+                <span class="rounded-full bg-green-500/15 px-3 py-0.5 text-green-300">
+                    +{Math.round(rates().gain)} LP par victoire
+                </span>
+                <span class="rounded-full bg-red-500/15 px-3 py-0.5 text-red-300">
+                    −{Math.round(rates().loss)} LP par défaite
+                </span>
+                <span class="rounded-full bg-white/10 px-3 py-0.5 text-neutral-200">
+                    {signedLp(lpPerGame(rates(), props.winrate))} LP par partie
+                    en moyenne
+                </span>
+            </div>
+            <span class="text-xs text-neutral-500">
+                {measured(
+                    rates().measuredWins,
+                    "Victoires",
+                    DEFAULT_LP_RATES.gain,
+                )}{" "}
+                ·{" "}
+                {measured(
+                    rates().measuredLosses,
+                    "Défaites",
+                    DEFAULT_LP_RATES.loss,
+                )}
+                .
+            </span>
+        </div>
+    );
+}
+
+function ForecastChart(props: { outlooks: Outlook[] }) {
+    const chart = createMemo(() => {
+        // Past the middle run's arrival, not the slowest's: a long tail
+        // would squash the climb into the chart's first fifth
+        const medians = props.outlooks
+            .map((o) => o.forecast.games.median)
+            .filter((m) => Number.isFinite(m));
+        const lastGame = Math.min(
+            FORECAST_CAP,
+            Math.max(20, Math.ceil((Math.max(0, ...medians) || 125) * 1.6)),
+        );
+        const shown = (o: Outlook) =>
+            o.forecast.path.filter((p) => p.game <= lastGame);
+        // A win and a loss move the LP by different steps, so a level zigzags
+        // from one game to the next: a moving average reads as the trend
+        const series = (o: Outlook, level: "low" | "median" | "high") => {
+            const path = shown(o);
+            return path.map((p, i) => {
+                const window = path.slice(Math.max(0, i - 3), i + 4);
+                const sum = window.reduce((s, q) => s + q[level], 0);
+                return { x: p.game, y: sum / window.length };
+            });
+        };
+        const lows = props.outlooks.flatMap((o) => shown(o).map((p) => p.low));
+        const minY = Math.max(
+            0,
+            Math.floor((Math.min(...lows) - 30) / 100) * 100,
+        );
+        const maxY = MASTER_POINTS + 50;
+
+        const edge = (o: Outlook) => ({
+            borderColor: `${o.color}99`,
+            borderWidth: 1,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            backgroundColor: `${o.color}26`,
+        });
+        const datasets = props.outlooks.flatMap((o) => [
+            {
+                label: `${o.name}, 9 fois sur 10 sous`,
+                data: series(o, "high"),
+                ...edge(o),
+                fill: "+1",
+            },
+            {
+                label: `${o.name}, 9 fois sur 10 au-dessus`,
+                data: series(o, "low"),
+                ...edge(o),
+            },
+            {
+                label: o.name,
+                data: series(o, "median"),
+                borderColor: o.color,
+                backgroundColor: o.color,
+                borderWidth: 3,
+                pointRadius: 0,
+            },
+        ]);
+        return {
+            type: "line" as const,
+            data: {
+                datasets: [
+                    ...datasets,
+                    {
+                        label: "Master",
+                        data: [
+                            { x: 0, y: MASTER_POINTS },
+                            { x: lastGame, y: MASTER_POINTS },
+                        ],
+                        borderColor: TIER_COLORS.MASTER,
+                        backgroundColor: TIER_COLORS.MASTER,
+                        borderDash: [6, 6],
+                        borderWidth: 2,
+                        pointRadius: 0,
+                    },
+                ],
+            },
+            options: {
+                animation: false as const,
+                interaction: { mode: "index" as const, intersect: false },
+                scales: {
+                    x: {
+                        type: "linear" as const,
+                        min: 0,
+                        max: lastGame,
+                        grid: { display: false },
+                        title: {
+                            display: true,
+                            text: "parties à partir d'aujourd'hui",
+                            font: { size: 12 },
+                            color: "#a3a3a3",
+                        },
+                        ticks: { font: { size: 12 }, maxTicksLimit: 8 },
+                    },
+                    y: ladderAxis(minY, maxY),
+                },
+                plugins: {
+                    legend: {
+                        labels: {
+                            font: { size: 13 },
+                            boxWidth: 14,
+                            boxHeight: 3,
+                            // The bands read from the lines, not the legend
+                            filter: (item: { text: string }) =>
+                                !item.text.includes("9 fois sur 10"),
+                        },
+                    },
+                    tooltip: {
+                        callbacks: {
+                            title: (items: { parsed: { x: number } }[]) =>
+                                `Dans ${items[0]?.parsed.x ?? 0} parties`,
+                            label: (item: {
+                                dataset: { label?: string };
+                                parsed: { y: number };
+                            }) =>
+                                `${item.dataset.label} : ${pointsLabel(Math.round(item.parsed.y))}`,
+                        },
+                    },
+                },
+            },
+        };
+    });
+
+    return (
+        <div class="flex flex-col gap-2">
+            <div class="relative h-72">
+                {/* @ts-ignore Chart.js' callback types are wider than needed */}
+                <Chart chart={chart()} />
+            </div>
+            <p class="text-xs text-neutral-500">
+                Le trait suit la simulation du milieu ; la bande couvre 8
+                simulations sur 10.
+            </p>
+        </div>
+    );
+}
+
+function Scenarios(props: { outlooks: Outlook[]; winrate: number }) {
+    // Yours among round winrates, unless it is one of them
+    const rows = () =>
+        [
+            props.winrate,
+            ...SCENARIO_WINRATES.filter(
+                (w) => Math.abs(w - props.winrate) >= 0.005,
+            ),
+        ].sort((a, b) => a - b);
+
+    return (
+        <div class="flex flex-col gap-2">
+            <h4 class="font-header text-lg uppercase text-neutral-300">
+                Selon le winrate
+            </h4>
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="text-left text-neutral-400">
+                        <th class="py-1 font-normal">Winrate</th>
+                        <For each={props.outlooks}>
+                            {(o) => (
+                                <th
+                                    class="py-1 font-normal"
+                                    style={{ color: o.color }}
+                                >
+                                    {o.name}
+                                </th>
+                            )}
+                        </For>
+                    </tr>
+                </thead>
+                <tbody>
+                    <For each={rows()}>
+                        {(w) => (
+                            <tr
+                                class={cn("border-t border-neutral-800", {
+                                    "bg-white/5 font-semibold":
+                                        w === props.winrate,
+                                })}
+                            >
+                                <td class="py-2">
+                                    {percent(w)}
+                                    <Show when={w === props.winrate}>
+                                        <span class="block text-xs font-normal text-neutral-400">
+                                            le vôtre
+                                        </span>
+                                    </Show>
+                                </td>
+                                <For each={props.outlooks}>
+                                    {(o) => (
+                                        <ScenarioCell outlook={o} winrate={w} />
+                                    )}
+                                </For>
+                            </tr>
+                        )}
+                    </For>
+                </tbody>
+            </table>
+            <p class="text-xs text-neutral-500">
+                Le nombre moyen de parties, sans les séries : la simulation
+                donne la fourchette autour.
+            </p>
+        </div>
+    );
+}
+
+function ScenarioCell(props: { outlook: Outlook; winrate: number }) {
+    const remaining = () => MASTER_POINTS - props.outlook.points;
+    const games = () =>
+        averageGamesTo(remaining(), props.outlook.rates, props.winrate);
+    return (
+        <td class="py-2">
+            <Switch fallback="jamais">
+                <Match when={remaining() <= 0}>atteint</Match>
+                <Match when={games() !== undefined}>
+                    {count(games()!)} parties
+                </Match>
+            </Switch>
+            <span class="block text-xs font-normal text-neutral-500">
+                {signedLp(lpPerGame(props.outlook.rates, props.winrate))} LP par
+                partie
+            </span>
+        </td>
     );
 }
 

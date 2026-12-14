@@ -269,7 +269,10 @@ export function formatRank(rank: Rank) {
 
 export type RankSnapshot = Rank & { at: number };
 
-/** Keeps a snapshot only when the rank moved, so a log is its changes. */
+/**
+ * Keeps a snapshot only when the rank or the games played moved, so a log is
+ * its changes: a loss that costs no LP is logged too, to measure its cost.
+ */
 export function addSnapshot(
     snapshots: RankSnapshot[],
     rank: Rank,
@@ -280,11 +283,204 @@ export function addSnapshot(
         last &&
         last.tier === rank.tier &&
         last.division === rank.division &&
-        last.lp === rank.lp
+        last.lp === rank.lp &&
+        last.wins === rank.wins &&
+        last.losses === rank.losses
     ) {
         return snapshots;
     }
     return [...snapshots, { ...rank, at }];
+}
+
+// Forecast: the games left to Master
+
+/** LP per win and per loss until the app has measured its own. */
+export const DEFAULT_LP_RATES = { gain: 25, loss: 25 };
+/** Games of an outcome measured before its LP replaces the default. */
+export const MIN_MEASURED_GAMES = 3;
+/** The latest games of each outcome set its LP: gains drift with MMR. */
+const RATE_WINDOW = 20;
+
+export type LpRates = {
+    gain: number;
+    loss: number;
+    /** Wins and losses the rates were measured on; 0 for a default. */
+    measuredWins: number;
+    measuredLosses: number;
+};
+
+/**
+ * LP per win and per loss, read off a rank log: between two snapshots, the
+ * season's win and loss counts tell which games moved the LP. A stretch
+ * that mixes wins and losses cannot be split, so it does not count.
+ */
+export function lpRates(snapshots: RankSnapshot[]): LpRates {
+    const won: { lp: number; games: number }[] = [];
+    const lost: { lp: number; games: number }[] = [];
+    for (let i = 1; i < snapshots.length; i++) {
+        const before = snapshots[i - 1];
+        const after = snapshots[i];
+        const wins = after.wins - before.wins;
+        const losses = after.losses - before.losses;
+        // A new season resets the counts
+        if (wins < 0 || losses < 0 || wins > 0 === losses > 0) continue;
+        const lp = ladderPoints(after) - ladderPoints(before);
+        if (wins > 0 && lp > 0) won.push({ lp, games: wins });
+        if (losses > 0 && lp <= 0) lost.push({ lp: -lp, games: losses });
+    }
+    const gain = latestRate(won);
+    const loss = latestRate(lost);
+    return {
+        gain: gain?.rate ?? DEFAULT_LP_RATES.gain,
+        loss: loss?.rate ?? DEFAULT_LP_RATES.loss,
+        measuredWins: gain?.games ?? 0,
+        measuredLosses: loss?.games ?? 0,
+    };
+}
+
+function latestRate(stretches: { lp: number; games: number }[]) {
+    let lp = 0;
+    let games = 0;
+    for (let i = stretches.length - 1; i >= 0 && games < RATE_WINDOW; i--) {
+        lp += stretches[i].lp;
+        games += stretches[i].games;
+    }
+    return games >= MIN_MEASURED_GAMES
+        ? { rate: lp / games, games }
+        : undefined;
+}
+
+/** Games at 50 % a winrate is pulled towards: ten games promise little. */
+const PRIOR_GAMES = 20;
+
+/** The winrate to plan on: the duo's, pulled to 50 % while games are few. */
+export function plannedWinrate(wins: number, games: number) {
+    return (wins + PRIOR_GAMES / 2) / (games + PRIOR_GAMES);
+}
+
+type Rates = Pick<LpRates, "gain" | "loss">;
+
+/** LP a game is worth on average at a winrate. */
+export function lpPerGame(rates: Rates, winrate: number) {
+    return winrate * rates.gain - (1 - winrate) * rates.loss;
+}
+
+/** Games to climb `remaining` LP on average; none when it does not climb. */
+export function averageGamesTo(
+    remaining: number,
+    rates: Rates,
+    winrate: number,
+) {
+    if (remaining <= 0) return 0;
+    const perGame = lpPerGame(rates, winrate);
+    return perGame > 0 ? Math.ceil(remaining / perGame) : undefined;
+}
+
+type Spread = { low: number; median: number; high: number };
+
+export type ClimbForecast = {
+    /**
+     * Games to the target: 1 run in 10 gets there by `low`, half by
+     * `median`, 9 in 10 by `high`. Infinity for past the last game played.
+     */
+    games: Spread;
+    /** Ladder points after a number of games from now, at the same levels. */
+    path: (Spread & { game: number })[];
+};
+
+/**
+ * Plays the climb out many times. Each run draws a winrate around the
+ * planned one, as unsure as the games behind it, then wins and loses game
+ * by game. Two players climbing together share a seed, so their runs play
+ * the same games.
+ */
+export function forecastClimb(options: {
+    points: number;
+    rates: Rates;
+    wins: number;
+    games: number;
+    target?: number;
+    runs?: number;
+    /** Games each run plays at most. */
+    cap?: number;
+    seed?: number;
+}): ClimbForecast {
+    const target = options.target ?? MASTER_POINTS;
+    const runs = options.runs ?? 600;
+    const cap = options.cap ?? 500;
+    const random = seededRandom(options.seed ?? 1);
+    const planned = plannedWinrate(options.wins, options.games);
+    const spread = Math.sqrt(
+        (planned * (1 - planned)) / (options.games + PRIOR_GAMES + 1),
+    );
+
+    const hits = new Float64Array(runs);
+    // Points after each game, one column a game, one row a run
+    const columns = Array.from(
+        { length: cap + 1 },
+        () => new Float64Array(runs),
+    );
+    for (let run = 0; run < runs; run++) {
+        const winrate = Math.min(
+            0.95,
+            Math.max(0.05, planned + spread * normalDraw(random)),
+        );
+        let points = options.points;
+        let hit = points >= target ? 0 : Infinity;
+        columns[0][run] = points;
+        for (let game = 1; game <= cap; game++) {
+            points +=
+                random() < winrate ? options.rates.gain : -options.rates.loss;
+            points = Math.max(0, points);
+            columns[game][run] = points;
+            if (hit === Infinity && points >= target) hit = game;
+        }
+        hits[run] = hit;
+    }
+
+    const spreadOf = (values: Float64Array) => {
+        const sorted = values.slice().sort();
+        const at = (q: number) =>
+            sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+        return { low: at(0.1), median: at(0.5), high: at(0.9) };
+    };
+    const path: ClimbForecast["path"] = [];
+    // Every game early on, then every fifth: enough for a chart
+    for (let game = 0; game <= cap; game += game < 150 ? 1 : 5) {
+        path.push({ game, ...spreadOf(columns[game]) });
+    }
+    return { games: spreadOf(hits), path };
+}
+
+/** A repeatable random draw in [0, 1): the forecast stays put on screen. */
+function seededRandom(seed: number) {
+    let state = seed >>> 0;
+    return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function normalDraw(random: () => number) {
+    const u = 1 - random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Games played together a week lately: over the last two weeks, or since
+ * the duo started, and never over less than a week so one evening does not
+ * read as a pace.
+ */
+export function gamesPerWeek(games: DuoGame[], now: number, since: number) {
+    const from = Math.max(now - 14 * DAY, since);
+    const recent = games.filter((g) => g.playedAt >= from).length;
+    if (!recent) return undefined;
+    return (recent / Math.max(7 * DAY, now - from)) * 7 * DAY;
 }
 
 // Sessions
