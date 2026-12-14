@@ -66,14 +66,14 @@ export function Synergy() {
         role: duo.setup()?.myRole ?? Role.Bottom,
         label: "Toi",
         color: ME_COLOR,
-        played: playedBy(duo.games(), "me"),
+        played: playedBy(duo.allGames(), "me"),
         poolPickrate: 0.02,
     });
     const partner = (): Side => ({
         role: duo.setup()?.partnerRole ?? Role.Jungle,
         label: duo.setup()?.partner.name.split("#")[0] ?? "Ton duo",
         color: PARTNER_COLOR,
-        played: playedBy(duo.games(), "partner"),
+        played: playedBy(duo.allGames(), "partner"),
         poolPickrate: 0.015,
     });
 

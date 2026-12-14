@@ -14,6 +14,7 @@ import {
     DEFAULT_RULES,
     DuoGame,
     DuoPlayer,
+    DuoQueue,
     RankSnapshot,
     SessionRules,
     addSnapshot,
@@ -24,6 +25,7 @@ import {
     parseDuoGame,
     parseRankedStats,
     pendingDuoGameIds,
+    queueOf,
     sameRiotId,
     sessionVerdict,
 } from "@draftgap/core/src/duo/duo";
@@ -146,8 +148,22 @@ export function createDuoContext() {
     });
 
     const setup = () => stored().setup;
-    const games = createMemo(() =>
+    const allGames = createMemo(() =>
         Object.values(stored().games).sort((a, b) => b.playedAt - a.playedAt),
+    );
+    const gamesIn = (queue: DuoQueue) =>
+        allGames().filter((g) => queueOf(g) === queue);
+    const rankedGames = createMemo(() => gamesIn("ranked"));
+    const normalGames = createMemo(() => gamesIn("normal"));
+
+    // The queue the page shows: the one picked, else ranked once there is any
+    const [pickedQueue, setQueue] = createSignal<DuoQueue>();
+    const queue = (): DuoQueue =>
+        pickedQueue() ??
+        (rankedGames().length || !normalGames().length ? "ranked" : "normal");
+    /** The games of the queue shown, latest first. */
+    const games = createMemo(() =>
+        queue() === "ranked" ? rankedGames() : normalGames(),
     );
 
     // The session's verdict moves with the clock: a pause runs out
@@ -430,6 +446,12 @@ export function createDuoContext() {
     const ctx = {
         setup,
         games,
+        allGames,
+        /** Only ranked moves the LP: the forecast reads these. */
+        rankedGames,
+        normalGames,
+        queue,
+        setQueue,
         notes: () => stored().notes,
         ranks: () => stored().ranks,
         themes: () => stored().themes,

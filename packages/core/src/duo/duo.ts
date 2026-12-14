@@ -16,7 +16,15 @@ import { PriorGames } from "../risk/risk-level";
 
 /** Ranked solo/duo: the queue a rush is played in. */
 export const SOLO_DUO_QUEUE = 420;
-/** Ranked queues where a duo partner can be found, flex included. */
+/**
+ * Summoner's Rift normals: draft, blind, Swiftplay and Quickplay. Accounts
+ * under level 30 play nothing else, so a duo is followed there too.
+ */
+export const NORMAL_QUEUES = [400, 430, 480, 490];
+const DUO_QUEUES = new Set([SOLO_DUO_QUEUE, ...NORMAL_QUEUES]);
+
+/** Where a game was played: only ranked moves the LP. */
+export type DuoQueue = "ranked" | "normal";
 
 export type DuoPlayerLine = {
     championKey: string;
@@ -31,9 +39,13 @@ export type DuoGame = {
     /** Seconds. */
     duration: number;
     win: boolean;
+    /** Absent on games kept before normals were followed: all ranked. */
+    queue?: DuoQueue;
     me: DuoPlayerLine;
     partner: DuoPlayerLine;
 };
+
+export const queueOf = (game: DuoGame): DuoQueue => game.queue ?? "ranked";
 
 export type DuoPlayer = {
     puuid: string;
@@ -66,7 +78,7 @@ export function pendingDuoGameIds(
                 !known.has(game.gameId) &&
                 (game.gameCreation ?? 0) >= since &&
                 (game.gameDuration ?? MIN_GAME_SECONDS) >= MIN_GAME_SECONDS &&
-                game.queueId === SOLO_DUO_QUEUE,
+                DUO_QUEUES.has(game.queueId ?? -1),
         )
         .map((game) => game.gameId!);
 }
@@ -109,6 +121,7 @@ export function parseDuoGame(
         playedAt: game.gameCreation ?? 0,
         duration: game.gameDuration ?? 0,
         win: me.stats?.win ?? false,
+        queue: game.queueId === SOLO_DUO_QUEUE ? "ranked" : "normal",
         me: lineOf(me),
         partner: lineOf(partner),
     };

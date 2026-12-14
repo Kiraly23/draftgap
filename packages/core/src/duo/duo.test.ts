@@ -32,6 +32,7 @@ import {
     parseRankedStats,
     pendingDuoGameIds,
     plannedWinrate,
+    queueOf,
     playedPairs,
     pointsLabel,
     rankAtPoints,
@@ -112,9 +113,13 @@ describe("parseDuoGame", () => {
             playedAt: 1_000_000,
             duration: 1800,
             win: true,
+            queue: "ranked",
             me: { championKey: "222", kills: 5, deaths: 2, assists: 7 },
             partner: { championKey: "64", kills: 5, deaths: 2, assists: 7 },
         });
+        expect(parseDuoGame(game(1, { queueId: 400 }), ME, DUO)?.queue).toBe(
+            "normal",
+        );
     });
 
     it("tells a solo game, with the partner absent or against you", () => {
@@ -128,15 +133,24 @@ describe("parseDuoGame", () => {
 });
 
 describe("pendingDuoGameIds", () => {
-    it("keeps solo/duo games since the start that are not read yet", () => {
+    it("keeps solo/duo and normal games since the start not read yet", () => {
         const history = [
             game(1, { at: 500 }),
             game(2, { at: 2000 }),
+            // Flex and ARAM are not the climb
             game(3, { at: 2000, queueId: 440 }),
             game(4, { at: 3000 }),
             { ...game(5, { at: 3000 }), gameDuration: 200 },
+            game(6, { at: 3000, queueId: 480 }),
+            game(7, { at: 3000, queueId: 450 }),
         ];
-        expect(pendingDuoGameIds(history, 1000, new Set([4]))).toEqual([2]);
+        expect(pendingDuoGameIds(history, 1000, new Set([4]))).toEqual([2, 6]);
+    });
+
+    it("counts a game kept before normals were followed as ranked", () => {
+        const { queue: _, ...old } = parseDuoGame(game(1), ME, DUO)!;
+        expect(queueOf(old)).toBe("ranked");
+        expect(queueOf({ ...old, queue: "normal" })).toBe("normal");
     });
 });
 

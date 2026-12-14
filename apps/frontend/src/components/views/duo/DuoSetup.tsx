@@ -82,9 +82,9 @@ export function DuoSetup(props: { onDone?: () => void }) {
                         Rush Master <span class="text-[#c06be6]">en duo</span>
                     </h2>
                     <p class="mt-3 text-lg text-neutral-300">
-                        Choisis ton duo : la page suit vos parties classées
-                        ensemble, vos rangs et vos sessions, toute seule depuis
-                        le client.
+                        Choisis ton duo : la page suit vos parties ensemble,
+                        classées et normales, vos rangs et vos sessions, toute
+                        seule depuis le client.
                     </p>
                 </div>
 

@@ -154,10 +154,15 @@ function Hero(props: { onEdit: () => void }) {
             <div class="absolute inset-y-0 left-1/2 w-px bg-gradient-to-b from-transparent via-white/30 to-transparent" />
 
             <div class="relative flex flex-col gap-6 p-6 pt-5">
-                <div class="flex items-center justify-between gap-4">
-                    <span class="font-header text-lg uppercase tracking-[0.2em] text-neutral-300">
-                        Rush Master
-                    </span>
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex flex-wrap items-center gap-4">
+                        <span class="font-header text-lg uppercase tracking-[0.2em] text-neutral-300">
+                            Rush Master
+                        </span>
+                        <Show when={duo.normalGames().length}>
+                            <QueueSwitch />
+                        </Show>
+                    </div>
                     <div class="flex items-center gap-3 text-sm text-neutral-300">
                         <Show when={duo.syncing()}>
                             <LoadingIcon class="h-4 w-4 animate-spin" />
@@ -200,7 +205,10 @@ function Hero(props: { onEdit: () => void }) {
                                 when={duo.games().length}
                                 fallback="aucune partie ensemble"
                             >
-                                {percent(wins() / duo.games().length)} en duo
+                                {percent(wins() / duo.games().length)}{" "}
+                                {duo.queue() === "ranked"
+                                    ? "en classée"
+                                    : "en normale"}
                             </Show>
                         </span>
                         <Show when={streak() && streak()!.count >= 2}>
@@ -228,6 +236,35 @@ function Hero(props: { onEdit: () => void }) {
                 </div>
             </div>
         </header>
+    );
+}
+
+/** Ranked or normals: the record, sessions, journal and weeks follow it. */
+function QueueSwitch() {
+    const duo = useDuo();
+    const options = [
+        ["ranked", "Classées", () => duo.rankedGames().length],
+        ["normal", "Normales", () => duo.normalGames().length],
+    ] as const;
+    return (
+        <div class="flex rounded-lg border border-white/15 bg-black/50 p-0.5 text-sm">
+            <For each={options}>
+                {([queue, label, games]) => (
+                    <button
+                        type="button"
+                        class={cn(
+                            "rounded-md px-3 py-0.5 uppercase transition-colors",
+                            duo.queue() === queue
+                                ? "bg-white/15 text-white"
+                                : "text-neutral-400 hover:text-neutral-200",
+                        )}
+                        onClick={() => duo.setQueue(queue)}
+                    >
+                        {label} · {games()}
+                    </button>
+                )}
+            </For>
+        </div>
     );
 }
 
@@ -730,8 +767,10 @@ type Outlook = {
 function Forecast() {
     const duo = useDuo();
     const setup = () => duo.setup()!;
-    const wins = () => duo.games().filter((g) => g.win).length;
-    const winrate = () => plannedWinrate(wins(), duo.games().length);
+    // Only ranked moves the LP: normals stay out of the forecast
+    const ranked = () => duo.rankedGames();
+    const wins = () => ranked().filter((g) => g.win).length;
+    const winrate = () => plannedWinrate(wins(), ranked().length);
 
     const outlooks = createMemo(() => {
         const read = (
@@ -748,7 +787,7 @@ function Forecast() {
                 points,
                 rates,
                 wins: wins(),
-                games: duo.games().length,
+                games: ranked().length,
                 cap: FORECAST_CAP,
             });
             return { name, color, points, rates, forecast };
@@ -762,7 +801,7 @@ function Forecast() {
             ),
         ].filter((o): o is Outlook => o !== undefined);
     });
-    const pace = () => gamesPerWeek(duo.games(), duo.now(), setup().since);
+    const pace = () => gamesPerWeek(ranked(), duo.now(), setup().since);
 
     return (
         <Section
@@ -775,9 +814,9 @@ function Forecast() {
         >
             <p class="text-sm text-neutral-400">
                 600 suites de parties simulées au winrate du duo ({wins()}{" "}
-                victoires sur {duo.games().length} parties, ramené vers 50 %
-                tant qu'elles sont peu nombreuses) et aux LP mesurés à chaque
-                partie, d'un relevé de rang au suivant.
+                victoires sur {ranked().length} classées, ramené vers 50 % tant
+                qu'elles sont peu nombreuses) et aux LP mesurés à chaque partie,
+                d'un relevé de rang au suivant.
             </p>
             <Show
                 when={outlooks().length}
@@ -1168,7 +1207,8 @@ function Journal() {
             title="Journal"
             aside={
                 <span class="text-sm text-neutral-400">
-                    {duo.games().length} parties ensemble en classée
+                    {duo.games().length} parties ensemble en{" "}
+                    {duo.queue() === "ranked" ? "classée" : "normale"}
                 </span>
             }
         >
