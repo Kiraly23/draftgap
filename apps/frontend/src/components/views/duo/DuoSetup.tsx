@@ -1,6 +1,6 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import { Role, displayNameByRole } from "@draftgap/core/src/models/Role";
-import { Ally, DuoPlayer } from "@draftgap/core/src/duo/duo";
+import { Ally, DuoPlayer, sameRiotId } from "@draftgap/core/src/duo/duo";
 import { defaultSince, useDuo } from "../../../contexts/DuoContext";
 import { useMedia } from "../../../hooks/useMedia";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
@@ -43,7 +43,12 @@ export function DuoSetup(props: { onDone?: () => void }) {
         try {
             const found = await duo.findAllies();
             setAllies(found);
-            if (!partner() && found[0]) setPartner(found[0]);
+            if (!partner()) {
+                setPartner(
+                    found.find((a) => sameRiotId(a.name, duo.preset.partner)) ??
+                        found[0],
+                );
+            }
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
         } finally {
@@ -92,6 +97,40 @@ export function DuoSetup(props: { onDone?: () => void }) {
                         </p>
                     }
                 >
+                    <section class="flex flex-col gap-2 rounded-lg border border-[#c06be6]/40 bg-[#c06be6]/10 p-4">
+                        <h3 class="text-sm font-semibold uppercase tracking-wide text-[#e2b8f5]">
+                            Duo du rush préréglé
+                        </h3>
+                        <p class="text-neutral-200">
+                            <strong>{duo.preset.me}</strong> en{" "}
+                            {displayNameByRole[duo.preset.myRole]} et{" "}
+                            <strong>{duo.preset.partner}</strong> en{" "}
+                            {displayNameByRole[duo.preset.partnerRole]} : il se
+                            met en place tout seul quand tu es connecté sur{" "}
+                            {duo.preset.me}, sans passer par cet écran.
+                        </p>
+                        <Show
+                            when={
+                                duo.account() &&
+                                !sameRiotId(duo.account()!.name, duo.preset.me)
+                            }
+                        >
+                            <p class="text-sm text-amber-300">
+                                Tu es connecté sur {duo.account()!.name} : passe
+                                sur {duo.preset.me} pour lancer le suivi.
+                            </p>
+                        </Show>
+                        <Show when={duo.presetMissing()}>
+                            <p class="text-sm text-amber-300">
+                                {duo.preset.partner} n'est ni dans ta liste
+                                d'amis ni dans tes 20 dernières parties :
+                                ajoute-le en ami, ou jouez une partie ensemble.
+                            </p>
+                        </Show>
+                        <p class="text-sm text-neutral-400">
+                            Pour suivre un autre duo, choisis-le plus bas.
+                        </p>
+                    </section>
                     <Show when={duo.account()}>
                         {(account) => (
                             <section class="flex flex-col gap-2">

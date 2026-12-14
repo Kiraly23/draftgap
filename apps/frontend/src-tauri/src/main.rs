@@ -222,6 +222,13 @@ async fn get_pickable_champion_ids(state: tauri::State<'_, AppState>) -> Result<
     get_lcu_response(&state, "lol-champ-select/v1/pickable-champion-ids").await
 }
 
+/// The client's friend list: Riot IDs and puuids. The duo page finds the
+/// partner it is set up for in it.
+#[tauri::command]
+async fn get_friends(state: tauri::State<'_, AppState>) -> Result<Value, String> {
+    get_lcu_response(&state, "lol-chat/v1/friends").await
+}
+
 #[tauri::command]
 async fn get_champion_mastery(state: tauri::State<'_, AppState>) -> Result<Value, String> {
     get_lcu_response(
@@ -580,6 +587,7 @@ fn main() {
             get_match_history,
             get_player_match_history,
             get_ranked_stats,
+            get_friends,
             get_champion_mastery,
             get_match,
             get_match_timeline,

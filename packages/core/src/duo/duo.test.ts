@@ -17,6 +17,8 @@ import {
     bestInRole,
     championStrength,
     currentSession,
+    findFriend,
+    findPlayer,
     forecastClimb,
     frequentAllies,
     gamesPerWeek,
@@ -33,6 +35,7 @@ import {
     playedPairs,
     pointsLabel,
     rankAtPoints,
+    sameRiotId,
     sessionVerdict,
     weekStart,
     weeklySummaries,
@@ -138,16 +141,51 @@ describe("pendingDuoGameIds", () => {
 });
 
 describe("frequentAllies", () => {
-    it("finds the player on your team game after game", () => {
+    it("finds the player on your team game after game, in any queue", () => {
         const games = [
             game(1, { others: ["random-1"], at: 1 }),
             game(2, { others: ["random-2"], at: 2 }),
             game(3, { duoTeam: 200, at: 3 }),
-            game(4, { queueId: 450, at: 4 }),
+            // A normal draft: accounts under level 30 play nothing else
+            game(4, { queueId: 400, at: 4 }),
         ];
         expect(frequentAllies(games, ME)).toEqual([
-            { puuid: DUO, name: "duo-puuid#EUW", games: 2, lastPlayed: 2 },
+            { puuid: DUO, name: "duo-puuid#EUW", games: 3, lastPlayed: 4 },
         ]);
+    });
+});
+
+describe("Riot IDs", () => {
+    it("match whatever the case and the spaces around the tag", () => {
+        expect(sameRiotId("JustSleeping#4433", "justsleeping # 4433")).toBe(
+            true,
+        );
+        expect(sameRiotId("JustSleeping#4433", "JustSleeping#4434")).toBe(
+            false,
+        );
+    });
+
+    it("find a player of a game by Riot ID", () => {
+        expect(findPlayer(game(1), "DUO-PUUID#euw")).toEqual({
+            puuid: DUO,
+            name: "duo-puuid#EUW",
+        });
+        expect(findPlayer(game(1), "someone#EUW")).toBeUndefined();
+    });
+
+    it("find a friend by Riot ID", () => {
+        const friends = [
+            { puuid: "a", gameName: "Someone", gameTag: "EUW" },
+            { puuid: "b", gameName: "JustSleeping", gameTag: "4433" },
+        ];
+        expect(findFriend(friends, "JustSleeping#4433")).toEqual({
+            puuid: "b",
+            name: "JustSleeping#4433",
+        });
+        expect(findFriend(friends, "Nobody#EUW")).toBeUndefined();
+        expect(findFriend({ error: "not ready" }, "Someone#EUW")).toBe(
+            undefined,
+        );
     });
 });
 

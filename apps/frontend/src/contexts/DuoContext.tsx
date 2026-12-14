@@ -18,10 +18,13 @@ import {
     SessionRules,
     addSnapshot,
     currentSession,
+    findFriend,
+    findPlayer,
     frequentAllies,
     parseDuoGame,
     parseRankedStats,
     pendingDuoGameIds,
+    sameRiotId,
     sessionVerdict,
 } from "@draftgap/core/src/duo/duo";
 import { LcuGame } from "@draftgap/core/src/focus/lcu-games";
@@ -30,8 +33,10 @@ import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
 import { LolSummonerSummoner } from "../types/Lcu";
+import { RUSH_PRESET } from "./duoPreset";
 import {
     getCurrentSummoner,
+    getFriends,
     getMatch,
     getMatchHistory,
     getRankedStats,
@@ -248,10 +253,64 @@ export function createDuoContext() {
         }
     }
 
+    /** Set when the preset's partner was found nowhere yet. */
+    const [presetMissing, setPresetMissing] = createSignal(false);
+    // Games already searched for the preset's partner, not read again
+    const searched = new Set<number>();
+
+    /** The preset's partner: in the friend list, or in the last games. */
+    async function findPresetPartner() {
+        try {
+            const friend = findFriend(await getFriends(), RUSH_PRESET.partner);
+            if (friend) return friend;
+        } catch (e) {
+            logError("duo-friends", e);
+        }
+        const history = (await getMatchHistory(0, 19))?.games?.games ?? [];
+        for (const g of history) {
+            if (!g.gameId || searched.has(g.gameId)) continue;
+            searched.add(g.gameId);
+            const game = await getMatch(g.gameId);
+            const found = game && findPlayer(game, RUSH_PRESET.partner);
+            if (found) return found;
+        }
+        return undefined;
+    }
+
+    /**
+     * On the preset's account, sets the duo up by itself, unless it already
+     * is on this account (the preset's, or one chosen on the setup screen).
+     * Returns whether it did: the new duo then syncs on its own.
+     */
+    async function applyPreset() {
+        try {
+            const account = await myAccount();
+            if (!sameRiotId(account.name, RUSH_PRESET.me)) return false;
+            const current = setup();
+            if (current?.me?.puuid === account.puuid) return false;
+            const partner = await findPresetPartner();
+            setPresetMissing(!partner);
+            if (!partner) return false;
+            const samePartner = current?.partner.puuid === partner.puuid;
+            await start({
+                partner,
+                myRole: RUSH_PRESET.myRole,
+                partnerRole: RUSH_PRESET.partnerRole,
+                since: samePartner ? current!.since : defaultSince(),
+            });
+            return true;
+        } catch (e) {
+            logError("duo-preset", e);
+            return false;
+        }
+    }
+
     /** Reads the new games played together, and both players' rank. */
     async function sync() {
+        if (!isDesktop || syncing()) return;
+        if (await applyPreset()) return;
         const current = setup();
-        if (!isDesktop || !current || syncing()) return;
+        if (!current) return;
         setSyncing(true);
         setSyncError(undefined);
         try {
@@ -390,6 +449,8 @@ export function createDuoContext() {
         /** The account logged in now, if the client is. */
         account: () => accountOf(currentSummoner),
         otherAccount,
+        preset: RUSH_PRESET,
+        presetMissing,
     };
 
     const debug = ((window as any).DRAFTGAP_DEBUG ??= {});

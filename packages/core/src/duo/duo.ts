@@ -17,7 +17,6 @@ import { PriorGames } from "../risk/risk-level";
 /** Ranked solo/duo: the queue a rush is played in. */
 export const SOLO_DUO_QUEUE = 420;
 /** Ranked queues where a duo partner can be found, flex included. */
-const RANKED_QUEUES = new Set([420, 440]);
 
 export type DuoPlayerLine = {
     championKey: string;
@@ -115,16 +114,59 @@ export function parseDuoGame(
     };
 }
 
+/** Riot IDs match whatever the case, and the spaces around the tag. */
+export function sameRiotId(a: string, b: string) {
+    const norm = (id: string) =>
+        id
+            .trim()
+            .toLowerCase()
+            .replace(/\s*#\s*/, "#");
+    return norm(a) === norm(b);
+}
+
+/** A player of a game, found by Riot ID: their puuid, for a duo given by name. */
+export function findPlayer(
+    game: LcuGame,
+    riotId: string,
+): DuoPlayer | undefined {
+    for (const identity of game.participantIdentities ?? []) {
+        const puuid = identity.player?.puuid;
+        const name = playerName(identity);
+        if (puuid && sameRiotId(name, riotId)) return { puuid, name };
+    }
+    return undefined;
+}
+
+/** A friend of the client's friend list, found by Riot ID. */
+export function findFriend(
+    friends: unknown,
+    riotId: string,
+): DuoPlayer | undefined {
+    if (!Array.isArray(friends)) return undefined;
+    for (const friend of friends as {
+        puuid?: string;
+        gameName?: string;
+        gameTag?: string;
+    }[]) {
+        if (!friend?.puuid || !friend.gameName) continue;
+        const name = friend.gameTag
+            ? `${friend.gameName}#${friend.gameTag}`
+            : friend.gameName;
+        if (sameRiotId(name, riotId)) return { puuid: friend.puuid, name };
+    }
+    return undefined;
+}
+
 export type Ally = DuoPlayer & { games: number; lastPlayed: number };
 
 /**
- * The players found on your team more than once in these games: a duo
- * partner shows up game after game, a random ally once.
+ * The players found on your team more than once in these games, whatever
+ * the queue: a duo partner shows up game after game, a random ally once,
+ * and two accounts under level 30 only play normals together.
  */
 export function frequentAllies(games: LcuGame[], myPuuid: string): Ally[] {
     const allies = new Map<string, Ally>();
     for (const game of games) {
-        if (!RANKED_QUEUES.has(game.queueId ?? -1)) continue;
         const me = participantOf(game, myPuuid);
         if (!me) continue;
         for (const identity of game.participantIdentities ?? []) {

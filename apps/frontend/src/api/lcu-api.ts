@@ -92,6 +92,11 @@ export async function getRankedStats(puuid: string): Promise<unknown> {
     return await invoke("get_ranked_stats", { puuid });
 }
 
+/** The client's friend list; read by `findFriend`. */
+export async function getFriends(): Promise<unknown> {
+    return await invoke("get_friends");
+}
+
 /** One full game, with all ten participants. */
 export async function getMatch(gameId: number): Promise<LcuGame | null> {
     return (await invoke("get_match", { gameId })) as LcuGame | null;
