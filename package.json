@@ -1,6 +1,6 @@
 {
     "name": "draftgap",
-    "version": "3.4.3",
+    "version": "3.4.4",
     "workspaces": [
         "packages/*",
         "apps/*"
