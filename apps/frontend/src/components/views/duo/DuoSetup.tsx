@@ -8,6 +8,7 @@ import { LoadingIcon } from "../../icons/LoadingIcon";
 import { Button } from "../../common/Button";
 import { cn } from "../../../utils/style";
 import { fromDateInput, toDateInput } from "./format";
+import duoEmblem from "../../../assets/duo-emblem.png";
 
 const ROLE_ORDER = [
     Role.Top,
@@ -78,9 +79,17 @@ export function DuoSetup(props: { onDone?: () => void }) {
 
             <div class="relative flex max-w-3xl flex-col gap-8">
                 <div>
-                    <h2 class="font-header text-5xl uppercase leading-none">
-                        Rush Master <span class="text-[#c06be6]">en duo</span>
-                    </h2>
+                    <div class="flex items-center gap-4">
+                        <img
+                            src={duoEmblem}
+                            alt=""
+                            class="h-14 w-14 shrink-0 drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]"
+                        />
+                        <h2 class="font-header text-5xl uppercase leading-none">
+                            Rush Master{" "}
+                            <span class="text-[#c06be6]">en duo</span>
+                        </h2>
+                    </div>
                     <p class="mt-3 text-lg text-neutral-300">
                         Choisis ton duo : la page suit vos parties ensemble,
                         classées et normales, vos rangs et vos sessions, toute

@@ -40,6 +40,7 @@ import { cn } from "../../../utils/style";
 import { DuoSetup } from "./DuoSetup";
 import { Synergy } from "./DuoSynergy";
 import { GameAnalysis } from "./DuoGameAnalysis";
+import duoEmblem from "../../../assets/duo-emblem.png";
 import {
     Icon,
     PairIcons,
@@ -157,7 +158,12 @@ function Hero(props: { onEdit: () => void }) {
             <div class="relative flex flex-col gap-6 p-6 pt-5">
                 <div class="flex flex-wrap items-center justify-between gap-4">
                     <div class="flex flex-wrap items-center gap-4">
-                        <span class="font-header text-lg uppercase tracking-[0.2em] text-neutral-300">
+                        <span class="flex items-center gap-2.5 font-header text-lg uppercase tracking-[0.2em] text-neutral-300">
+                            <img
+                                src={duoEmblem}
+                                alt=""
+                                class="h-8 w-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
+                            />
                             Rush Master
                         </span>
                         <Show when={duo.normalGames().length}>

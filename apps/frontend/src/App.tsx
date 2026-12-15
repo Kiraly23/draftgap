@@ -47,6 +47,7 @@ import LiveGameView from "./components/views/live/LiveGameView";
 import DuoView from "./components/views/duo/DuoView";
 import { championName } from "./utils/i18n";
 import { CrashScreen } from "./components/common/CrashScreen";
+import logo from "./assets/logo.png";
 
 const App: Component = () => {
     const { config } = useUser();
@@ -306,9 +307,16 @@ const App: Component = () => {
                 <FAQDialog />
             </Dialog>
             <header class="bg-primary px-1 py-0 border-b-2 border-neutral-700 flex justify-between">
-                <h1 class="text-4xl sm:text-5xl mr-2 ml-1 mt-1 mb-[0.4rem] font-semibold tracking-wide">
-                    DRAFTGAP
-                </h1>
+                <div class="flex items-center gap-2 ml-1">
+                    <img
+                        src={logo}
+                        alt=""
+                        class="h-9 w-9 sm:h-11 sm:w-11 shrink-0"
+                    />
+                    <h1 class="text-4xl sm:text-5xl mr-2 mt-1 mb-[0.4rem] font-semibold tracking-wide">
+                        DRAFTGAP
+                    </h1>
+                </div>
                 <div class="flex items-center gap-4">
                     <Show when={isDesktop}>
                         <DatasetSyncButton />
