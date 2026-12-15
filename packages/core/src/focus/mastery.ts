@@ -20,7 +20,24 @@ export type FocusGame = {
     partnerKey?: string;
     /** Your lead over the enemy in your role at 15 minutes. */
     at15?: LaneLead;
+    /** Your own lane up to 15 minutes. Absent without a timeline. */
+    early?: EarlyLane;
+    /**
+     * Which version of the parsing produced the game, to read the older ones
+     * again when a field is added. Absent on the first version.
+     */
+    version?: number;
 };
+
+/** Up to 15 minutes, or the end of a game that stopped before. */
+export type EarlyLane = {
+    deaths: number;
+    /** Kills and assists. */
+    takedowns: number;
+};
+
+/** Bumped whenever a game logged before would be missing a field. */
+export const FOCUS_GAME_VERSION = 2;
 
 /** What the average player of the champion manages in lane at 15 minutes. */
 export type LaneBenchmark = {
@@ -68,7 +85,7 @@ export type FocusMastery = {
      * those and of the other bottom role's, kept apart in `laneMates`.
      */
     coverage: Coverage & { laneMates?: Coverage };
-    /** Absent until a game has the lane at 15 minutes. */
+    /** Absent until a game on the champion has the lane at 15 minutes. */
     level?: {
         metric: LaneMetric;
         /**
@@ -76,11 +93,28 @@ export type FocusMastery = {
          * "opponent" when only against the opponent in front of you.
          */
         reference: "benchmark" | "opponent";
-        /** Share of games at or above the reference. */
+        /** Chance that your true margin is above the reference: the score. */
         share: number;
+        /** Games on this champion with the lane at 15 minutes. */
         games: number;
-        /** How far above (or below) the reference you are, on average. */
-        averageMargin: number;
+        /**
+         * Your margin over the reference on this champion, its games pulled
+         * toward what you do on the role's other champions.
+         */
+        margin: number;
+        /** One standard error either side of `margin`. */
+        spread: number;
+        /** The plain mean over this champion's games. */
+        rawMargin: number;
+        /** What the estimate starts from: your other champions in the role. */
+        prior: { margin: number; games: number };
+    };
+    /** Deaths before 15 minutes, estimated the same way. Not in the rate. */
+    deaths?: {
+        perGame: number;
+        rawPerGame: number;
+        games: number;
+        prior?: { perGame: number; games: number };
     };
 };
 
@@ -95,6 +129,26 @@ const MIN_OPPONENT_SHARE = 0.005;
  * against, and the champion's overall figure is used instead.
  */
 export const MIN_BENCHMARK_GAMES = 200;
+
+/**
+ * How many games your other champions in the role are worth in a champion's
+ * estimate. A lane at 15 minutes swings by about 20 creeps from one game to the
+ * next, so one or two games say little: until a champion has a handful of its
+ * own, it is assumed to be played like the others. Past that, its own games
+ * take over.
+ */
+export const PRIOR_GAMES = 5;
+
+/**
+ * How much one game's margin varies around the player's true level, used
+ * until there are enough games to measure it. On 25 bottom-lane games of one
+ * player, the creep margin at 15 minutes varied by 19 and the XP margin, the
+ * solo lanes' metric, by about 700.
+ */
+const DEFAULT_GAME_SPREAD: Record<LaneMetric, number> = { cs: 19, xp: 700 };
+
+/** Below this many games in the role, their spread is too rough to use. */
+const MIN_SPREAD_GAMES = 8;
 
 /**
  * How often each opponent comes up for the focus champion, as a share of its
@@ -156,10 +210,17 @@ function coverageOf(
  * - coverage: the lane opponents you have faced, weighted by how often they
  *   come up — learning the bad matchups is part of the point. In the bottom
  *   lane, the enemy supports count as much as the enemy ADCs.
- * - level: how often your lane holds up at 15 minutes, on the metric of your
- *   role. Against the average player in that matchup when that benchmark is
- *   available; otherwise against the opponent in front of you, a lower bar
+ * - level: the chance that your lane holds up at 15 minutes on the metric of
+ *   your role. Against the average player in that matchup when that benchmark
+ *   is available; otherwise against the opponent in front of you, a lower bar
  *   that ignores how hard the matchup is, but needs nothing from outside.
+ *
+ * A pool is rarely played evenly: on 25 games, one ADC had played 15
+ * champions, none more than three times. Judged on its own games alone, a
+ * champion went from 0% to 100% on a margin of two creeps. So the level is an
+ * estimate that starts from the role's other champions (`roleGames`) and
+ * moves toward the champion's own games as they come, with its margin of
+ * error, rather than a share of games won.
  */
 export function computeFocusMastery(
     games: FocusGame[],
@@ -169,11 +230,17 @@ export function computeFocusMastery(
         targetGames = 65,
         metric = "xp",
         laneMateShares,
+        roleGames = [],
     }: {
         targetGames?: number;
         metric?: LaneMetric;
         /** For the bottom lane: how often each enemy of the other role comes up. */
         laneMateShares?: Record<string, number>;
+        /**
+         * Your games in the role on any champion. Those on other champions
+         * are what this one's estimate starts from.
+         */
+        roleGames?: FocusGame[];
     } = {},
 ): FocusMastery {
     const volume = {
@@ -197,11 +264,18 @@ export function computeFocusMastery(
         : undefined;
     const coverage = {
         ...primary,
-        share: laneMates ? (primary.share + laneMates.share) / 2 : primary.share,
+        share: laneMates
+            ? (primary.share + laneMates.share) / 2
+            : primary.share,
         laneMates,
     };
 
-    const level = laneLevel(games, benchmark, metric);
+    const own = new Set(games.map((g) => g.gameId));
+    const others = roleGames.filter(
+        (g) => !own.has(g.gameId) && g.role === games[0]?.role,
+    );
+    const level = laneLevel(games, others, benchmark, metric);
+    const deaths = earlyDeaths(games, others);
 
     const components = [volume.share, coverage.share];
     if (level) components.push(level.share);
@@ -211,20 +285,48 @@ export function computeFocusMastery(
         volume,
         coverage,
         level,
+        deaths,
     };
 }
 
-function laneLevel(
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+/**
+ * The mean of `values`, with `prior` counted as `PRIOR_GAMES` more games: a
+ * normal estimate with a normal prior, the prior being worth that many games.
+ */
+function shrunkMean(values: number[], prior: number) {
+    return (sum(values) + PRIOR_GAMES * prior) / (values.length + PRIOR_GAMES);
+}
+
+/** The chance that a normal variable of this mean and spread is above 0. */
+export function chanceAboveZero(mean: number, spread: number) {
+    if (spread <= 0) return mean > 0 ? 1 : mean < 0 ? 0 : 0.5;
+    return normalCdf(mean / spread);
+}
+
+/** Abramowitz and Stegun 7.1.26, within 1.5e-7 everywhere. */
+function normalCdf(z: number) {
+    const x = Math.abs(z) / Math.SQRT2;
+    const t = 1 / (1 + 0.3275911 * x);
+    const poly =
+        t *
+        (0.254829592 +
+            t *
+                (-0.284496736 +
+                    t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    const erf = 1 - poly * Math.exp(-x * x);
+    return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+}
+
+/** Each game's margin over its reference, for the games with the lane at 15. */
+function laneMargins(
     games: FocusGame[],
     benchmark: LaneBenchmark | undefined,
     metric: LaneMetric,
-): FocusMastery["level"] {
-    let atLevel = 0;
-    let counted = 0;
-    let margin = 0;
-
-    for (const game of games) {
-        if (!game.at15) continue;
+) {
+    return games.flatMap((game) => {
+        if (!game.at15) return [];
 
         let reference = 0;
         if (benchmark) {
@@ -237,19 +339,67 @@ function laneLevel(
                     : benchmark.overall
             )[metric];
         }
+        return [game.at15[metric] - reference];
+    });
+}
 
-        counted++;
-        if (game.at15[metric] >= reference) atLevel++;
-        margin += game.at15[metric] - reference;
+function laneLevel(
+    games: FocusGame[],
+    others: FocusGame[],
+    benchmark: LaneBenchmark | undefined,
+    metric: LaneMetric,
+): FocusMastery["level"] {
+    const own = laneMargins(games, benchmark, metric);
+    if (own.length === 0) return undefined;
+    const rest = laneMargins(others, benchmark, metric);
+
+    // The other champions' mean is itself pulled toward the reference, so a
+    // role played twice does not set the bar for everything after
+    const prior = rest.length ? shrunkMean(rest, 0) : 0;
+    const margin = shrunkMean(own, prior);
+
+    const all = [...own, ...rest];
+    let gameSpread = DEFAULT_GAME_SPREAD[metric];
+    if (all.length >= MIN_SPREAD_GAMES) {
+        const mean = sum(all) / all.length;
+        gameSpread = Math.sqrt(
+            sum(all.map((m) => (m - mean) ** 2)) / (all.length - 1),
+        );
     }
-
-    if (counted === 0) return undefined;
+    const spread = gameSpread / Math.sqrt(own.length + PRIOR_GAMES);
 
     return {
         metric,
         reference: benchmark ? "benchmark" : "opponent",
-        share: atLevel / counted,
-        games: counted,
-        averageMargin: margin / counted,
+        share: chanceAboveZero(margin, spread),
+        games: own.length,
+        margin,
+        spread,
+        rawMargin: sum(own) / own.length,
+        prior: { margin: prior, games: rest.length },
+    };
+}
+
+function earlyDeaths(
+    games: FocusGame[],
+    others: FocusGame[],
+): FocusMastery["deaths"] {
+    const deathsOf = (list: FocusGame[]) =>
+        list.flatMap((g) => (g.early ? [g.early.deaths] : []));
+
+    const own = deathsOf(games);
+    if (own.length === 0) return undefined;
+    const rest = deathsOf(others);
+    const rawPerGame = sum(own) / own.length;
+
+    if (rest.length === 0) {
+        return { perGame: rawPerGame, rawPerGame, games: own.length };
+    }
+    const prior = sum(rest) / rest.length;
+    return {
+        perGame: shrunkMean(own, prior),
+        rawPerGame,
+        games: own.length,
+        prior: { perGame: prior, games: rest.length },
     };
 }

@@ -1,6 +1,6 @@
 import { Role } from "../models/Role";
 import { FocusChampion, lanePartnerRole } from "./focus-analysis";
-import { FocusGame, LaneLead } from "./mastery";
+import { EarlyLane, FOCUS_GAME_VERSION, FocusGame, LaneLead } from "./mastery";
 
 /**
  * The slice of the client's match history the focus needs, in the older match
@@ -278,6 +278,30 @@ function leadAt15(
     };
 }
 
+const EARLY_MS = 15 * 60 * 1000;
+
+/** Deaths and takedowns before 15 minutes, from the timeline's kills. */
+function earlyLane(
+    timeline: LcuTimeline | undefined,
+    meId: number,
+): EarlyLane | undefined {
+    if (!timeline?.frames?.length) return undefined;
+
+    const kills = timeline.frames
+        .flatMap((f) => f.events ?? [])
+        .filter(
+            (e) => e.type === "CHAMPION_KILL" && (e.timestamp ?? 0) < EARLY_MS,
+        );
+    return {
+        deaths: kills.filter((e) => e.victimId === meId).length,
+        takedowns: kills.filter(
+            (e) =>
+                e.killerId === meId ||
+                (e.assistingParticipantIds ?? []).includes(meId),
+        ).length,
+    };
+}
+
 /**
  * One full game turned into a focus game, against whoever held the same
  * position on the other team. In the bottom lane, the other two players of
@@ -296,7 +320,45 @@ export function parseFocusGame(
     focus: FocusChampion,
 ): FocusGame | undefined {
     const me = findMe(game, puuid);
-    if (!me || me.participantId === undefined) return undefined;
+    if (!me) return undefined;
+    return focusGameOf(game, timeline, me, focus);
+}
+
+/**
+ * A game logged by an older version, read again for the fields added since.
+ * The account it was played on may not be the one logged in now, so the
+ * player is found by champion rather than by account: in a blind pick both
+ * teams can play it, and the result tells the two apart.
+ *
+ * Returns undefined when the player cannot be told, or no longer reads as
+ * the focus.
+ */
+export function reparseFocusGame(
+    previous: FocusGame,
+    game: LcuGame,
+    timeline: LcuTimeline | undefined,
+): FocusGame | undefined {
+    const players = (game.participants ?? []).filter(
+        (p) => String(p.championId) === previous.championKey,
+    );
+    const me =
+        players.length > 1
+            ? players.find((p) => (p.stats?.win ?? false) === previous.win)
+            : players[0];
+    if (!me) return undefined;
+
+    const parsed = focusGameOf(game, timeline, me, previous);
+    // The champion read back is only trusted where it agrees on the lane
+    return parsed?.opponentKey === previous.opponentKey ? parsed : undefined;
+}
+
+function focusGameOf(
+    game: LcuGame,
+    timeline: LcuTimeline | undefined,
+    me: LcuParticipant,
+    focus: FocusChampion,
+): FocusGame | undefined {
+    if (me.participantId === undefined) return undefined;
     if (String(me.championId) !== focus.championKey) return undefined;
 
     const positions = assignPositions(game, timeline);
@@ -334,5 +396,7 @@ export function parseFocusGame(
             opponent?.participantId !== undefined
                 ? leadAt15(timeline, me.participantId, opponent.participantId)
                 : undefined,
+        early: earlyLane(timeline, me.participantId),
+        version: FOCUS_GAME_VERSION,
     };
 }

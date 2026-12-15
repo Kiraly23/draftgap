@@ -18,6 +18,7 @@ import {
 } from "@draftgap/core/src/focus/focus-analysis";
 import {
     computeFocusMastery,
+    FOCUS_GAME_VERSION,
     FocusGame,
     LaneBenchmark,
     laneMetricFor,
@@ -26,6 +27,7 @@ import {
 import {
     parseFocusGame,
     pendingFocusGameIds,
+    reparseFocusGame,
 } from "@draftgap/core/src/focus/lcu-games";
 import {
     DPM_LANE_BY_ROLE,
@@ -65,6 +67,13 @@ const DPM_CACHE_MS = 12 * 60 * 60 * 1000;
  * and the previous one says more.
  */
 const MIN_PATCH_GAMES = 5000;
+
+/**
+ * Games logged by an older version, read again per sync for the fields added
+ * since. Two requests each: a whole log is caught up in one or two syncs
+ * without holding the first one up for long.
+ */
+const REREADS_PER_SYNC = 30;
 
 /**
  * The focus games found so far, by game id.
@@ -137,6 +146,8 @@ export function createFocusContext() {
         rejected.set(id, known);
         return known;
     }
+    // Old games the client could not serve this session, not asked again
+    const unreadable = new Set<number>();
 
     /** Every champion focused so far, the current one included. */
     const focusPool = createMemo(() => {
@@ -313,6 +324,31 @@ export function createFocusContext() {
                 }
             }
 
+            const stale = Object.values(log)
+                .filter(
+                    (game) =>
+                        (game.version ?? 1) < FOCUS_GAME_VERSION &&
+                        !unreadable.has(game.gameId),
+                )
+                .sort((a, b) => b.playedAt - a.playedAt)
+                .slice(0, REREADS_PER_SYNC);
+            for (const previous of stale) {
+                const entry =
+                    fetched.get(previous.gameId) ??
+                    (await fetchGame(previous.gameId).catch(() => undefined));
+                if (!entry) {
+                    unreadable.add(previous.gameId);
+                    continue;
+                }
+                // A game that no longer reads the same keeps what it had,
+                // marked as read so it is not fetched again
+                log[previous.gameId] = reparseFocusGame(
+                    previous,
+                    entry.game,
+                    entry.timeline,
+                ) ?? { ...previous, version: FOCUS_GAME_VERSION };
+            }
+
             setGameLog(log);
             setLastSync(Date.now());
         } catch (e) {
@@ -470,27 +506,83 @@ export function createFocusContext() {
         );
     });
 
-    const mastery = createMemo(() => {
-        const focus = config.focus;
-        if (!focus || !isLoaded()) return undefined;
+    /** Every logged game in a role, whatever the champion. */
+    const roleGames = (role: Role) =>
+        Object.values(gameLog()).filter((game) => game.role === role);
 
+    function masteryOf(
+        focus: FocusChampion & { targetGames: number },
+        games: FocusGame[],
+        benchmark: LaneBenchmark | undefined,
+    ) {
         // In the bottom lane the enemy of the other bottom role is half the
         // lane, so meeting the supports counts as much as meeting the ADCs
         const partnerRole = lanePartnerRole(focus.role);
 
         return computeFocusMastery(
-            focusGames(),
+            games,
             laneOpponentShares(dataset30Days()!, focus),
-            laneBenchmark(),
+            benchmark,
             {
                 targetGames: focus.targetGames,
                 metric: laneMetricFor(focus.role),
                 laneMateShares:
                     partnerRole === undefined
                         ? undefined
-                        : laneOpponentShares(dataset30Days()!, focus, partnerRole),
+                        : laneOpponentShares(
+                              dataset30Days()!,
+                              focus,
+                              partnerRole,
+                          ),
+                roleGames: roleGames(focus.role),
             },
         );
+    }
+
+    const mastery = createMemo(() => {
+        const focus = config.focus;
+        if (!focus || !isLoaded()) return undefined;
+
+        return masteryOf(focus, focusGames(), laneBenchmark());
+    });
+
+    /**
+     * Every champion played in the focus role, the best mastered first. Only
+     * the current focus has the dpm.lol benchmark, fetched for it alone: the
+     * others are judged against the opponent in front.
+     */
+    const poolMastery = createMemo(() => {
+        const focus = config.focus;
+        if (!focus || !isLoaded()) return [];
+        const current = focusId(focus);
+        const log = Object.values(gameLog());
+
+        return focusPool()
+            .filter((entry) => entry.role === focus.role)
+            .flatMap((entry) => {
+                const games = log
+                    .filter(
+                        (game) =>
+                            game.championKey === entry.championKey &&
+                            game.role === entry.role &&
+                            game.playedAt >= entry.startedAt,
+                    )
+                    .sort((a, b) => b.playedAt - a.playedAt);
+                if (games.length === 0) return [];
+
+                const isCurrent = focusId(entry) === current;
+                return [
+                    {
+                        focus: entry,
+                        isCurrent,
+                        wins: games.filter((g) => g.win).length,
+                        mastery: isCurrent
+                            ? mastery()!
+                            : masteryOf(entry, games, undefined),
+                    },
+                ];
+            })
+            .sort((a, b) => b.mastery.rate - a.mastery.rate);
     });
 
     /**
@@ -527,6 +619,7 @@ export function createFocusContext() {
         otherFocuses,
         focusAnalysis,
         mastery,
+        poolMastery,
         focusGames,
         laneBenchmark,
         benchmarkLoading: () => benchmark.loading,

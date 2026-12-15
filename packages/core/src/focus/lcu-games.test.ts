@@ -7,7 +7,9 @@ import {
     LcuTimeline,
     parseFocusGame,
     pendingFocusGameIds,
+    reparseFocusGame,
 } from "./lcu-games";
+import { FOCUS_GAME_VERSION } from "./mastery";
 
 const ME = "me-puuid";
 const SMITE = 11;
@@ -227,6 +229,114 @@ describe("parseFocusGame", () => {
 
         expect(parsed.opponentKey).toBe("122");
         expect(parsed.at15).toBeUndefined();
+    });
+});
+
+/** Kills put into the timeline's frame of their minute. */
+function withKills(
+    timeline: LcuTimeline,
+    kills: {
+        minute: number;
+        killer: number;
+        victim: number;
+        assists?: number[];
+    }[],
+): LcuTimeline {
+    return {
+        frames: timeline.frames!.map((frame, minute) => ({
+            ...frame,
+            events: kills
+                .filter((k) => k.minute === minute)
+                .map((k) => ({
+                    type: "CHAMPION_KILL",
+                    timestamp: k.minute * 60000 + 20000,
+                    killerId: k.killer,
+                    victimId: k.victim,
+                    assistingParticipantIds: k.assists ?? [],
+                })),
+        })),
+    };
+}
+
+describe("parseFocusGame early lane", () => {
+    it("counts deaths and takedowns before 15 minutes only", () => {
+        const timeline = withKills(createTimeline(), [
+            { minute: 3, killer: 6, victim: 1 },
+            { minute: 7, killer: 1, victim: 6 },
+            { minute: 9, killer: 2, victim: 7, assists: [1] },
+            { minute: 12, killer: 7, victim: 1, assists: [6] },
+            // After 15: not the lane any more
+            { minute: 16, killer: 6, victim: 1 },
+        ]);
+
+        const parsed = parseFocusGame(createGame(), timeline, ME, focus)!;
+
+        expect(parsed.early).toEqual({ deaths: 2, takedowns: 2 });
+        expect(parsed.version).toBe(FOCUS_GAME_VERSION);
+    });
+
+    it("leaves it out without a timeline", () => {
+        const parsed = parseFocusGame(createGame(), undefined, ME, focus)!;
+
+        expect(parsed.early).toBeUndefined();
+    });
+});
+
+describe("reparseFocusGame", () => {
+    const timeline = withKills(createTimeline(), [
+        { minute: 5, killer: 6, victim: 1 },
+    ]);
+    const previous = {
+        gameId: 1,
+        championKey: "266",
+        role: Role.Top,
+        playedAt: 1_000,
+        win: true,
+        opponentKey: "122",
+        at15: { gold: 300, xp: 300, cs: 0 },
+    };
+
+    it("reads an old game again on another account", () => {
+        // The account logged in now played none of these seats
+        const game = createGame(SEATS, {
+            participantIdentities: SEATS.map((seat) => ({
+                participantId: seat.id,
+                player: { puuid: `player-${seat.id}` },
+            })),
+        });
+
+        const parsed = reparseFocusGame(previous, game, timeline)!;
+
+        expect(parsed.early).toEqual({ deaths: 1, takedowns: 0 });
+        expect(parsed.opponentKey).toBe("122");
+        expect(parsed.version).toBe(FOCUS_GAME_VERSION);
+    });
+
+    it("tells the two sides of a blind-pick mirror apart by the result", () => {
+        // The enemy top laner is Aatrox too, and lost
+        const seats = SEATS.map((seat) =>
+            seat.id === 6 ? { ...seat, champion: 266 } : seat,
+        );
+
+        const parsed = reparseFocusGame(
+            { ...previous, opponentKey: "266" },
+            createGame(seats),
+            withKills(createTimeline(seats), [
+                { minute: 5, killer: 6, victim: 1 },
+            ]),
+        )!;
+
+        expect(parsed.early).toEqual({ deaths: 1, takedowns: 0 });
+    });
+
+    it("gives up on a game that no longer reads as the same lane", () => {
+        expect(
+            reparseFocusGame(
+                { ...previous, opponentKey: "999" },
+                createGame(),
+                timeline,
+            ),
+        ).toBeUndefined();
     });
 });
 

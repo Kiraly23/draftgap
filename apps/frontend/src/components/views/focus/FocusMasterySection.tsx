@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, JSXElement, Show } from "solid-js";
 import { formatDistance } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useFocus } from "../../../contexts/FocusContext";
@@ -10,12 +10,72 @@ import { ChampionIcon } from "../../icons/ChampionIcon";
 import { Button } from "../../common/Button";
 import { FocusBlock, Muted } from "./FocusGameSection";
 import { directionClass, percent, signed } from "./format";
-import { LaneMetric } from "@draftgap/core/src/focus/mastery";
+import {
+    FocusMastery,
+    LaneMetric,
+    PRIOR_GAMES,
+} from "@draftgap/core/src/focus/mastery";
 
-const METRIC_UNIT: Record<LaneMetric, string> = { xp: "XP", cs: "sbires" };
+export const METRIC_UNIT: Record<LaneMetric, string> = {
+    xp: "XP",
+    cs: "sbires",
+};
+
+/** Decimals worth showing for a margin on each metric. */
+export const METRIC_DIGITS: Record<LaneMetric, number> = { xp: 0, cs: 1 };
 
 /** A swing smaller than this at 15 minutes is noise, not a lead. */
 const METRIC_NOISE: Record<LaneMetric, number> = { xp: 50, cs: 3 };
+
+/** Text colour for a chance of being ahead: only a clear one is coloured. */
+export function chanceClass(share: number) {
+    if (share >= 0.7) return "text-winrate-good";
+    if (share <= 0.3) return "text-winrate-shiggo";
+    return "text-neutral-300";
+}
+
+/**
+ * The lane estimate on an axis centred on the reference: the dot is the
+ * estimate, the band one margin of error either side.
+ */
+function EstimateBar(props: { margin: number; spread: number }) {
+    // Wide enough for the band, and never so narrow that noise looks large
+    const scale = () =>
+        Math.max(Math.abs(props.margin) + 2 * props.spread, 4 * props.spread);
+    const at = (value: number) =>
+        50 + 50 * Math.max(-1, Math.min(1, value / scale()));
+    const tone = () =>
+        props.margin - props.spread > 0
+            ? "bg-green-400"
+            : props.margin + props.spread < 0
+              ? "bg-red-400"
+              : "bg-neutral-300";
+
+    return (
+        <div class="flex flex-col gap-0.5">
+            <div class="relative h-4">
+                <div class="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-neutral-800" />
+                <div class="absolute left-1/2 top-0 h-full w-px bg-neutral-400" />
+                <div
+                    class={`absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full opacity-50 ${tone()}`}
+                    style={{
+                        left: `${at(props.margin - props.spread)}%`,
+                        width: `${at(props.margin + props.spread) - at(props.margin - props.spread)}%`,
+                    }}
+                />
+                <div
+                    class={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full ${tone()}`}
+                    style={{ left: `${at(props.margin)}%` }}
+                />
+            </div>
+            <div class="flex justify-between text-[10px] uppercase text-neutral-500">
+                <span>derrière</span>
+                <span>égalité</span>
+                <span>devant</span>
+            </div>
+        </div>
+    );
+}
 
 function MissingList(props: {
     missing: { championKey: string; share: number }[];
@@ -47,6 +107,7 @@ function Component(props: {
     label: string;
     share?: number;
     detail: string;
+    children?: JSXElement;
 }) {
     return (
         <div class="flex flex-col gap-1">
@@ -65,6 +126,7 @@ function Component(props: {
                 />
             </div>
             <span class="text-sm text-neutral-500">{props.detail}</span>
+            {props.children}
         </div>
     );
 }
@@ -96,19 +158,28 @@ export function FocusMasterySection() {
         return "Il faut une partie où le client a gardé la lane à 15 minutes.";
     };
 
-    const levelDetail = (level: {
-        metric: LaneMetric;
-        reference: "benchmark" | "opponent";
-        games: number;
-        averageMargin: number;
-    }) => {
+    const levelDetail = (level: NonNullable<FocusMastery["level"]>) => {
         const unit = METRIC_UNIT[level.metric];
-        const margin = `écart moyen ${signed(level.averageMargin, level.metric === "cs" ? 1 : 0)} ${unit}`;
         const against =
             level.reference === "benchmark"
-                ? `égale la moyenne ${config.eloBracket === "master_plus" ? "Master+" : "Émeraude+"} du matchup`
-                : "dépasse ton adversaire direct";
-        return `Parties où ton avance de ${unit} à 15 min ${against} (${level.games} parties, ${margin})`;
+                ? `la moyenne ${config.eloBracket === "master_plus" ? "Master+" : "Émeraude+"} du matchup`
+                : "ton adversaire direct";
+        return `Chances d'être devant ${against} en ${unit} à 15 min`;
+    };
+
+    const focusName = () => {
+        const focus = config.focus;
+        return focus ? name(focus.championKey) : "";
+    };
+
+    /** Where the estimate comes from: this champion, and the role's others. */
+    const levelSources = (level: NonNullable<FocusMastery["level"]>) => {
+        const digits = METRIC_DIGITS[level.metric];
+        const own = `${focusName()} : ${signed(level.rawMargin, digits)} sur ${level.games} partie${level.games > 1 ? "s" : ""}`;
+        if (level.prior.games === 0) {
+            return `${own}. Tant qu'il y a peu de parties, l'estimation reste près de l'égalité.`;
+        }
+        return `${own} · tes autres champions : ${signed(level.prior.margin, digits)} sur ${level.prior.games} parties, qui comptent pour ${PRIOR_GAMES} dans l'estimation`;
     };
 
     const coverageDetail = () => {
@@ -161,7 +232,68 @@ export function FocusMasterySection() {
                                         label="Niveau en lane"
                                         share={level().share}
                                         detail={levelDetail(level())}
-                                    />
+                                    >
+                                        <div class="mt-1 flex items-center gap-3">
+                                            <div class="flex-1">
+                                                <EstimateBar
+                                                    margin={level().margin}
+                                                    spread={level().spread}
+                                                />
+                                            </div>
+                                            <span class="text-sm whitespace-nowrap">
+                                                {signed(
+                                                    level().margin,
+                                                    METRIC_DIGITS[
+                                                        level().metric
+                                                    ],
+                                                )}{" "}
+                                                <span class="text-neutral-500">
+                                                    ±
+                                                    {level().spread.toFixed(
+                                                        METRIC_DIGITS[
+                                                            level().metric
+                                                        ],
+                                                    )}{" "}
+                                                    {
+                                                        METRIC_UNIT[
+                                                            level().metric
+                                                        ]
+                                                    }
+                                                </span>
+                                            </span>
+                                        </div>
+                                        <span class="text-xs text-neutral-500">
+                                            {levelSources(level())}
+                                        </span>
+                                    </Component>
+                                )}
+                            </Show>
+                            <Show when={m().deaths}>
+                                {(deaths) => (
+                                    <div class="flex flex-col gap-1">
+                                        <div class="flex justify-between items-baseline">
+                                            <span class="uppercase text-sm text-neutral-300">
+                                                Morts avant 15 min
+                                            </span>
+                                            <span class="text-lg">
+                                                {deaths().perGame.toFixed(1)}
+                                                <span class="text-sm text-neutral-500">
+                                                    {" "}
+                                                    par partie
+                                                </span>
+                                            </span>
+                                        </div>
+                                        <span class="text-xs text-neutral-500">
+                                            {`${focusName()} : ${deaths().rawPerGame.toFixed(1)} sur ${deaths().games} partie${deaths().games > 1 ? "s" : ""}`}
+                                            <Show when={deaths().prior}>
+                                                {(prior) =>
+                                                    ` · tes autres champions : ${prior().perGame.toFixed(1)} sur ${prior().games} parties`
+                                                }
+                                            </Show>
+                                            . Hors du score : un indicateur à
+                                            suivre.
+                                        </span>
+                                    </div>
                                 )}
                             </Show>
                         </div>
@@ -267,16 +399,37 @@ export function FocusMasterySection() {
                                             </span>
                                         )}
                                     </Show>
-                                    <Show when={game.at15}>
-                                        {(at15) => (
-                                            <span
-                                                class={`ml-auto text-sm ${directionClass(at15()[metric()], METRIC_NOISE[metric()])}`}
-                                            >
-                                                {signed(at15()[metric()], 0)}{" "}
-                                                {METRIC_UNIT[metric()]} à 15
-                                            </span>
-                                        )}
-                                    </Show>
+                                    <span class="ml-auto flex items-center gap-3 text-sm">
+                                        <Show when={game.early}>
+                                            {(early) => (
+                                                <span
+                                                    class="text-neutral-500"
+                                                    title="Morts avant 15 minutes"
+                                                >
+                                                    {early().deaths} mort
+                                                    {early().deaths > 1
+                                                        ? "s"
+                                                        : ""}
+                                                </span>
+                                            )}
+                                        </Show>
+                                        <Show when={game.at15}>
+                                            {(at15) => (
+                                                <span
+                                                    class={directionClass(
+                                                        at15()[metric()],
+                                                        METRIC_NOISE[metric()],
+                                                    )}
+                                                >
+                                                    {signed(
+                                                        at15()[metric()],
+                                                        0,
+                                                    )}{" "}
+                                                    {METRIC_UNIT[metric()]} à 15
+                                                </span>
+                                            )}
+                                        </Show>
+                                    </span>
                                 </div>
                             )}
                         </For>

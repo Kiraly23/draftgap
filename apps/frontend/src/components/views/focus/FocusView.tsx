@@ -11,6 +11,7 @@ import { FocusSetup } from "./FocusSetup";
 import { FocusGameSection } from "./FocusGameSection";
 import { FocusMasterySection } from "./FocusMasterySection";
 import { FocusPool } from "./FocusPool";
+import { FocusPoolTable } from "./FocusPoolTable";
 
 /**
  * The view for the one champion being learned. The draft table asks what to
@@ -61,6 +62,7 @@ export default function FocusView() {
                         <FocusGameSection />
                         <FocusMasterySection />
                     </div>
+                    <FocusPoolTable />
                 </div>
             )}
         </Show>

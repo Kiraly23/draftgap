@@ -3,10 +3,12 @@ import { Role } from "../models/Role";
 import { Dataset } from "../models/dataset/Dataset";
 import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
 import {
+    chanceAboveZero,
     computeFocusMastery,
     FocusGame,
     LaneBenchmark,
     laneOpponentShares,
+    PRIOR_GAMES,
 } from "./mastery";
 
 const game = (
@@ -40,8 +42,9 @@ describe("computeFocusMastery", () => {
     it("counts volume against the target, and stops at full", () => {
         const games = Array.from({ length: 80 }, (_, i) => game(i));
 
-        expect(computeFocusMastery([game(1)], shares, undefined).volume.share)
-            .toBeCloseTo(1 / 65, 5);
+        expect(
+            computeFocusMastery([game(1)], shares, undefined).volume.share,
+        ).toBeCloseTo(1 / 65, 5);
         expect(computeFocusMastery(games, shares, undefined).volume.share).toBe(
             1,
         );
@@ -88,9 +91,11 @@ describe("computeFocusMastery", () => {
 
         expect(mastery.level!.games).toBe(3);
         expect(mastery.level!.reference).toBe("benchmark");
-        expect(mastery.level!.share).toBeCloseTo(2 / 3, 5);
         // (50 + 100 - 300) / 3
-        expect(mastery.level!.averageMargin).toBeCloseTo(-50, 5);
+        expect(mastery.level!.rawMargin).toBeCloseTo(-50, 5);
+        // No other champion: pulled toward the reference itself
+        expect(mastery.level!.margin).toBeCloseTo(-150 / (3 + PRIOR_GAMES), 5);
+        expect(mastery.level!.prior).toEqual({ margin: 0, games: 0 });
     });
 
     it("leaves the lane level out until a game has the lane at 15", () => {
@@ -116,15 +121,13 @@ describe("computeFocusMastery", () => {
         );
 
         expect(mastery.level!.reference).toBe("opponent");
-        // Ahead in XP in one game of two
-        expect(mastery.level!.share).toBeCloseTo(0.5, 5);
-        expect(mastery.level!.averageMargin).toBeCloseTo(20, 5);
+        expect(mastery.level!.rawMargin).toBeCloseTo(20, 5);
+        expect(mastery.level!.margin).toBeCloseTo(40 / (2 + PRIOR_GAMES), 5);
     });
 
     it("judges an ADC on creeps rather than XP", () => {
         const mastery = computeFocusMastery(
             [
-                // Ahead in XP, behind in creeps: not at level for an ADC
                 game(1, "darius", { gold: 0, xp: 300, cs: -5 }),
                 game(2, "garen", { gold: 0, xp: -300, cs: 12 }),
             ],
@@ -134,8 +137,94 @@ describe("computeFocusMastery", () => {
         );
 
         expect(mastery.level!.metric).toBe("cs");
-        expect(mastery.level!.share).toBeCloseTo(0.5, 5);
-        expect(mastery.level!.averageMargin).toBeCloseTo(3.5, 5);
+        expect(mastery.level!.rawMargin).toBeCloseTo(3.5, 5);
+    });
+
+    it("keeps a champion played once away from 0% and 100%", () => {
+        // Two creeps behind once used to read as a lane never held
+        const behind = computeFocusMastery(
+            [game(1, "darius", { gold: 0, xp: 0, cs: -2 })],
+            shares,
+            undefined,
+            { metric: "cs" },
+        );
+        const ahead = computeFocusMastery(
+            [game(1, "darius", { gold: 0, xp: 0, cs: 2 })],
+            shares,
+            undefined,
+            { metric: "cs" },
+        );
+
+        expect(behind.level!.share).toBeGreaterThan(0.4);
+        expect(behind.level!.share).toBeLessThan(0.5);
+        expect(ahead.level!.share).toBeCloseTo(1 - behind.level!.share, 5);
+    });
+
+    it("starts a champion from the role's other champions", () => {
+        const others = Array.from({ length: 10 }, (_, i) => ({
+            ...game(100 + i, "garen", { gold: 0, xp: 0, cs: 10 }),
+            championKey: "other",
+        }));
+        const own = [game(1, "darius", { gold: 0, xp: 0, cs: -2 })];
+
+        const mastery = computeFocusMastery(own, shares, undefined, {
+            metric: "cs",
+            // The champion's own games are in the role too: not counted twice
+            roleGames: [...others, ...own],
+        });
+
+        const prior = 100 / (10 + PRIOR_GAMES);
+        expect(mastery.level!.prior.games).toBe(10);
+        expect(mastery.level!.prior.margin).toBeCloseTo(prior, 5);
+        expect(mastery.level!.margin).toBeCloseTo(
+            (-2 + PRIOR_GAMES * prior) / (1 + PRIOR_GAMES),
+            5,
+        );
+        expect(mastery.level!.share).toBeGreaterThan(0.5);
+    });
+
+    it("lets the champion's own games take over as they come", () => {
+        const others = Array.from({ length: 10 }, (_, i) => ({
+            ...game(100 + i, "garen", { gold: 0, xp: 0, cs: 10 }),
+            championKey: "other",
+        }));
+        const own = Array.from({ length: 40 }, (_, i) =>
+            game(i, "darius", { gold: 0, xp: 0, cs: i % 2 ? -1 : -9 }),
+        );
+
+        const mastery = computeFocusMastery(own, shares, undefined, {
+            metric: "cs",
+            roleGames: others,
+        });
+
+        expect(mastery.level!.rawMargin).toBeCloseTo(-5, 5);
+        expect(mastery.level!.margin).toBeLessThan(-3);
+        expect(mastery.level!.share).toBeLessThan(0.3);
+        // Measured on the 50 games rather than assumed
+        expect(mastery.level!.spread).toBeLessThan(10 / Math.sqrt(45));
+    });
+
+    it("estimates deaths before 15 minutes the same way, outside the rate", () => {
+        const others = Array.from({ length: 10 }, (_, i) => ({
+            ...game(100 + i, "garen"),
+            championKey: "other",
+            early: { deaths: 1, takedowns: 2 },
+        }));
+        const own = [
+            { ...game(1, "darius"), early: { deaths: 4, takedowns: 0 } },
+        ];
+
+        const mastery = computeFocusMastery(own, shares, undefined, {
+            roleGames: others,
+        });
+
+        expect(mastery.deaths!.rawPerGame).toBe(4);
+        expect(mastery.deaths!.perGame).toBeCloseTo(
+            (4 + PRIOR_GAMES * 1) / (1 + PRIOR_GAMES),
+            5,
+        );
+        expect(mastery.deaths!.prior).toEqual({ perGame: 1, games: 10 });
+        expect(mastery.rate).toBeCloseTo((1 / 65 + 0.5) / 2, 5);
     });
 
     it("counts the enemy supports as much as the enemy ADCs in the bottom lane", () => {
@@ -166,7 +255,22 @@ describe("computeFocusMastery", () => {
             benchmark,
         );
 
-        expect(mastery.rate).toBeCloseTo((1 / 65 + 0.5 + 1) / 3, 5);
+        // 100 XP over the average Darius game, once, with no other champion
+        const share = chanceAboveZero(
+            100 / (1 + PRIOR_GAMES),
+            700 / Math.sqrt(1 + PRIOR_GAMES),
+        );
+        expect(mastery.level!.share).toBeCloseTo(share, 5);
+        expect(mastery.rate).toBeCloseTo((1 / 65 + 0.5 + share) / 3, 5);
+    });
+});
+
+describe("chanceAboveZero", () => {
+    it("follows the normal distribution", () => {
+        expect(chanceAboveZero(0, 1)).toBeCloseTo(0.5, 6);
+        expect(chanceAboveZero(1, 1)).toBeCloseTo(0.841345, 5);
+        expect(chanceAboveZero(-1.96, 1)).toBeCloseTo(0.025, 4);
+        expect(chanceAboveZero(3, 0)).toBe(1);
     });
 });
 
