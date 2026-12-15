@@ -19,6 +19,12 @@ export type LcuParticipant = {
         kills?: number;
         deaths?: number;
         assists?: number;
+        totalMinionsKilled?: number;
+        neutralMinionsKilled?: number;
+        goldEarned?: number;
+        totalDamageDealtToChampions?: number;
+        visionScore?: number;
+        visionWardsBoughtInGame?: number;
     };
     timeline?: { lane?: string; role?: string };
 };
@@ -55,7 +61,25 @@ export type LcuTimeline = {
                 position?: { x?: number; y?: number };
             }
         >;
+        events?: LcuTimelineEvent[];
     }[];
+};
+
+/** Kills, objectives and buildings, as the timeline lists them. */
+export type LcuTimelineEvent = {
+    type?: string;
+    /** Milliseconds. */
+    timestamp?: number;
+    /** 0 when no champion got it: an execution, a minion's last hit. */
+    killerId?: number;
+    victimId?: number;
+    assistingParticipantIds?: number[];
+    /** DRAGON, HORDE, RIFTHERALD, BARON_NASHOR, ATAKHAN… */
+    monsterType?: string;
+    /** TOWER_BUILDING or INHIBITOR_BUILDING. */
+    buildingType?: string;
+    /** For a building: the team it belonged to. */
+    teamId?: number;
 };
 
 /**

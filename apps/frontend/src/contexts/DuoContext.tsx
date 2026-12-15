@@ -29,6 +29,11 @@ import {
     sameRiotId,
     sessionVerdict,
 } from "@draftgap/core/src/duo/duo";
+import {
+    DuoGameAnalysis,
+    GAME_ANALYSIS_VERSION,
+    analyzeDuoGame,
+} from "@draftgap/core/src/duo/game-analysis";
 import { LcuGame } from "@draftgap/core/src/focus/lcu-games";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useNuzlocke } from "./NuzlockeContext";
@@ -41,10 +46,13 @@ import {
     getFriends,
     getMatch,
     getMatchHistory,
+    getMatchTimeline,
     getRankedStats,
 } from "../api/lcu-api";
 
 const DUO_KEY = "draftgap-duo";
+/** Older games read per sync: each costs two requests to the client. */
+const ANALYSES_PER_SYNC = 5;
 
 /** What can be noted about a game, to see what keeps losing them. */
 export const CAUSES = [
@@ -81,6 +89,8 @@ type Stored = {
     /** Your solo/duo games without the partner, not read again. */
     solo: number[];
     notes: Record<string, GameNote>;
+    /** What each game together says, read from its timeline, by game id. */
+    analyses: Record<string, DuoGameAnalysis>;
     ranks: { me: RankSnapshot[]; partner: RankSnapshot[] };
     /** What the duo works on, by week start. */
     themes: Record<string, string>;
@@ -90,6 +100,7 @@ const emptyStored = (): Stored => ({
     games: {},
     solo: [],
     notes: {},
+    analyses: {},
     ranks: { me: [], partner: [] },
     themes: {},
 });
@@ -203,6 +214,7 @@ export function createDuoContext() {
                     samePartner && next.since >= (s.setup?.since ?? 0)
                         ? s.solo
                         : [],
+                analyses: samePartner ? s.analyses : {},
                 ranks: samePartner
                     ? s.ranks
                     : { me: sameAccount ? s.ranks.me : [], partner: [] },
@@ -321,6 +333,68 @@ export function createDuoContext() {
         }
     }
 
+    // Games whose analysis could not be read this session, not asked again
+    const unanalyzable = new Set<number>();
+    const [analyzing, setAnalyzing] = createSignal<ReadonlySet<number>>(
+        new Set(),
+    );
+
+    async function readAnalysis(
+        gameId: number,
+        me: string,
+        partner: string,
+        game?: LcuGame | null,
+    ) {
+        try {
+            const full = game ?? (await getMatch(gameId));
+            if (!full) return undefined;
+            const timeline = await getMatchTimeline(gameId).catch(() => null);
+            return analyzeDuoGame(full, timeline ?? undefined, me, partner);
+        } catch (e) {
+            logError("duo-analysis", e);
+            return undefined;
+        }
+    }
+
+    function keepAnalyses(found: Record<string, DuoGameAnalysis>) {
+        if (!Object.keys(found).length) return;
+        setStored((s) => ({
+            ...s,
+            analyses: { ...s.analyses, ...found },
+        }));
+    }
+
+    const needsAnalysis = (gameId: number) => {
+        const a = stored().analyses[gameId];
+        return (
+            (!a || a.version < GAME_ANALYSIS_VERSION) &&
+            !unanalyzable.has(gameId)
+        );
+    };
+
+    /** Reads one game's analysis now, when its panel is opened. */
+    async function analyze(gameId: number) {
+        const current = setup();
+        if (!isDesktop || !current?.me || analyzing().has(gameId)) return;
+        if (!needsAnalysis(gameId)) return;
+        setAnalyzing((ids) => new Set([...ids, gameId]));
+        try {
+            const analysis = await readAnalysis(
+                gameId,
+                current.me.puuid,
+                current.partner.puuid,
+            );
+            if (analysis) keepAnalyses({ [gameId]: analysis });
+            else unanalyzable.add(gameId);
+        } finally {
+            setAnalyzing((ids) => {
+                const next = new Set(ids);
+                next.delete(gameId);
+                return next;
+            });
+        }
+    }
+
     /** Reads the new games played together, and both players' rank. */
     async function sync() {
         if (!isDesktop || syncing()) return;
@@ -352,6 +426,7 @@ export function createDuoContext() {
                 ...unreadable,
             ]);
             const found: Record<string, DuoGame> = {};
+            const analyses: Record<string, DuoGameAnalysis> = {};
             const solo: number[] = [];
             for (const gameId of pendingDuoGameIds(
                 history,
@@ -362,9 +437,31 @@ export function createDuoContext() {
                 const parsed = game
                     ? parseDuoGame(game, me, current.partner.puuid)
                     : undefined;
-                if (parsed) found[gameId] = parsed;
-                else if (parsed === null) solo.push(gameId);
+                if (parsed) {
+                    found[gameId] = parsed;
+                    const analysis = await readAnalysis(
+                        gameId,
+                        me,
+                        current.partner.puuid,
+                        game,
+                    );
+                    if (analysis) analyses[gameId] = analysis;
+                } else if (parsed === null) solo.push(gameId);
                 else unreadable.add(gameId);
+            }
+            // A few older games a sync, latest first, until all are read
+            const older = allGames()
+                .map((g) => g.gameId)
+                .filter((id) => !found[id] && needsAnalysis(id))
+                .slice(0, ANALYSES_PER_SYNC);
+            for (const gameId of older) {
+                const analysis = await readAnalysis(
+                    gameId,
+                    me,
+                    current.partner.puuid,
+                );
+                if (analysis) analyses[gameId] = analysis;
+                else unanalyzable.add(gameId);
             }
 
             const [myRank, partnerRank] = await Promise.all([
@@ -379,6 +476,7 @@ export function createDuoContext() {
                 return {
                     ...s,
                     games: { ...s.games, ...found },
+                    analyses: { ...s.analyses, ...analyses },
                     solo: [...s.solo, ...solo],
                     ranks: {
                         me: myRank
@@ -453,6 +551,9 @@ export function createDuoContext() {
         queue,
         setQueue,
         notes: () => stored().notes,
+        analyses: () => stored().analyses,
+        analyze,
+        analyzing,
         ranks: () => stored().ranks,
         themes: () => stored().themes,
         session,

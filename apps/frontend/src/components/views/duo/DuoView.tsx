@@ -39,6 +39,7 @@ import { formatMoment } from "../nuzlocke/format";
 import { cn } from "../../../utils/style";
 import { DuoSetup } from "./DuoSetup";
 import { Synergy } from "./DuoSynergy";
+import { GameAnalysis } from "./DuoGameAnalysis";
 import {
     Icon,
     PairIcons,
@@ -1247,90 +1248,110 @@ function JournalRow(props: { game: DuoGame; name: (key: string) => string }) {
     const note = () => duo.notes()[props.game.gameId] ?? {};
     const kda = (line: DuoGame["me"]) =>
         `${line.kills} / ${line.deaths} / ${line.assists}`;
+    const [open, setOpen] = createSignal(false);
 
     return (
         <div
             class={cn(
-                "grid grid-cols-1 gap-3 rounded-lg border-l-4 bg-black/30 p-3 lg:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)] lg:items-center",
+                "flex flex-col rounded-lg border-l-4 bg-black/30",
                 props.game.win ? "border-green-500" : "border-red-500",
             )}
         >
-            <div class="flex flex-col">
-                <span
-                    class={cn(
-                        "font-header text-xl uppercase",
-                        props.game.win ? "text-green-400" : "text-red-400",
-                    )}
-                >
-                    {props.game.win ? "Victoire" : "Défaite"}
-                </span>
-                <span class="text-sm text-neutral-400">
-                    {formatMoment(props.game.playedAt)} ·{" "}
-                    {Math.round(props.game.duration / 60)} min
-                </span>
-            </div>
-            <For each={[props.game.me, props.game.partner]}>
-                {(line, i) => (
-                    <div class="flex items-center gap-3">
-                        <Icon
-                            championKey={line.championKey}
-                            size={44}
-                            class={cn("rounded-md ring-2", {
-                                "ring-[#d6b598]": i() === 0,
-                                "ring-[#60a5fa]": i() === 1,
-                            })}
-                        />
-                        <div class="flex min-w-0 flex-col">
-                            <span class="truncate uppercase">
-                                {props.name(line.championKey)}
-                            </span>
-                            <span class="text-sm text-neutral-400">
-                                {kda(line)}
-                            </span>
-                        </div>
-                    </div>
-                )}
-            </For>
-            <div class="flex flex-col gap-2">
-                <div class="flex flex-wrap gap-1">
-                    <For each={CAUSES}>
-                        {(cause) => (
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    duo.setNote(props.game.gameId, {
-                                        cause:
-                                            note().cause === cause
-                                                ? undefined
-                                                : (cause as Cause),
-                                    })
-                                }
-                                class={cn(
-                                    "rounded-full border px-2 py-0.5 text-xs transition",
-                                    note().cause === cause
-                                        ? props.game.win
-                                            ? "border-green-400 bg-green-500/25 text-green-200"
-                                            : "border-red-400 bg-red-500/25 text-red-200"
-                                        : "border-neutral-700 text-neutral-500 hover:text-neutral-300",
-                                )}
-                            >
-                                {cause}
-                            </button>
+            <div class="grid grid-cols-1 gap-3 p-3 lg:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)] lg:items-center">
+                <div class="flex flex-col">
+                    <span
+                        class={cn(
+                            "font-header text-xl uppercase",
+                            props.game.win ? "text-green-400" : "text-red-400",
                         )}
-                    </For>
+                    >
+                        {props.game.win ? "Victoire" : "Défaite"}
+                    </span>
+                    <span class="text-sm text-neutral-400">
+                        {formatMoment(props.game.playedAt)} ·{" "}
+                        {Math.round(props.game.duration / 60)} min
+                    </span>
+                    <button
+                        type="button"
+                        class={cn(
+                            "mt-1 self-start rounded-md border px-2 py-0.5 text-xs uppercase transition",
+                            open()
+                                ? "border-neutral-400 bg-white/10 text-white"
+                                : "border-neutral-700 text-neutral-400 hover:text-neutral-200",
+                        )}
+                        onClick={() => setOpen(!open())}
+                    >
+                        {open() ? "Fermer l'analyse" : "Analyse"}
+                    </button>
                 </div>
-                <input
-                    type="text"
-                    placeholder="À retenir…"
-                    value={note().note ?? ""}
-                    onChange={(e) =>
-                        duo.setNote(props.game.gameId, {
-                            note: e.currentTarget.value,
-                        })
-                    }
-                    class="w-full rounded-md border border-neutral-800 bg-black/40 px-2 py-1 text-sm placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none"
-                />
+                <For each={[props.game.me, props.game.partner]}>
+                    {(line, i) => (
+                        <div class="flex items-center gap-3">
+                            <Icon
+                                championKey={line.championKey}
+                                size={44}
+                                class={cn("rounded-md ring-2", {
+                                    "ring-[#d6b598]": i() === 0,
+                                    "ring-[#60a5fa]": i() === 1,
+                                })}
+                            />
+                            <div class="flex min-w-0 flex-col">
+                                <span class="truncate uppercase">
+                                    {props.name(line.championKey)}
+                                </span>
+                                <span class="text-sm text-neutral-400">
+                                    {kda(line)}
+                                </span>
+                            </div>
+                        </div>
+                    )}
+                </For>
+                <div class="flex flex-col gap-2">
+                    <div class="flex flex-wrap gap-1">
+                        <For each={CAUSES}>
+                            {(cause) => (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        duo.setNote(props.game.gameId, {
+                                            cause:
+                                                note().cause === cause
+                                                    ? undefined
+                                                    : (cause as Cause),
+                                        })
+                                    }
+                                    class={cn(
+                                        "rounded-full border px-2 py-0.5 text-xs transition",
+                                        note().cause === cause
+                                            ? props.game.win
+                                                ? "border-green-400 bg-green-500/25 text-green-200"
+                                                : "border-red-400 bg-red-500/25 text-red-200"
+                                            : "border-neutral-700 text-neutral-500 hover:text-neutral-300",
+                                    )}
+                                >
+                                    {cause}
+                                </button>
+                            )}
+                        </For>
+                    </div>
+                    <input
+                        type="text"
+                        placeholder="À retenir…"
+                        value={note().note ?? ""}
+                        onChange={(e) =>
+                            duo.setNote(props.game.gameId, {
+                                note: e.currentTarget.value,
+                            })
+                        }
+                        class="w-full rounded-md border border-neutral-800 bg-black/40 px-2 py-1 text-sm placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none"
+                    />
+                </div>
             </div>
+            <Show when={open()}>
+                <div class="border-t border-neutral-800 p-4">
+                    <GameAnalysis game={props.game} />
+                </div>
+            </Show>
         </div>
     );
 }
