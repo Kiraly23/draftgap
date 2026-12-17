@@ -18,6 +18,7 @@ import { DraftAnalysisProvider } from "./contexts/DraftAnalysisContext";
 import { DatasetProvider } from "./contexts/DatasetContext";
 import { DraftFiltersProvider } from "./contexts/DraftFiltersContext";
 import { ExtraDraftAnalysisProvider } from "./contexts/ExtraDraftAnalysisContext";
+import { DuoProvider } from "./contexts/DuoContext";
 
 setupMobileVH();
 setupAnalytics();
@@ -38,7 +39,9 @@ render(
                                             <DraftSuggestionsProvider>
                                                 <BuildProvider>
                                                     <LolClientProvider>
-                                                        <App />
+                                                        <DuoProvider>
+                                                            <App />
+                                                        </DuoProvider>
                                                         <Toaster
                                                             position="bottom-right"
                                                             toastOptions={{
