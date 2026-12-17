@@ -39,6 +39,7 @@ import { useMedia } from "./hooks/useMedia";
 import { buttonVariants } from "./components/common/Button";
 import { cn } from "./utils/style";
 import { LanguageDropdownMenu } from "./components/LanguageMenu";
+import { DuoView } from "./components/views/duo/DuoView";
 
 const App: Component = () => {
     const { config } = useUser();
@@ -121,6 +122,10 @@ const App: Component = () => {
                                             label: "Draft Analysis",
                                             value: "analysis",
                                         },
+                                        {
+                                            label: "Duo",
+                                            value: "duo",
+                                        },
                                         ...(config.enableBetaFeatures
                                             ? ([
                                                   {
@@ -171,6 +176,13 @@ const App: Component = () => {
                                 >
                                     <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
                                         <AnalysisView />
+                                    </div>
+                                </Match>
+                                <Match
+                                    when={currentDraftView().type === "duo"}
+                                >
+                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                        <DuoView />
                                     </div>
                                 </Match>
                                 <Match
