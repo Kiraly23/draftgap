@@ -14,7 +14,8 @@ import { useUser } from "./UserContext";
 
 // Public URL of the bucket the dataset app uploads to (see apps/dataset).
 const DATASET_BASE_URL = (
-    import.meta.env.VITE_DATASET_URL || "https://bucket.draftgap.com"
+    import.meta.env.VITE_DATASET_URL ||
+    "https://draftgap-kiraly-datasets-451971655562-eu-north-1-an.s3.eu-north-1.amazonaws.com"
 ).replace(/\/+$/, "");
 
 type DatasetKey = { tier: EloBracket; name: "30-days" | "current-patch" };
