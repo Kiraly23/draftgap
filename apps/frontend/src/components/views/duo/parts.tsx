@@ -25,7 +25,7 @@ export function Section(props: {
         <section
             data-anchor={props.anchor}
             class={cn(
-                "flex scroll-mt-16 flex-col gap-4 rounded-lg border border-line bg-surface p-5",
+                "flex scroll-mt-28 flex-col gap-4 rounded-lg border border-line bg-surface p-5",
                 props.class,
             )}
         >

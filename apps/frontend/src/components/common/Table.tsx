@@ -24,6 +24,11 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
     });
 
     const virtualRows = createMemo(() => rowVirtualizer.getVirtualItems());
+    // Each row keeps its own element across scrolls: a fresh object per
+    // render would rebuild every row and swallow clicks landing meanwhile
+    const positionOf = createMemo(
+        () => new Map(rows().map((row, i) => [row.id, i])),
+    );
 
     const paddingTop = () =>
         virtualRows().length > 0 ? virtualRows()?.[0]?.start || 0 : 0;
@@ -116,14 +121,14 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                     </Show>
                     <For
                         each={virtualRows()
-                            .map((v) => ({ v, row: rows()[v.index] }))
-                            .filter(({ row }) => row)}
+                            .map((v) => rows()[v.index])
+                            .filter((row) => row)}
                     >
-                        {({ v, row }) => (
+                        {(row) => (
                             <tr
                                 // Rows are not all the same height (a duo hint
                                 // adds a line): measure them so scroll is exact
-                                data-index={v.index}
+                                data-index={positionOf().get(row.id)}
                                 ref={(el) =>
                                     queueMicrotask(() =>
                                         rowVirtualizer.measureElement(el),
