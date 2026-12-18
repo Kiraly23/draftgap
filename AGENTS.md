@@ -98,3 +98,17 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - Desktop-specific code checks `isDesktop` from `useMedia` hook
 - Workspace package references use `workspace:*` protocol
 - All packages use bun@1.3.6
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage roles, recorded as a `Status:` line at the top of each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and one `docs/adr/` at the repo root. See `docs/agents/domain.md`.
