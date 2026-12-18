@@ -7,7 +7,7 @@ use std::os::windows::process::CommandExt;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use serde::Serialize;
@@ -21,9 +21,21 @@ const LCU_POLL_TIMEOUT: Duration = Duration::from_secs(5);
 /// assemble while a game is loading.
 const LCU_TIMEOUT: Duration = Duration::from_secs(30);
 const WEB_TIMEOUT: Duration = Duration::from_secs(15);
+/// A cold PowerShell on a busy PC takes a few seconds; WMI stuck for longer
+/// would otherwise hold every client call behind it.
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
+/// While the client is closed, how long a failed lookup is trusted before
+/// PowerShell is started again.
+const LOOKUP_RETRY: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+struct LcuCache {
+    data: Option<LcuData>,
+    failed_at: Option<Instant>,
+}
 
 struct AppState {
-    lcu_data: Mutex<Option<LcuData>>,
+    lcu_data: Mutex<LcuCache>,
     /// Talks to the local League client, whose certificate is self-signed.
     client: Client,
     /// Talks to the internet, so it verifies certificates like any other.
@@ -37,35 +49,74 @@ struct LcuData {
     username: String,
 }
 
-fn get_league_lcu_data() -> Result<LcuData, String> {
-    #[cfg(not(target_os = "windows"))]
-    let output = std::process::Command::new("sh")
-        .arg("-lc")
-        .arg("ps axww -o args | grep -F 'LeagueClientUx ' | grep -v grep | head -n 1")
-        .output()
-        .map_err(|_| "Could not run command")?;
+/// Runs a command and returns what it printed, or gives up after `limit`.
+/// Its output is read on another thread, so a long one cannot fill the pipe
+/// and keep the command from ending.
+fn stdout_within(mut command: std::process::Command, limit: Duration) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    use std::process::Stdio;
 
-    #[cfg(target_os = "windows")]
-    let output = {
-        match std::process::Command::new("powershell")
-            .arg("/C")
-            .arg("Get-CimInstance -Query \"SELECT * from Win32_Process WHERE name LIKE 'LeagueClientUx.exe'\" | Select-Object -ExpandProperty CommandLine")
-            .creation_flags(0x08000000) // CREATE_NO_WINDOW
-            .output()
-        {
-            Ok(output) => Ok(output),
-            Err(_) => {
-                std::process::Command::new("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell")
-                    .arg("/C")
-                    .arg("Get-CimInstance -Query \"SELECT * from Win32_Process WHERE name LIKE 'LeagueClientUx.exe'\" | Select-Object -ExpandProperty CommandLine")
-                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
-                    .output()
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Could not run command: {e}"))?;
+    let mut stdout = child.stdout.take().ok_or("Could not read command output")?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let _ = stdout.read_to_end(&mut out);
+        out
+    });
+
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < limit => {
+                std::thread::sleep(Duration::from_millis(25))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Looking up the client took too long".into());
             }
         }
     }
-    .map_err(|e| "Could not run command:".to_owned() + &e.to_string())?;
+    Ok(reader.join().unwrap_or_default())
+}
 
-    let output_str = String::from_utf8_lossy(&output.stdout);
+fn get_league_lcu_data() -> Result<LcuData, String> {
+    #[cfg(not(target_os = "windows"))]
+    let output = {
+        let mut command = std::process::Command::new("sh");
+        command
+            .arg("-lc")
+            .arg("ps axww -o args | grep -F 'LeagueClientUx ' | grep -v grep | head -n 1");
+        stdout_within(command, LOOKUP_TIMEOUT)?
+    };
+
+    #[cfg(target_os = "windows")]
+    let output = {
+        const QUERY: &str = "Get-CimInstance -Query \"SELECT * from Win32_Process WHERE name LIKE 'LeagueClientUx.exe'\" | Select-Object -ExpandProperty CommandLine";
+        let powershell = |program: &str| {
+            let mut command = std::process::Command::new(program);
+            // No profile: faster to start, and nothing of the user's printed
+            command
+                .args(["-NoProfile", "-Command", QUERY])
+                .creation_flags(0x08000000); // CREATE_NO_WINDOW
+            command
+        };
+        match stdout_within(powershell("powershell"), LOOKUP_TIMEOUT) {
+            Ok(output) => output,
+            Err(_) => stdout_within(
+                powershell("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell"),
+                LOOKUP_TIMEOUT,
+            )?,
+        }
+    };
+
+    let output_str = String::from_utf8_lossy(&output);
 
     let port_regex = "--app-port=([0-9]+)";
     let password_regex = "--remoting-auth-token=([a-zA-Z0-9_-]+)";
@@ -73,9 +124,8 @@ fn get_league_lcu_data() -> Result<LcuData, String> {
     let port: u16 = regex::Regex::new(port_regex)
         .expect("Could not create port regex")
         .captures(&output_str)
-        .ok_or_else(|| {
-            "Could not find process, powershell output: \"".to_owned() + &output_str + "\""
-        })?
+        // Never the output itself: it holds the client's password
+        .ok_or("League client not found")?
         .get(1)
         .ok_or_else(|| "Could not find port")?
         .as_str()
@@ -104,22 +154,36 @@ fn get_league_lcu_data() -> Result<LcuData, String> {
 /// The lock is held only while reading them, never during a request: a slow
 /// answer from the client must not hold up every other call behind it.
 async fn lcu_credentials(state: &tauri::State<'_, AppState>) -> Result<LcuData, String> {
-    let mut lcu_data = state.lcu_data.lock().await;
+    let mut cache = state.lcu_data.lock().await;
 
-    if lcu_data.is_none() {
-        // Spawns PowerShell: run it off the async workers
-        let found = tauri::async_runtime::spawn_blocking(get_league_lcu_data)
-            .await
-            .map_err(|e| format!("Could not look up the client: {e}"))?
-            .map_err(|e| "Could not get lcu data: ".to_owned() + &e)?;
-        *lcu_data = Some(found);
+    if let Some(data) = &cache.data {
+        return Ok(data.clone());
+    }
+    // With the client closed every poll would start PowerShell again
+    if cache.failed_at.is_some_and(|t| t.elapsed() < LOOKUP_RETRY) {
+        return Err("Could not get lcu data: League client not found".into());
     }
 
-    Ok(lcu_data.as_ref().unwrap().clone())
+    // Spawns PowerShell: run it off the async workers
+    let found = tauri::async_runtime::spawn_blocking(get_league_lcu_data)
+        .await
+        .map_err(|e| format!("Could not look up the client: {e}"))
+        .and_then(|r| r.map_err(|e| "Could not get lcu data: ".to_owned() + &e));
+    match found {
+        Ok(data) => {
+            cache.failed_at = None;
+            cache.data = Some(data.clone());
+            Ok(data)
+        }
+        Err(e) => {
+            cache.failed_at = Some(Instant::now());
+            Err(e)
+        }
+    }
 }
 
 async fn forget_lcu_credentials(state: &tauri::State<'_, AppState>) {
-    *state.lcu_data.lock().await = None;
+    state.lcu_data.lock().await.data = None;
 }
 
 async fn get_lcu_response(
@@ -178,7 +242,10 @@ async fn get_lcu_response_within(
     }
 
     if !status.is_success() {
-        return Err(format!("LCU returned {status}: {body}"));
+        return Err(format!(
+            "LCU returned {status}: {}",
+            body.chars().take(300).collect::<String>()
+        ));
     }
 
     let json = serde_json::from_str(&body).map_err(|e| {
@@ -313,7 +380,8 @@ async fn get_match_timeline(
 /// Appends a line to the app's log file. The webview's console disappears
 /// with the window, so a failure seen once is otherwise lost; this keeps it
 /// readable afterwards, in the app's log directory.
-#[tauri::command]
+// Async: file work would otherwise run on the window's thread
+#[tauri::command(async)]
 fn append_log(app: tauri::AppHandle, line: String) -> Result<(), String> {
     use std::io::Write;
     use tauri::Manager;
@@ -379,7 +447,7 @@ async fn sync_dataset(app: tauri::AppHandle, elo: String) -> Result<(), String> 
 }
 
 fn run_dataset_pipeline(app: &tauri::AppHandle, elo: &str) -> Result<(), String> {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufReader, Write};
     use std::process::{Command, Stdio};
     use tauri::{Emitter, Manager};
 
@@ -411,12 +479,12 @@ fn run_dataset_pipeline(app: &tauri::AppHandle, elo: &str) -> Result<(), String>
     let stderr = child.stderr.take();
     let errors = std::thread::spawn(move || {
         stderr
-            .map(|s| BufReader::new(s).lines().map_while(Result::ok).collect::<Vec<_>>())
+            .map(|s| lossy_lines(BufReader::new(s)).collect::<Vec<_>>())
             .unwrap_or_default()
     });
 
     if let Some(stdout) = child.stdout.take() {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        for line in lossy_lines(BufReader::new(stdout)) {
             let _ = writeln!(log, "{line}");
             let _ = app.emit("dataset-sync", &line);
         }
@@ -440,6 +508,22 @@ fn run_dataset_pipeline(app: &tauri::AppHandle, elo: &str) -> Result<(), String>
         format!("La synchro a échoué ({status}).")
     } else {
         tail
+    })
+}
+
+/// Lines of a pipe, with any byte that is not UTF-8 replaced: stopping at the
+/// first one would leave the pipe unread and stall the process writing it.
+fn lossy_lines(mut reader: impl std::io::BufRead) -> impl Iterator<Item = String> {
+    std::iter::from_fn(move || {
+        let mut line = Vec::new();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => Some(
+                String::from_utf8_lossy(&line)
+                    .trim_end_matches(['\r', '\n'])
+                    .to_owned(),
+            ),
+        }
     })
 }
 
@@ -555,7 +639,10 @@ async fn get_lolalytics_build(
 }
 
 fn main() {
+    // No proxy: the client is on this machine, and a proxy that intercepts
+    // TLS would see its password, since its certificate is not checked
     let client = Client::builder()
+        .no_proxy()
         .danger_accept_invalid_certs(true)
         .build()
         .expect("Could not build client");
@@ -567,7 +654,7 @@ fn main() {
         .expect("Could not build web client");
 
     let state = AppState {
-        lcu_data: Mutex::new(None),
+        lcu_data: Mutex::new(LcuCache::default()),
         client,
         web_client,
     };
