@@ -30,13 +30,13 @@ export const ItemStats: Component = () => {
 
     return (
         <Panel>
-            <PanelHeader>Items</PanelHeader>
+            <PanelHeader>Objets</PanelHeader>
             <div class="flex gap-2 flex-wrap justify-between max-w-[1170px]">
                 <For each={ZERO_TO_FOUR}>
                     {(i) => (
                         <div>
                             <p class="font-semibold mb-1 ml-3 text-[13px]">
-                                Item {i + 1}
+                                Objet {i + 1}
                             </p>
                             <VerticalEntityStats
                                 data={getDataForOrder(i)}

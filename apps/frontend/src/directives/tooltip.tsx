@@ -15,6 +15,7 @@ export function tooltip(
     const {
         setPopoverContent,
         setPopoverPlacement,
+        popoverTarget,
         setPopoverTarget,
         setPopoverVisible,
     } = useTooltip();
@@ -61,5 +62,7 @@ export function tooltip(
         el.removeEventListener("blur", onHoverLeave);
         clearTimeout(timeout);
         disposeContent?.();
+        // Removed while hovered (a tab switched away): no mouseleave comes
+        if (popoverTarget() === el) setPopoverVisible(false);
     });
 }

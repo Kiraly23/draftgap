@@ -12,7 +12,7 @@ export const BootsStats: Component = () => {
 
     return (
         <Panel>
-            <PanelHeader>Boots</PanelHeader>
+            <PanelHeader>Bottes</PanelHeader>
             <HorizontalEntityStats
                 data={Object.keys(buildAnalysisResult()!.items.boots).filter(
                     (id) =>

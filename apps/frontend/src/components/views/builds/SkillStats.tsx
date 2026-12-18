@@ -30,7 +30,7 @@ export function SkillStats() {
     return (
         <div class="flex gap-4">
             <Panel>
-                <PanelHeader>Skill Priority</PanelHeader>
+                <PanelHeader>Priorité des compétences</PanelHeader>
                 <VerticalEntityStats
                     data={(
                         Object.keys(
@@ -98,7 +98,7 @@ export function SkillStats() {
                 </VerticalEntityStats>
             </Panel>
             <Panel class="w-full">
-                <PanelHeader>Skill Order</PanelHeader>
+                <PanelHeader>Ordre par niveau</PanelHeader>
                 <table class="bg-surface rounded-md">
                     <thead>
                         <tr>

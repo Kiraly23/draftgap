@@ -1,4 +1,5 @@
 import { useBuild } from "../../contexts/BuildContext";
+import { shardIconUrl } from "../../utils/shardIcon";
 import { displayNameByRole } from "@draftgap/core/src/models/Role";
 import { BuildSummaryCards } from "../views/builds/BuildSummaryCards";
 import { BuildMatchupTable } from "../views/builds/BuildMatchupTable";
@@ -84,7 +85,7 @@ export function BuildAnalysisDialog() {
             case "rune":
                 if (selected.runeType.startsWith("shard-")) {
                     const shard = dataset()!.statShardData[selected.id];
-                    return `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/statmods/statmods${shard.key.toLocaleLowerCase()}icon.png`;
+                    return shardIconUrl(shard.key);
                 }
                 return `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/${dataset()!.runeData[
                     selectedEntity()!.id as any

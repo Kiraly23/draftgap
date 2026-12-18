@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 import { analyzeBuild } from "@draftgap/core/src/builds/analysis";
 import { compareBuild } from "@draftgap/core/src/builds/compare";
+import { recommendBuild } from "@draftgap/core/src/builds/recommend";
 import { fetchBuildData } from "@draftgap/core/src/builds/data";
 import {
     PartialBuildDataset,
@@ -187,6 +188,13 @@ export function createBuildContext() {
         );
     });
 
+    // The build to copy: one choice per block
+    const recommendedBuild = createMemo(() => {
+        const comparison = buildComparison();
+        if (!comparison || !query.data || !dataset()) return;
+        return recommendBuild(dataset()!.runeData, query.data[0], comparison);
+    });
+
     return {
         query,
         championKey,
@@ -195,6 +203,7 @@ export function createBuildContext() {
         fullBuildDataset,
         buildAnalysisResult,
         buildComparison,
+        recommendedBuild,
         buildPick,
         setBuildPick,
         selectedEntity,

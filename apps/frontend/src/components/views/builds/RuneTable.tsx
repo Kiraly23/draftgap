@@ -1,4 +1,5 @@
-import { Component, For, Show, createMemo } from "solid-js";
+import { Component, For, Show, createMemo, createSignal } from "solid-js";
+import { shardIconUrl } from "../../../utils/shardIcon";
 import { Panel, PanelHeader } from "../../common/Panel";
 import {
     RuneData,
@@ -13,12 +14,42 @@ import { useDataset } from "../../../contexts/DatasetContext";
 export const RuneTable: Component = () => {
     const { dataset } = useDataset();
 
-    const paths = () =>
-        Object.keys(dataset()!.runePathData).map((str) => parseInt(str));
+    const { recommendedBuild } = useBuild();
+    const [showAll, setShowAll] = createSignal(false);
+
+    // The two trees of the build to copy first; the others on demand
+    const played = () => {
+        const runes = recommendedBuild()?.runes;
+        return runes
+            ? [runes.primaryPath, runes.secondaryPath].filter(
+                  (id): id is number => id !== undefined,
+              )
+            : [];
+    };
+    const paths = () => {
+        const all = Object.keys(dataset()!.runePathData).map((str) =>
+            parseInt(str),
+        );
+        return showAll() || played().length === 0
+            ? all
+            : played().filter((id) => all.includes(id));
+    };
 
     return (
         <Panel>
-            <PanelHeader>Runes</PanelHeader>
+            <div class="mb-3 flex items-center justify-between gap-4">
+                <PanelHeader>Runes</PanelHeader>
+                <Show when={played().length}>
+                    <button
+                        class="-mt-3 text-[12px] text-ink-3 transition-colors hover:text-ink"
+                        onClick={() => setShowAll((v) => !v)}
+                    >
+                        {showAll()
+                            ? "Arbres joués seulement"
+                            : "Tous les arbres"}
+                    </button>
+                </Show>
+            </div>
             <div class="flex gap-4 justify-between flex-wrap max-w-7xl">
                 <For each={paths()}>
                     {(pathId) => (
@@ -148,7 +179,7 @@ export const ShardTable: Component = () => {
 
     return (
         <div>
-            <h3 class="mb-2 min-w-[184px]">Shards</h3>
+            <h3 class="mb-2 min-w-[184px]">Éclats</h3>
             <div class="bg-surface p-2 rounded-md flex flex-col gap-2 relative">
                 <For
                     each={
@@ -221,7 +252,7 @@ export const Rune: Component<RuneProps> = (props) => {
     const imgUrl = () =>
         isRune()
             ? `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/${rune().icon.toLowerCase()}`
-            : `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/statmods/statmods${shard().key.toLocaleLowerCase()}icon.png`;
+            : shardIconUrl(shard().key);
 
     return (
         <button

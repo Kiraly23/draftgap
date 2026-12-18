@@ -72,7 +72,7 @@ export const HorizontalEntityStats = <T,>(props: Props<T>) => {
         <div class="flex gap-4 p-3 bg-surface rounded-md items-end h-full">
             <div class="flex flex-col -mr-3 shrink-0 text-[13px]">
                 <button onClick={() => onSortClick("rating")} class="text-left">
-                    Écart
+                    vs plus pris
                     <Switch fallback={<span class="opacity-0"> ◀</span>}>
                         <Match when={currentSort() === "rating-asc"}> ◀</Match>
                         <Match when={currentSort() === "rating-desc"}> ▶</Match>
@@ -82,7 +82,7 @@ export const HorizontalEntityStats = <T,>(props: Props<T>) => {
                     onClick={() => onSortClick("pickrate")}
                     class="text-left"
                 >
-                    Pickrate
+                    Pris
                     <Switch fallback={<span class="opacity-0"> ◀</span>}>
                         <Match when={currentSort() === "pickrate-asc"}>
                             {" "}
@@ -134,7 +134,7 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
                                     ▼
                                 </Match>
                             </Switch>
-                            Écart
+                            vs plus pris
                         </button>
                     </th>
                     <th class="text-left pr-3 pt-3 font-normal">
@@ -154,7 +154,7 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
                                     ▼
                                 </Match>
                             </Switch>
-                            Pickrate
+                            Pris
                         </button>
                     </th>
                 </tr>

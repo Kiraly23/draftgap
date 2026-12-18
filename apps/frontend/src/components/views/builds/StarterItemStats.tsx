@@ -12,7 +12,7 @@ export const StarterItemStats: Component = () => {
 
     return (
         <Panel>
-            <PanelHeader>Starting Items</PanelHeader>
+            <PanelHeader>Objets de départ</PanelHeader>
             <HorizontalEntityStats
                 data={Object.keys(
                     buildAnalysisResult()!.items.startingSets,

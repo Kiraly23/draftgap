@@ -11,7 +11,7 @@ export const SummonerSpellsStats: Component = () => {
         useBuild();
     return (
         <Panel>
-            <PanelHeader>Summoner Spells</PanelHeader>
+            <PanelHeader>Sorts d'invocateur</PanelHeader>
             <HorizontalEntityStats
                 data={Object.keys(buildAnalysisResult()!.summonerSpells).filter(
                     (id) =>
