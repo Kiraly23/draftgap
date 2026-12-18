@@ -8,18 +8,24 @@ import { useDataset } from "../../../contexts/DatasetContext";
 import { useUser } from "../../../contexts/UserContext";
 import { ChampionIcon } from "../../icons/ChampionIcon";
 import { cn } from "../../../utils/style";
-import { count, signedPoints } from "./format";
+import { count, signedPoints, ME_RING, PARTNER_RING } from "./format";
 
 export function Section(props: {
     title: string;
     aside?: JSXElement;
     class?: string;
+    /**
+     * Where the section bar of the Duo tab scrolls to. Not an id: the view is
+     * mounted twice, once per layout, and an id would not be unique.
+     */
+    anchor?: string;
     children: JSXElement;
 }) {
     return (
         <section
+            data-anchor={props.anchor}
             class={cn(
-                "flex flex-col gap-4 rounded-xl border border-neutral-800 bg-[#151515] p-5",
+                "flex scroll-mt-16 flex-col gap-4 rounded-xl border border-neutral-800 bg-[#151515] p-5",
                 props.class,
             )}
         >
@@ -74,12 +80,12 @@ export function PairIcons(props: {
             <Icon
                 championKey={props.mine}
                 size={size()}
-                class="rounded-full ring-2 ring-[#d6b598]"
+                class={cn("rounded-full ring-2", ME_RING)}
             />
             <Icon
                 championKey={props.theirs}
                 size={size()}
-                class="rounded-full ring-2 ring-[#60a5fa]"
+                class={cn("rounded-full ring-2", PARTNER_RING)}
             />
         </div>
     );

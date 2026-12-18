@@ -21,14 +21,14 @@ export function tooltip(
 
     let timeout: NodeJS.Timeout | undefined;
 
-    const onHover = (e: MouseEvent) => {
+    // Hover, or keyboard focus for what can take it
+    const onHover = () => {
         const { content, placement, delay } = accessor();
-        const target = e.target as HTMLElement;
 
         timeout = setTimeout(() => {
             setPopoverContent(content);
             setPopoverPlacement(placement ?? "top");
-            setPopoverTarget(target);
+            setPopoverTarget(el);
             setPopoverVisible(true);
         }, delay ?? 300);
     };
@@ -41,11 +41,15 @@ export function tooltip(
     onMount(() => {
         el.addEventListener("mouseleave", onHoverLeave);
         el.addEventListener("mouseenter", onHover);
+        el.addEventListener("focus", onHover);
+        el.addEventListener("blur", onHoverLeave);
     });
 
     onCleanup(() => {
         el.removeEventListener("mouseleave", onHoverLeave);
         el.removeEventListener("mouseenter", onHover);
+        el.removeEventListener("focus", onHover);
+        el.removeEventListener("blur", onHoverLeave);
         clearTimeout(timeout);
     });
 }

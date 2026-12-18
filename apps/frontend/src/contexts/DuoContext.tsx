@@ -158,9 +158,18 @@ export function createDuoContext() {
         }
     });
 
-    const setup = () => stored().setup;
+    // One memo per part of the store: a note or a theme written leaves the
+    // games, and everything computed from them, alone
+    const setup = createMemo(() => stored().setup);
+    const gameMap = createMemo(() => stored().games);
+    const notes = createMemo(() => stored().notes);
+    const analyses = createMemo(() => stored().analyses);
+    const ranks = createMemo(() => stored().ranks);
+    const themes = createMemo(() => stored().themes);
+    const partnerPuuid = createMemo(() => setup()?.partner.puuid);
+
     const allGames = createMemo(() =>
-        Object.values(stored().games).sort((a, b) => b.playedAt - a.playedAt),
+        Object.values(gameMap()).sort((a, b) => b.playedAt - a.playedAt),
     );
     const gamesIn = (queue: DuoQueue) =>
         allGames().filter((g) => queueOf(g) === queue);
@@ -395,9 +404,33 @@ export function createDuoContext() {
         }
     }
 
+    // One sync at a time: a call during one asks for another right after, so
+    // the duo set up by the preset in the middle of a sync is read too
+    let running: Promise<void> | undefined;
+    let again = false;
+
     /** Reads the new games played together, and both players' rank. */
-    async function sync() {
-        if (!isDesktop || syncing()) return;
+    function sync() {
+        if (running) {
+            again = true;
+            return running;
+        }
+        running = (async () => {
+            try {
+                for (let round = 0; round < 3; round++) {
+                    again = false;
+                    await syncOnce();
+                    if (!again) break;
+                }
+            } finally {
+                running = undefined;
+            }
+        })();
+        return running;
+    }
+
+    async function syncOnce() {
+        if (!isDesktop) return;
         if (await applyPreset()) return;
         const current = setup();
         if (!current) return;
@@ -473,20 +506,33 @@ export function createDuoContext() {
             setStored((s) => {
                 // The duo may have changed while the games were read
                 if (s.setup?.partner.puuid !== current.partner.puuid) return s;
-                return {
-                    ...s,
-                    games: { ...s.games, ...found },
-                    analyses: { ...s.analyses, ...analyses },
-                    solo: [...s.solo, ...solo],
-                    ranks: {
-                        me: myRank
-                            ? addSnapshot(s.ranks.me, myRank, at)
-                            : s.ranks.me,
-                        partner: partnerRank
-                            ? addSnapshot(s.ranks.partner, partnerRank, at)
-                            : s.ranks.partner,
-                    },
-                };
+                // Only what changed is replaced, and nothing at all when the
+                // sync found nothing: the page then recomputes nothing
+                const next = { ...s };
+                let changed = false;
+                if (Object.keys(found).length) {
+                    next.games = { ...s.games, ...found };
+                    changed = true;
+                }
+                if (Object.keys(analyses).length) {
+                    next.analyses = { ...s.analyses, ...analyses };
+                    changed = true;
+                }
+                if (solo.length) {
+                    next.solo = [...s.solo, ...solo];
+                    changed = true;
+                }
+                const me = myRank
+                    ? addSnapshot(s.ranks.me, myRank, at)
+                    : s.ranks.me;
+                const partner = partnerRank
+                    ? addSnapshot(s.ranks.partner, partnerRank, at)
+                    : s.ranks.partner;
+                if (me !== s.ranks.me || partner !== s.ranks.partner) {
+                    next.ranks = { me, partner };
+                    changed = true;
+                }
+                return changed ? next : s;
             });
             setLastSync(at);
         } catch (e) {
@@ -527,7 +573,8 @@ export function createDuoContext() {
             () =>
                 [
                     clientState(),
-                    setup()?.partner.puuid,
+                    // The memo, not the store: a note written must not sync
+                    partnerPuuid(),
                     currentSummoner.puuid,
                 ] as const,
             ([client]) => {
@@ -550,12 +597,12 @@ export function createDuoContext() {
         normalGames,
         queue,
         setQueue,
-        notes: () => stored().notes,
-        analyses: () => stored().analyses,
+        notes,
+        analyses,
         analyze,
         analyzing,
-        ranks: () => stored().ranks,
-        themes: () => stored().themes,
+        ranks,
+        themes,
         session,
         verdict,
         now,

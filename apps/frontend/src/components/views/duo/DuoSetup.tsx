@@ -201,6 +201,10 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                         {(ally) => (
                                             <button
                                                 type="button"
+                                                aria-pressed={
+                                                    partner()?.puuid ===
+                                                    ally.puuid
+                                                }
                                                 onClick={() => setPartner(ally)}
                                                 class={cn(
                                                     "flex items-center gap-4 rounded-lg border px-4 py-3 text-left transition",
@@ -220,7 +224,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                                                 "#",
                                                             )[0]
                                                         }
-                                                        <span class="text-neutral-500">
+                                                        <span class="text-neutral-400">
                                                             #
                                                             {ally.name.split(
                                                                 "#",
@@ -262,11 +266,15 @@ export function DuoSetup(props: { onDone?: () => void }) {
                     </section>
 
                     <section class="flex flex-col gap-2">
-                        <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+                        <h3
+                            id="duo-since"
+                            class="text-sm font-semibold uppercase tracking-wide text-neutral-400"
+                        >
                             Compter les parties depuis le
                         </h3>
                         <input
                             type="date"
+                            aria-labelledby="duo-since"
                             class="w-48 rounded-md border border-neutral-700 bg-black/40 px-3 py-2 text-lg [color-scheme:dark]"
                             value={toDateInput(since())}
                             onChange={(e) => {
@@ -313,12 +321,14 @@ function RolePicker(props: {
                         <button
                             type="button"
                             title={displayNameByRole[role]}
+                            aria-label={`${props.label} : ${displayNameByRole[role]}`}
+                            aria-pressed={props.value === role}
                             onClick={() => props.onChange(role)}
                             class={cn(
                                 "rounded-lg border p-2 transition",
                                 props.value === role
                                     ? "border-[#c06be6] bg-[#c06be6]/15"
-                                    : "border-neutral-700 opacity-50 hover:opacity-100",
+                                    : "border-neutral-700 opacity-70 hover:opacity-100",
                             )}
                         >
                             <RoleIcon role={role} class="h-7" />

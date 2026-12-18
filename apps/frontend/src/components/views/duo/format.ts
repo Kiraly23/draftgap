@@ -16,6 +16,9 @@ export const TIER_COLORS: Record<Tier, string> = {
 
 export const ME_COLOR = "#d6b598";
 export const PARTNER_COLOR = "#60a5fa";
+/** The same colours as rings, written out for Tailwind to find them. */
+export const ME_RING = "ring-[#d6b598]";
+export const PARTNER_RING = "ring-[#60a5fa]";
 
 export const percent = (share: number, digits = 0) =>
     `${(share * 100).toLocaleString("fr-FR", {

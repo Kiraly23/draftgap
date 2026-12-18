@@ -62,23 +62,30 @@ const pairKey = (o: PairOutlook) =>
 export function Synergy() {
     const duo = useDuo();
     const data = usePoolData();
-    const me = (): Side => ({
-        role: duo.setup()?.myRole ?? Role.Bottom,
-        label: "Toi",
-        color: ME_COLOR,
-        played: playedBy(duo.allGames(), "me"),
-        poolPickrate: 0.02,
-    });
-    const partner = (): Side => ({
-        role: duo.setup()?.partnerRole ?? Role.Jungle,
-        label: duo.setup()?.partner.name.split("#")[0] ?? "Ton duo",
-        color: PARTNER_COLOR,
-        played: playedBy(duo.allGames(), "partner"),
-        poolPickrate: 0.015,
-    });
+    // Memos: every read of a side would count the games played again, and
+    // hand out a new object that re-creates the rows below
+    const me = createMemo(
+        (): Side => ({
+            role: duo.setup()?.myRole ?? Role.Bottom,
+            label: "Toi",
+            color: ME_COLOR,
+            played: playedBy(duo.allGames(), "me"),
+            poolPickrate: 0.02,
+        }),
+    );
+    const partner = createMemo(
+        (): Side => ({
+            role: duo.setup()?.partnerRole ?? Role.Jungle,
+            label: duo.setup()?.partner.name.split("#")[0] ?? "Ton duo",
+            color: PARTNER_COLOR,
+            played: playedBy(duo.allGames(), "partner"),
+            poolPickrate: 0.015,
+        }),
+    );
 
     return (
         <Section
+            anchor="duo-synergy"
             title="Synergie du duo"
             aside={
                 <span class="text-sm text-neutral-400">
@@ -96,14 +103,6 @@ export function Synergy() {
             >
                 {(data) => (
                     <>
-                        <p class="text-sm text-neutral-400">
-                            Comme dans Draft Analysis : la synergie d'une paire
-                            est ce qu'elle gagne au-delà des winrates de ses
-                            deux champions, ramenée vers zéro selon ses parties
-                            ensemble. À {count(data().priors.duo)} parties
-                            ensemble, la moitié de l'écart mesuré compte ; à
-                            quelques centaines, presque rien.
-                        </p>
                         <SynergyGrid
                             data={data()}
                             me={me()}
@@ -119,6 +118,14 @@ export function Synergy() {
                             me={me()}
                             partner={partner()}
                         />
+                        <p class="text-xs text-neutral-400">
+                            Comme dans Draft Analysis : la synergie d'une paire
+                            est ce qu'elle gagne au-delà des winrates de ses
+                            deux champions, ramenée vers zéro selon ses parties
+                            ensemble. À {count(data().priors.duo)} parties
+                            ensemble, la moitié de l'écart mesuré compte ; à
+                            quelques centaines, presque rien.
+                        </p>
                     </>
                 )}
             </Show>
@@ -203,6 +210,8 @@ function SynergyGrid(props: { data: PoolData; me: Side; partner: Side }) {
                     >
                         {([key, label]) => (
                             <button
+                                type="button"
+                                aria-pressed={mode() === key}
                                 class={cn(
                                     "rounded-md px-3 py-1 transition-colors",
                                     mode() === key
@@ -224,7 +233,7 @@ function SynergyGrid(props: { data: PoolData; me: Side; partner: Side }) {
                         "grid-template-columns": `10rem repeat(${cols().length}, minmax(5.25rem, 1fr))`,
                     }}
                 >
-                    <div class="flex items-end gap-1 p-1 text-xs text-neutral-500">
+                    <div class="flex items-end gap-1 p-1 text-xs text-neutral-400">
                         <span style={{ color: props.me.color }}>
                             {props.me.label}
                         </span>
@@ -290,7 +299,7 @@ function SynergyGrid(props: { data: PoolData; me: Side; partner: Side }) {
                     </For>
                 </div>
             </div>
-            <p class="text-xs text-neutral-500">
+            <p class="text-xs text-neutral-400">
                 {mode() === "pair"
                     ? "Ce qu'une équipe avec les deux gagne contre une équipe moyenne : la force de chaque champion plus leur synergie. Le cadre blanc marque la meilleure case ; survole une case pour le détail."
                     : "Ce que la paire gagne au-delà de ses deux winrates. En pâle, un écart dans le bruit : rien ne dit qu'il est réel."}{" "}
@@ -363,7 +372,7 @@ function GridCell(props: { outlook: PairOutlook; mode: "pair" | "synergy" }) {
             <Show
                 when={synergy()}
                 fallback={
-                    <span class="text-xs text-neutral-500">
+                    <span class="text-xs text-neutral-400">
                         jamais ensemble
                     </span>
                 }
@@ -466,6 +475,8 @@ function PairFinder(props: { data: PoolData; me: Side; partner: Side }) {
                     <For each={["partner", "me"] as const}>
                         {(who) => (
                             <button
+                                type="button"
+                                aria-pressed={locked() === who}
                                 class={cn(
                                     "rounded-md px-3 py-1 transition-colors",
                                     locked() === who
@@ -485,6 +496,7 @@ function PairFinder(props: { data: PoolData; me: Side; partner: Side }) {
                     </For>
                 </div>
                 <select
+                    aria-label="Champion verrouillé"
                     class="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm uppercase"
                     value={selected() ?? ""}
                     onChange={(e) => setChoice(e.currentTarget.value)}
@@ -520,7 +532,7 @@ function PairFinder(props: { data: PoolData; me: Side; partner: Side }) {
                         )}
                     </For>
                     <Show when={shown().played.length}>
-                        <span class="mt-2 text-xs uppercase tracking-wide text-neutral-500">
+                        <span class="mt-2 text-xs uppercase tracking-wide text-neutral-400">
                             Plus bas, ce que{" "}
                             {locked() === "partner"
                                 ? "tu joues"
@@ -537,7 +549,7 @@ function PairFinder(props: { data: PoolData; me: Side; partner: Side }) {
                         </For>
                     </Show>
                 </div>
-                <p class="text-xs text-neutral-500">
+                <p class="text-xs text-neutral-400">
                     Classé par winrate de la paire : la force du champion et la
                     synergie, ensemble. Parmi les champions joués à plus de{" "}
                     {percent(COMMON_PICKRATE, 1)} au poste ce patch.
@@ -558,7 +570,7 @@ function FinderRow(props: {
     const wr = () => props.row.outlook.winrate;
     return (
         <div class="flex items-center gap-3">
-            <span class="w-6 text-right text-xs text-neutral-500">
+            <span class="w-6 text-right text-xs text-neutral-400">
                 {props.row.rank}
             </span>
             <Icon
@@ -570,7 +582,7 @@ function FinderRow(props: {
                 <span class="truncate text-sm uppercase">
                     {name(props.row.champion.championKey)}
                 </span>
-                <span class="text-[11px] text-neutral-500">
+                <span class="text-[11px] text-neutral-400">
                     seul {percent(props.row.champion.winrate, 1)}
                     <Show when={played()}>
                         {" · "}
@@ -602,7 +614,7 @@ function FinderRow(props: {
                 <Show
                     when={props.row.outlook.synergy}
                     fallback={
-                        <span class="text-xs text-neutral-500">
+                        <span class="text-xs text-neutral-400">
                             jamais ensemble
                         </span>
                     }
@@ -658,7 +670,7 @@ function PatchSynergies(props: { data: PoolData; me: Side; partner: Side }) {
                     pairs={worst()}
                 />
             </div>
-            <p class="text-xs text-neutral-500">
+            <p class="text-xs text-neutral-400">
                 {count(real().length)} paires sur {count(measured().length)}{" "}
                 sortent du bruit à deux écarts-types ; le hasard seul en ferait
                 sortir environ{" "}
@@ -693,7 +705,7 @@ function SynergyList(props: {
             <Show
                 when={props.pairs.length}
                 fallback={
-                    <span class="text-sm text-neutral-500">
+                    <span class="text-sm text-neutral-400">
                         Aucune paire hors du bruit.
                     </span>
                 }
@@ -714,7 +726,7 @@ function SynergyList(props: {
                                     {name(o.mine.championKey)} +{" "}
                                     {name(o.theirs.championKey)}
                                 </span>
-                                <span class="text-[11px] text-neutral-500">
+                                <span class="text-[11px] text-neutral-400">
                                     {count(Math.round(o.synergy!.games))}{" "}
                                     parties ensemble
                                 </span>
@@ -728,7 +740,7 @@ function SynergyList(props: {
                                 >
                                     {signedPoints(o.synergy!.delta)}
                                 </span>
-                                <span class="text-[11px] text-neutral-500">
+                                <span class="text-[11px] text-neutral-400">
                                     ± {points(o.synergy!.error)}
                                 </span>
                             </div>

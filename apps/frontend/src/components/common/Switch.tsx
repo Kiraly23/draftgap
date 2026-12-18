@@ -8,6 +8,8 @@ export function Switch(props: ComponentProps<typeof SwitchPrimitives.Root>) {
             {...props}
             class={cn(
                 "relative inline-flex h-6 w-11 bg-neutral-700 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out hover:bg-neutral-600",
+                // Focus lands on the hidden input: show it on the pill
+                "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-white has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-[#101010]",
                 {
                     "bg-secondary hover:bg-secondary": props.checked,
                 },

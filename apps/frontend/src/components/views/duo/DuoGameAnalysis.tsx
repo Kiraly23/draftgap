@@ -15,6 +15,7 @@ import {
     Tone,
     baselineOf,
     gameTakeaways,
+    headlineTakeaway,
 } from "@draftgap/core/src/duo/game-analysis";
 import { useDuo } from "../../../contexts/DuoContext";
 import { useMedia } from "../../../hooks/useMedia";
@@ -22,7 +23,14 @@ import { LoadingIcon } from "../../icons/LoadingIcon";
 import { useChampionName } from "../focus/FocusGameSection";
 import { cn } from "../../../utils/style";
 import { Icon } from "./parts";
-import { ME_COLOR, PARTNER_COLOR, count, percent } from "./format";
+import {
+    ME_COLOR,
+    ME_RING,
+    PARTNER_COLOR,
+    PARTNER_RING,
+    count,
+    percent,
+} from "./format";
 
 /**
  * One game together, read from its timeline: the points to remember, the
@@ -38,7 +46,7 @@ export function GameAnalysis(props: { game: DuoGame }) {
     return (
         <Switch
             fallback={
-                <p class="text-sm text-neutral-500">
+                <p class="text-sm text-neutral-400">
                     {isDesktop
                         ? "Cette partie n'a pas pu être lue depuis le client. DraftGap réessaiera à son prochain lancement."
                         : "L'analyse se lit depuis le client League : ouvre DraftGap sur ton PC."}
@@ -55,6 +63,46 @@ export function GameAnalysis(props: { game: DuoGame }) {
                 </p>
             </Match>
         </Switch>
+    );
+}
+
+/**
+ * The one sentence that sums a game up, for its line in the journal. Nothing
+ * until the game has been read.
+ */
+export function GameHeadline(props: { game: DuoGame }) {
+    const duo = useDuo();
+    const name = useChampionName();
+    const analysis = () => duo.analyses()[props.game.gameId];
+    const headline = createMemo(() => {
+        const a = analysis();
+        if (!a) return undefined;
+        const others = Object.values(duo.analyses()).filter((o) => o !== a);
+        return headlineTakeaway(gameTakeaways(a, baselineOf(others)), a.win);
+    });
+
+    return (
+        <Show when={headline()}>
+            {(t) => (
+                <span class="flex min-w-0 items-start gap-2">
+                    <span
+                        class={cn(
+                            "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                            TONE_DOT[t().tone],
+                        )}
+                    />
+                    <span class="text-sm text-neutral-200">
+                        {takeawayText(t(), {
+                            name,
+                            partner:
+                                duo.setup()?.partner.name.split("#")[0] ??
+                                "ton duo",
+                            win: props.game.win,
+                        })}
+                    </span>
+                </span>
+            )}
+        </Show>
     );
 }
 
@@ -105,6 +153,7 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis }) {
                 <PlayerPanel
                     label="Toi"
                     color={ME_COLOR}
+                    ring={ME_RING}
                     read={props.analysis.me}
                     baseline={
                         baseline().games >= MIN_BASELINE_GAMES
@@ -115,6 +164,7 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis }) {
                 <PlayerPanel
                     label={partnerName()}
                     color={PARTNER_COLOR}
+                    ring={PARTNER_RING}
                     read={props.analysis.partner}
                 />
             </div>
@@ -300,26 +350,29 @@ function GoldChart(props: { analysis: DuoGameAnalysis }) {
 
     return (
         <div class="flex flex-col gap-1">
-            <div class="flex items-baseline justify-between text-sm">
-                <span class="font-header uppercase tracking-wide text-neutral-300">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+                <span class="whitespace-nowrap font-header uppercase tracking-wide text-neutral-300">
                     Écart d'or de l'équipe
                 </span>
-                <span class="flex items-center gap-3 text-xs text-neutral-500">
-                    <span class="flex items-center gap-1">
+                <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-neutral-400">
+                    <span class="flex items-center gap-1 whitespace-nowrap">
                         <span
                             class="h-2 w-2 rounded-full"
                             style={{ background: ME_COLOR }}
                         />
                         ta mort
                     </span>
-                    <span class="flex items-center gap-1">
+                    <span class="flex items-center gap-1 whitespace-nowrap">
                         <span
                             class="h-2 w-2 rounded-full"
                             style={{ background: PARTNER_COLOR }}
                         />
                         sa mort
                     </span>
-                    <span>D dragon · L larves · H Héraut · N Nashor</span>
+                    <span>
+                        D dragon · L larves · H Héraut · N Nashor · en haut les
+                        vôtres, en bas les leurs
+                    </span>
                 </span>
             </div>
             <svg
@@ -360,7 +413,7 @@ function GoldChart(props: { analysis: DuoGameAnalysis }) {
                     x={xAt(0) + 6}
                     y={CHART.top + 12}
                     font-size="11"
-                    fill="#737373"
+                    fill="#a3a3a3"
                 >
                     LANE
                 </text>
@@ -379,7 +432,7 @@ function GoldChart(props: { analysis: DuoGameAnalysis }) {
                                 x={CHART.left - 6}
                                 y={yAt(v) + 4}
                                 font-size="11"
-                                fill="#737373"
+                                fill="#a3a3a3"
                                 text-anchor="end"
                             >
                                 {`${v > 0 ? "+" : "−"}${decimal(Math.abs(v) / 1000)}k`}
@@ -418,7 +471,7 @@ function GoldChart(props: { analysis: DuoGameAnalysis }) {
                             x={xAt(m)}
                             y={CHART.height - 6}
                             font-size="11"
-                            fill="#737373"
+                            fill="#a3a3a3"
                             text-anchor="middle"
                         >
                             {m}
@@ -484,6 +537,8 @@ function GoldChart(props: { analysis: DuoGameAnalysis }) {
 function PlayerPanel(props: {
     label: string;
     color: string;
+    /** A ring of the player's colour: a bare one would be white. */
+    ring: string;
     read: PlayerRead;
     baseline?: ReturnType<typeof baselineOf>;
 }) {
@@ -496,7 +551,7 @@ function PlayerPanel(props: {
                 <Icon
                     championKey={r().championKey}
                     size={40}
-                    class="rounded-md ring-2"
+                    class={cn("rounded-md ring-2", props.ring)}
                 />
                 <div class="flex min-w-0 flex-col">
                     <span
@@ -566,7 +621,7 @@ function PlayerPanel(props: {
 
             <Show when={r().deathReads.length}>
                 <div class="flex flex-col gap-1.5">
-                    <span class="text-xs uppercase tracking-wide text-neutral-500">
+                    <span class="text-xs uppercase tracking-wide text-neutral-400">
                         Morts
                     </span>
                     <div class="flex flex-wrap gap-1.5">
@@ -623,7 +678,7 @@ function Stat(props: {
 }) {
     return (
         <div class="flex flex-col rounded-md bg-white/[0.03] px-2.5 py-1.5">
-            <span class="text-xs uppercase tracking-wide text-neutral-500">
+            <span class="text-xs uppercase tracking-wide text-neutral-400">
                 {props.label}
             </span>
             <span
@@ -635,7 +690,7 @@ function Stat(props: {
                 {props.value}
             </span>
             <Show when={props.note}>
-                <span class="text-xs text-neutral-500">{props.note}</span>
+                <span class="text-xs text-neutral-400">{props.note}</span>
             </Show>
         </div>
     );

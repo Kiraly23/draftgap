@@ -1,4 +1,13 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import {
+    createMemo,
+    createSignal,
+    For,
+    Match,
+    onCleanup,
+    onMount,
+    Show,
+    Switch,
+} from "solid-js";
 import { Role, displayNameByRole } from "@draftgap/core/src/models/Role";
 import {
     ChampionStrength,
@@ -31,6 +40,7 @@ import {
 } from "@draftgap/core/src/duo/duo";
 import { CAUSES, Cause, useDuo } from "../../../contexts/DuoContext";
 import { useDataset } from "../../../contexts/DatasetContext";
+import { useMedia } from "../../../hooks/useMedia";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
 import { LoadingIcon } from "../../icons/LoadingIcon";
 import { Chart } from "../../common/Chart";
@@ -39,7 +49,7 @@ import { formatMoment } from "../nuzlocke/format";
 import { cn } from "../../../utils/style";
 import { DuoSetup } from "./DuoSetup";
 import { Synergy } from "./DuoSynergy";
-import { GameAnalysis } from "./DuoGameAnalysis";
+import { GameAnalysis, GameHeadline } from "./DuoGameAnalysis";
 import duoEmblem from "../../../assets/duo-emblem.png";
 import {
     Icon,
@@ -51,7 +61,9 @@ import {
 } from "./parts";
 import {
     ME_COLOR,
+    ME_RING,
     PARTNER_COLOR,
+    PARTNER_RING,
     TIER_COLORS,
     count,
     formatClock,
@@ -98,12 +110,13 @@ export default function DuoView() {
                     )}
                 </Show>
                 <Hero onEdit={() => setEditing(true)} />
+                <SectionBar />
                 <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <SessionPanel />
                     <LpChart />
                 </div>
-                <Forecast />
                 <Journal />
+                <Forecast />
                 <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <Weeks />
                     <PlayedPairs />
@@ -114,6 +127,147 @@ export default function DuoView() {
             <GamePlan />
         </div>
     );
+}
+
+// The bar to move around a long page
+
+const SECTIONS = [
+    { id: "duo-session", label: "Session" },
+    { id: "duo-journal", label: "Journal" },
+    { id: "duo-forecast", label: "Prévision" },
+    { id: "duo-weeks", label: "Semaines" },
+    { id: "duo-pools", label: "Pools" },
+    { id: "duo-synergy", label: "Synergie" },
+    { id: "duo-plan", label: "Ganks" },
+];
+
+/**
+ * The page runs for several screens: this stays at the top, jumps to a
+ * section, and lights the one being read.
+ */
+function SectionBar() {
+    let nav: HTMLElement | undefined;
+    const [current, setCurrent] = createSignal(SECTIONS[0].id);
+    const look = useVerdictLook();
+
+    // Sections are looked up next to the bar, in this copy of the view
+    const sectionOf = (anchor: string) =>
+        nav?.parentElement?.querySelector<HTMLElement>(
+            `[data-anchor="${anchor}"]`,
+        );
+
+    onMount(() => {
+        let frame = 0;
+        const update = () => {
+            frame = 0;
+            const scroller = nav?.closest<HTMLElement>(".overflow-y-auto");
+            if (!nav || !scroller || nav.offsetParent === null) return;
+
+            // At the very bottom the last sections never reach the top
+            if (
+                scroller.scrollHeight > scroller.clientHeight + 4 &&
+                scroller.scrollTop + scroller.clientHeight >=
+                    scroller.scrollHeight - 4
+            ) {
+                setCurrent(SECTIONS[SECTIONS.length - 1].id);
+                return;
+            }
+            const line = nav.getBoundingClientRect().bottom + 80;
+            let reading = SECTIONS[0].id;
+            for (const { id } of SECTIONS) {
+                const top = sectionOf(id)?.getBoundingClientRect().top;
+                if (top !== undefined && top <= line) reading = id;
+            }
+            setCurrent(reading);
+        };
+        const onScroll = () => {
+            if (!frame) frame = requestAnimationFrame(update);
+        };
+        // Captured: the scroll happens on the view's container, not the page
+        document.addEventListener("scroll", onScroll, {
+            capture: true,
+            passive: true,
+        });
+        // A panel opening or the window resized moves the sections too
+        const resized = new ResizeObserver(onScroll);
+        const scroller = nav?.closest<HTMLElement>(".overflow-y-auto");
+        if (scroller) resized.observe(scroller);
+        if (nav?.parentElement) resized.observe(nav.parentElement);
+        onScroll();
+        onCleanup(() => {
+            document.removeEventListener("scroll", onScroll, {
+                capture: true,
+            });
+            resized.disconnect();
+            cancelAnimationFrame(frame);
+        });
+    });
+
+    return (
+        <nav
+            ref={nav}
+            aria-label="Sections"
+            class="sticky -top-5 z-20 -my-4 flex items-center gap-1 overflow-x-auto border-b border-neutral-800 bg-[#101010]/95 py-2 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+            <For each={SECTIONS}>
+                {(section) => (
+                    <button
+                        type="button"
+                        aria-current={
+                            current() === section.id ? "true" : undefined
+                        }
+                        class={cn(
+                            "shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm uppercase tracking-wide transition",
+                            current() === section.id
+                                ? "bg-white/10 text-white"
+                                : "text-neutral-400 hover:bg-white/5 hover:text-neutral-200",
+                        )}
+                        onClick={() =>
+                            sectionOf(section.id)?.scrollIntoView({
+                                behavior: "smooth",
+                                block: "start",
+                            })
+                        }
+                    >
+                        {section.label}
+                    </button>
+                )}
+            </For>
+            {/* Whether to queue, wherever the page is read */}
+            <button
+                type="button"
+                title="La session"
+                class="sticky right-0 ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap bg-[#101010] pl-3 pr-1 text-sm font-semibold"
+                style={{ color: look().color }}
+                onClick={() =>
+                    sectionOf("duo-session")?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "start",
+                    })
+                }
+            >
+                <span
+                    class="h-2.5 w-2.5 rounded-full"
+                    style={{ background: look().color }}
+                />
+                {look().title}
+            </button>
+        </nav>
+    );
+}
+
+// Forecast runs are the page's heaviest work, and depend on a few numbers
+// only: both copies of the view, and every unrelated change, share them
+const forecasts = new Map<string, ReturnType<typeof forecastClimb>>();
+function cachedForecast(options: Parameters<typeof forecastClimb>[0]) {
+    const key = JSON.stringify(options);
+    let forecast = forecasts.get(key);
+    if (!forecast) {
+        if (forecasts.size >= 16) forecasts.clear();
+        forecast = forecastClimb(options);
+        forecasts.set(key, forecast);
+    }
+    return forecast;
 }
 
 // Hero: both players, their rank and the road to Master
@@ -153,6 +307,7 @@ function Hero(props: { onEdit: () => void }) {
                 <Splash championKey={partnerChampion()} side="right" />
             </div>
             <div class="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-black/20" />
+            <div class="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/80 to-transparent" />
             <div class="absolute inset-y-0 left-1/2 w-px bg-gradient-to-b from-transparent via-white/30 to-transparent" />
 
             <div class="relative flex flex-col gap-6 p-6 pt-5">
@@ -204,7 +359,7 @@ function Hero(props: { onEdit: () => void }) {
                     <div class="flex flex-col items-center gap-1 pb-2">
                         <span class="font-header text-5xl leading-none">
                             <span class="text-green-400">{wins()}</span>
-                            <span class="text-neutral-500"> – </span>
+                            <span class="text-neutral-400"> – </span>
                             <span class="text-red-400">{losses()}</span>
                         </span>
                         <span class="text-sm uppercase tracking-wide text-neutral-300">
@@ -259,8 +414,9 @@ function QueueSwitch() {
                 {([queue, label, games]) => (
                     <button
                         type="button"
+                        aria-pressed={duo.queue() === queue}
                         class={cn(
-                            "rounded-md px-3 py-0.5 uppercase transition-colors",
+                            "rounded-md px-3 py-0.5 uppercase tabular-nums transition-colors",
                             duo.queue() === queue
                                 ? "bg-white/15 text-white"
                                 : "text-neutral-400 hover:text-neutral-200",
@@ -450,17 +606,11 @@ function MasterProgress(props: {
 
 // Session: the stop-loss, live
 
-function SessionPanel() {
+/** How the session's verdict looks: its colour, title and line. */
+function useVerdictLook() {
     const duo = useDuo();
     const rules = () => duo.setup()!.rules;
-    const session = () => duo.session();
-    const wins = () => session().filter((g) => g.win).length;
-    const lossStreak = () => {
-        const streak = streakOf(session());
-        return streak && !streak.win ? streak.count : 0;
-    };
-
-    const look = () => {
+    return () => {
         const v = duo.verdict();
         switch (v.kind) {
             case "fresh":
@@ -501,9 +651,22 @@ function SessionPanel() {
                 };
         }
     };
+}
+
+function SessionPanel() {
+    const duo = useDuo();
+    const rules = () => duo.setup()!.rules;
+    const session = () => duo.session();
+    const wins = () => session().filter((g) => g.win).length;
+    const lossStreak = () => {
+        const streak = streakOf(session());
+        return streak && !streak.win ? streak.count : 0;
+    };
+
+    const look = useVerdictLook();
 
     return (
-        <Section title="Session">
+        <Section anchor="duo-session" title="Session">
             <div class="flex items-center gap-5">
                 <div class="relative flex h-20 w-20 shrink-0 items-center justify-center">
                     <div
@@ -565,8 +728,15 @@ function SessionPanel() {
                     >
                         {(game) => (
                             <div
+                                title={
+                                    game
+                                        ? game.win
+                                            ? "Victoire"
+                                            : "Défaite"
+                                        : undefined
+                                }
                                 class={cn(
-                                    "flex h-16 flex-1 items-center justify-center rounded-lg border-2",
+                                    "relative flex h-16 flex-1 items-center justify-center rounded-lg border-2",
                                     !game
                                         ? "border-dashed border-neutral-700"
                                         : game.win
@@ -575,6 +745,17 @@ function SessionPanel() {
                                 )}
                             >
                                 <Show when={game}>
+                                    <span
+                                        aria-hidden="true"
+                                        class={cn(
+                                            "absolute left-1.5 top-0.5 text-xs font-semibold",
+                                            game!.win
+                                                ? "text-green-300"
+                                                : "text-red-300",
+                                        )}
+                                    >
+                                        {game!.win ? "V" : "D"}
+                                    </span>
                                     <div class="flex -space-x-2">
                                         <Icon
                                             championKey={game!.me.championKey}
@@ -790,7 +971,7 @@ function Forecast() {
             const rates = lpRates(ranks);
             const points = ladderPoints(last);
             // One seed for both: the two climbs play the same games
-            const forecast = forecastClimb({
+            const forecast = cachedForecast({
                 points,
                 rates,
                 wins: wins(),
@@ -812,6 +993,7 @@ function Forecast() {
 
     return (
         <Section
+            anchor="duo-forecast"
             title="Prévision Master"
             aside={
                 <span class="text-sm text-neutral-400">
@@ -819,12 +1001,6 @@ function Forecast() {
                 </span>
             }
         >
-            <p class="text-sm text-neutral-400">
-                600 suites de parties simulées au winrate du duo ({wins()}{" "}
-                victoires sur {ranked().length} classées, ramené vers 50 % tant
-                qu'elles sont peu nombreuses) et aux LP mesurés à chaque partie,
-                d'un relevé de rang au suivant.
-            </p>
             <Show
                 when={outlooks().length}
                 fallback={
@@ -853,6 +1029,12 @@ function Forecast() {
                     <Scenarios outlooks={outlooks()} winrate={winrate()} />
                 </div>
             </Show>
+            <p class="text-xs text-neutral-400">
+                600 suites de parties simulées au winrate du duo ({wins()}{" "}
+                victoires sur {ranked().length} classées, ramené vers 50 % tant
+                qu'elles sont peu nombreuses) et aux LP mesurés à chaque partie,
+                d'un relevé de rang au suivant.
+            </p>
         </Section>
     );
 }
@@ -959,7 +1141,7 @@ function OutlookCard(props: {
                     en moyenne
                 </span>
             </div>
-            <span class="text-xs text-neutral-500">
+            <span class="text-xs text-neutral-400">
                 {measured(
                     rates().measuredWins,
                     "Victoires",
@@ -1106,7 +1288,7 @@ function ForecastChart(props: { outlooks: Outlook[] }) {
                 {/* @ts-ignore Chart.js' callback types are wider than needed */}
                 <Chart chart={chart()} />
             </div>
-            <p class="text-xs text-neutral-500">
+            <p class="text-xs text-neutral-400">
                 Le trait suit la simulation du milieu ; la bande couvre 8
                 simulations sur 10.
             </p>
@@ -1172,7 +1354,7 @@ function Scenarios(props: { outlooks: Outlook[]; winrate: number }) {
                     </For>
                 </tbody>
             </table>
-            <p class="text-xs text-neutral-500">
+            <p class="text-xs text-neutral-400">
                 Le nombre moyen de parties, sans les séries : la simulation
                 donne la fourchette autour.
             </p>
@@ -1192,7 +1374,7 @@ function ScenarioCell(props: { outlook: Outlook; winrate: number }) {
                     {count(games()!)} parties
                 </Match>
             </Switch>
-            <span class="block text-xs font-normal text-neutral-500">
+            <span class="block text-xs font-normal text-neutral-400">
                 {signedLp(lpPerGame(props.outlook.rates, props.winrate))} LP par
                 partie
             </span>
@@ -1208,9 +1390,25 @@ function Journal() {
     const [showAll, setShowAll] = createSignal(false);
     const shown = () =>
         showAll() ? duo.games() : duo.games().slice(0, JOURNAL_PAGE);
+    // Until one is opened or closed by hand, only the last game is open, and
+    // the next game played takes its place
+    const [opened, setOpened] = createSignal<Set<number>>();
+    const isOpen = (gameId: number) =>
+        opened()?.has(gameId) ?? gameId === duo.games()[0]?.gameId;
+    const toggle = (gameId: number) => {
+        const next = new Set(
+            duo
+                .games()
+                .map((g) => g.gameId)
+                .filter(isOpen),
+        );
+        if (!next.delete(gameId)) next.add(gameId);
+        setOpened(next);
+    };
 
     return (
         <Section
+            anchor="duo-journal"
             title="Journal"
             aside={
                 <span class="text-sm text-neutral-400">
@@ -1230,7 +1428,14 @@ function Journal() {
             >
                 <div class="flex flex-col gap-2">
                     <For each={shown()}>
-                        {(game) => <JournalRow game={game} name={name} />}
+                        {(game) => (
+                            <JournalRow
+                                game={game}
+                                name={name}
+                                open={isOpen(game.gameId)}
+                                onToggle={() => toggle(game.gameId)}
+                            />
+                        )}
                     </For>
                 </div>
                 <Show when={duo.games().length > JOURNAL_PAGE}>
@@ -1249,12 +1454,18 @@ function Journal() {
     );
 }
 
-function JournalRow(props: { game: DuoGame; name: (key: string) => string }) {
+function JournalRow(props: {
+    game: DuoGame;
+    name: (key: string) => string;
+    open: boolean;
+    onToggle: () => void;
+}) {
     const duo = useDuo();
     const note = () => duo.notes()[props.game.gameId] ?? {};
     const kda = (line: DuoGame["me"]) =>
         `${line.kills} / ${line.deaths} / ${line.assists}`;
-    const [open, setOpen] = createSignal(false);
+    const { isDesktop } = useMedia();
+    const open = () => props.open;
 
     return (
         <div
@@ -1277,18 +1488,6 @@ function JournalRow(props: { game: DuoGame; name: (key: string) => string }) {
                         {formatMoment(props.game.playedAt)} ·{" "}
                         {Math.round(props.game.duration / 60)} min
                     </span>
-                    <button
-                        type="button"
-                        class={cn(
-                            "mt-1 self-start rounded-md border px-2 py-0.5 text-xs uppercase transition",
-                            open()
-                                ? "border-neutral-400 bg-white/10 text-white"
-                                : "border-neutral-700 text-neutral-400 hover:text-neutral-200",
-                        )}
-                        onClick={() => setOpen(!open())}
-                    >
-                        {open() ? "Fermer l'analyse" : "Analyse"}
-                    </button>
                 </div>
                 <For each={[props.game.me, props.game.partner]}>
                     {(line, i) => (
@@ -1296,63 +1495,131 @@ function JournalRow(props: { game: DuoGame; name: (key: string) => string }) {
                             <Icon
                                 championKey={line.championKey}
                                 size={44}
-                                class={cn("rounded-md ring-2", {
-                                    "ring-[#d6b598]": i() === 0,
-                                    "ring-[#60a5fa]": i() === 1,
-                                })}
+                                class={cn(
+                                    "rounded-md ring-2",
+                                    i() === 0 ? ME_RING : PARTNER_RING,
+                                )}
                             />
                             <div class="flex min-w-0 flex-col">
                                 <span class="truncate uppercase">
                                     {props.name(line.championKey)}
                                 </span>
-                                <span class="text-sm text-neutral-400">
+                                <span class="text-sm tabular-nums text-neutral-400">
                                     {kda(line)}
                                 </span>
                             </div>
                         </div>
                     )}
                 </For>
-                <div class="flex flex-col gap-2">
-                    <div class="flex flex-wrap gap-1">
-                        <For each={CAUSES}>
-                            {(cause) => (
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        duo.setNote(props.game.gameId, {
-                                            cause:
-                                                note().cause === cause
-                                                    ? undefined
-                                                    : (cause as Cause),
-                                        })
-                                    }
+                {/* Tagged when the game is open: closed, only what was noted */}
+                <Show
+                    when={open()}
+                    fallback={
+                        <div class="flex min-w-0 items-center gap-2 text-sm">
+                            <Show when={note().cause}>
+                                <span
                                     class={cn(
-                                        "rounded-full border px-2 py-0.5 text-xs transition",
-                                        note().cause === cause
-                                            ? props.game.win
-                                                ? "border-green-400 bg-green-500/25 text-green-200"
-                                                : "border-red-400 bg-red-500/25 text-red-200"
-                                            : "border-neutral-700 text-neutral-500 hover:text-neutral-300",
+                                        "shrink-0 rounded-full px-2 py-0.5 text-xs",
+                                        props.game.win
+                                            ? "bg-green-500/20 text-green-200"
+                                            : "bg-red-500/20 text-red-200",
                                     )}
                                 >
-                                    {cause}
-                                </button>
-                            )}
-                        </For>
+                                    {note().cause}
+                                </span>
+                            </Show>
+                            <span class="truncate text-neutral-400">
+                                {note().note}
+                            </span>
+                        </div>
+                    }
+                >
+                    <div class="flex flex-col gap-2">
+                        <div class="flex flex-wrap gap-1">
+                            <For each={CAUSES}>
+                                {(cause) => (
+                                    <button
+                                        type="button"
+                                        aria-pressed={note().cause === cause}
+                                        onClick={() =>
+                                            duo.setNote(props.game.gameId, {
+                                                cause:
+                                                    note().cause === cause
+                                                        ? undefined
+                                                        : (cause as Cause),
+                                            })
+                                        }
+                                        class={cn(
+                                            "rounded-full border px-2 py-0.5 text-xs transition",
+                                            note().cause === cause
+                                                ? props.game.win
+                                                    ? "border-green-400 bg-green-500/25 text-green-200"
+                                                    : "border-red-400 bg-red-500/25 text-red-200"
+                                                : "border-neutral-700 text-neutral-400 hover:text-neutral-200",
+                                        )}
+                                    >
+                                        {cause}
+                                    </button>
+                                )}
+                            </For>
+                        </div>
+                        <input
+                            type="text"
+                            aria-label="Note de la partie"
+                            placeholder="À retenir…"
+                            value={note().note ?? ""}
+                            onChange={(e) =>
+                                duo.setNote(props.game.gameId, {
+                                    note: e.currentTarget.value,
+                                })
+                            }
+                            class="w-full rounded-md border border-neutral-800 bg-black/40 px-2 py-1 text-sm placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-none"
+                        />
                     </div>
-                    <input
-                        type="text"
-                        placeholder="À retenir…"
-                        value={note().note ?? ""}
-                        onChange={(e) =>
-                            duo.setNote(props.game.gameId, {
-                                note: e.currentTarget.value,
-                            })
-                        }
-                        class="w-full rounded-md border border-neutral-800 bg-black/40 px-2 py-1 text-sm placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none"
-                    />
-                </div>
+                </Show>
             </div>
+            <button
+                type="button"
+                aria-expanded={open()}
+                class="flex items-center gap-4 border-t border-neutral-800 px-3 py-2 text-left transition hover:bg-white/5"
+                onClick={() => props.onToggle()}
+            >
+                <span class="min-w-0 flex-1">
+                    <Show
+                        when={!open() && duo.analyses()[props.game.gameId]}
+                        fallback={
+                            <span class="text-sm text-neutral-400">
+                                {!open() &&
+                                    (isDesktop
+                                        ? "Pas encore lue : ouvre l'analyse pour la lire depuis le client."
+                                        : "Pas encore lue : l'analyse se lit depuis l'app sur ton PC.")}
+                            </span>
+                        }
+                    >
+                        <GameHeadline game={props.game} />
+                    </Show>
+                </span>
+                <span
+                    class={cn(
+                        "flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1 text-xs uppercase tracking-wide transition",
+                        open()
+                            ? "border-neutral-500 bg-white/10 text-white"
+                            : "border-neutral-600 text-neutral-200",
+                    )}
+                >
+                    {open() ? "Masquer l'analyse" : "Voir l'analyse"}
+                    <svg
+                        viewBox="0 0 20 20"
+                        fill="currentColor"
+                        class={cn("h-3.5 w-3.5 transition", {
+                            "rotate-180": open(),
+                        })}
+                        aria-hidden="true"
+                    >
+                        <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4Z" />
+                    </svg>
+                </span>
+            </button>
             <Show when={open()}>
                 <div class="border-t border-neutral-800 p-4">
                     <GameAnalysis game={props.game} />
@@ -1373,7 +1640,7 @@ function Weeks() {
     const maxGames = () => Math.max(1, ...weeks().map((w) => w.games));
 
     return (
-        <Section title="Semaines">
+        <Section anchor="duo-weeks" title="Semaines">
             <Show
                 when={weeks().length}
                 fallback={
@@ -1423,7 +1690,7 @@ function Weeks() {
                                     <Show
                                         when={week.lossCauses[0]}
                                         fallback={
-                                            <span class="text-neutral-500">
+                                            <span class="text-neutral-400">
                                                 Défaites sans cause notée
                                             </span>
                                         }
@@ -1435,18 +1702,36 @@ function Weeks() {
                                             </span>
                                         )}
                                     </Show>
-                                    <input
-                                        type="text"
-                                        placeholder="Thème à travailler…"
-                                        value={duo.themes()[week.start] ?? ""}
-                                        onChange={(e) =>
-                                            duo.setTheme(
-                                                week.start,
-                                                e.currentTarget.value,
-                                            )
+                                    <Show
+                                        when={week.start === thisWeek()}
+                                        fallback={
+                                            <Show
+                                                when={duo.themes()[week.start]}
+                                            >
+                                                {(theme) => (
+                                                    <span class="text-neutral-400">
+                                                        Thème : {theme()}
+                                                    </span>
+                                                )}
+                                            </Show>
                                         }
-                                        class="min-w-40 flex-1 rounded-md border border-neutral-800 bg-black/40 px-2 py-1 placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none"
-                                    />
+                                    >
+                                        <input
+                                            type="text"
+                                            aria-label="Thème de la semaine"
+                                            placeholder="Thème à travailler…"
+                                            value={
+                                                duo.themes()[week.start] ?? ""
+                                            }
+                                            onChange={(e) =>
+                                                duo.setTheme(
+                                                    week.start,
+                                                    e.currentTarget.value,
+                                                )
+                                            }
+                                            class="min-w-40 flex-1 rounded-md border border-neutral-800 bg-black/40 px-2 py-1 placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-none"
+                                        />
+                                    </Show>
                                 </div>
                             </div>
                         )}
@@ -1573,6 +1858,7 @@ function Pools() {
 
     return (
         <Section
+            anchor="duo-pools"
             title="Pools du patch"
             aside={
                 <span class="text-sm text-neutral-400">
@@ -1596,7 +1882,7 @@ function Pools() {
                     name={name}
                 />
             </div>
-            <p class="text-xs text-neutral-500">
+            <p class="text-xs text-neutral-400">
                 Winrates du patch pondérés comme dans Draft Analysis : un
                 champion sur peu de parties reste près de son winrate des 30
                 derniers jours. À droite, le pickrate au poste.
@@ -1651,7 +1937,7 @@ function PoolColumn(props: {
                                 </span>
                             </span>
                         </div>
-                        <span class="w-14 text-right text-xs text-neutral-500">
+                        <span class="w-14 text-right text-xs text-neutral-400">
                             {percent(c.pickrate, 1)}
                         </span>
                     </div>
@@ -1680,9 +1966,9 @@ function GamePlan() {
 
     return (
         <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-            <Section title="Fenêtres de gank bot">
+            <Section anchor="duo-plan" title="Fenêtres de gank bot">
                 <div class="flex flex-col gap-3">
-                    <div class="relative ml-44 h-5 text-xs text-neutral-500">
+                    <div class="relative ml-44 h-5 text-xs text-neutral-400">
                         <For each={ticks}>
                             {(t) => (
                                 <span
@@ -1776,7 +2062,7 @@ function GamePlan() {
                         attend ses objets.
                     </li>
                 </ol>
-                <p class="text-xs text-neutral-500">
+                <p class="text-xs text-neutral-400">
                     Repères tirés des guides ADC de DraftGap : ce sont des
                     conseils de coach, pas des mesures.
                 </p>
@@ -1814,6 +2100,7 @@ function RulesEditor() {
                             <div class="flex items-center overflow-hidden rounded-md border border-neutral-700">
                                 <button
                                     type="button"
+                                    aria-label={`${row.label} : moins`}
                                     class="px-3 py-1 hover:bg-white/10"
                                     onClick={() =>
                                         set(row.key, rules()[row.key] - 1)
@@ -1826,6 +2113,7 @@ function RulesEditor() {
                                 </span>
                                 <button
                                     type="button"
+                                    aria-label={`${row.label} : plus`}
                                     class="px-3 py-1 hover:bg-white/10"
                                     onClick={() =>
                                         set(row.key, rules()[row.key] + 1)
@@ -1834,7 +2122,7 @@ function RulesEditor() {
                                     +
                                 </button>
                             </div>
-                            <span class="text-sm text-neutral-500">
+                            <span class="text-sm text-neutral-400">
                                 {row.unit}
                             </span>
                         </div>
@@ -1847,7 +2135,7 @@ function RulesEditor() {
             </p>
             <Switch>
                 <Match when={duo.lastSync()}>
-                    <p class="text-xs text-neutral-500">
+                    <p class="text-xs text-neutral-400">
                         Dernière lecture du client à{" "}
                         {formatClock(duo.lastSync()!)}.
                     </p>
