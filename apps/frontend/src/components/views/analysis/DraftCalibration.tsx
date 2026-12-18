@@ -52,7 +52,7 @@ function DraftCalibrationCard() {
     };
 
     return (
-        <section class="mb-10 flex flex-col gap-3 rounded-lg border border-neutral-800 bg-[#141414] p-5">
+        <section class="mb-10 flex flex-col gap-3 rounded-lg border border-neutral-800 bg-surface p-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h3 class="text-3xl uppercase">L'app avait-elle raison ?</h3>
                 <div class="flex gap-1 text-sm">

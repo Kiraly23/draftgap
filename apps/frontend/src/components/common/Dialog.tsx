@@ -23,7 +23,7 @@ function DialogOverlay(props: ComponentProps<typeof DialogPrimitives.Overlay>) {
         <DialogPrimitives.Overlay
             {...props}
             class={cn(
-                "fixed inset-0 bg-black/40 transition-colors",
+                "fixed inset-0 bg-black/60 transition-colors",
                 props.class,
             )}
         />
@@ -41,14 +41,14 @@ export function DialogContent(
             <DialogPrimitives.Content
                 {...props}
                 class={cn(
-                    "fixed z-50 grid w-full gap-4 rounded-lg bg-primary p-6 shadow-lg max-w-lg sm:rounded-lg border border-white/10 max-h-[calc(100%-4rem)] overflow-y-auto animate-dialog-leave ui-expanded:animate-dialog-enter",
+                    "fixed z-50 grid w-full gap-4 rounded-lg bg-surface p-5 shadow-xl shadow-black/40 max-w-lg sm:rounded-lg border border-line max-h-[calc(100%-4rem)] overflow-y-auto animate-dialog-leave ui-expanded:animate-dialog-enter",
                     props.class,
                 )}
             >
                 {props.children}
                 <Show when={props.canClose ?? true}>
                     <DialogPrimitives.CloseButton class="absolute right-4 top-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none">
-                        <Icon path={xMark} class="h-[24px] text-neutral-400" />
+                        <Icon path={xMark} class="h-5 text-ink-3" />
                     </DialogPrimitives.CloseButton>
                 </Show>
             </DialogPrimitives.Content>
@@ -91,7 +91,7 @@ export function DialogTitle(
         <DialogPrimitives.Title
             {...props}
             class={cn(
-                "text-4xl uppercase font-medium leading-none",
+                "text-[16px] font-semibold leading-tight text-ink",
                 props.class,
             )}
         >
@@ -106,7 +106,7 @@ export function DialogDescription(
     return (
         <DialogPrimitives.Description
             {...props}
-            class={cn("text-sm text-neutral-400", props.class)}
+            class={cn("text-[13px] text-ink-2", props.class)}
         >
             {props.children}
         </DialogPrimitives.Description>

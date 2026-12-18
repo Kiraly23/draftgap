@@ -124,17 +124,18 @@ export function Pick(props: Props) {
 
     return (
         <div
-            class="flex-1 relative border-t-2 border-neutral-700 hover:bg-neutral-800 transition-colors duration-150 ease-in-out"
+            class="flex-1 relative border-t border-line hover:bg-raised transition-colors duration-150 ease-in-out"
             classList={{
-                "bg-neutral-700!": isSelected(),
+                "bg-raised! shadow-[inset_2px_0_0_var(--color-ink)]":
+                    isSelected(),
             }}
             onClick={() => select(props.team, props.index)}
             onMouseOver={onMouseOver}
             onMouseOut={onMouseOut}
         >
             <Show when={!champion()}>
-                <span class="absolute top-2 left-2 uppercase text-2xl leading-none">
-                    PICK {props.index + 1}
+                <span class="absolute top-2 left-2.5 text-[12px] leading-none text-ink-3">
+                    Pick {props.index + 1}
                 </span>
             </Show>
 
@@ -143,7 +144,7 @@ export function Pick(props: Props) {
                     <div
                         class="absolute top-0 bottom-0 left-0 h-full w-full"
                         style={{
-                            "background-image": `linear-gradient(to bottom, rgba(25, 25, 25, 0.8) 0%, rgba(0, 0, 0, 0) 50%, rgba(25, 25, 25, 0.8) 100%),
+                            "background-image": `linear-gradient(to bottom, rgba(13, 14, 16, 0.85) 0%, rgba(13, 14, 16, 0) 50%, rgba(13, 14, 16, 0.85) 100%),
                                 url(https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${
                                     champion()!.id === "Fiddlesticks"
                                         ? "FiddleSticks"
@@ -157,12 +158,12 @@ export function Pick(props: Props) {
                         }}
                     />
 
-                    <span class="absolute top-2 left-2 uppercase text-2xl leading-none">
+                    <span class="absolute top-2 left-2.5 text-[13px] font-semibold leading-none text-ink [text-shadow:0_1px_2px_rgb(0_0_0/0.8)]">
                         {championName(champion()!, config)}
                     </span>
                     <Show when={!pick().championKey && pick().hoverKey}>
                         {/* A teammate's pre-lock: counted, not locked yet */}
-                        <span class="absolute top-8 left-2 uppercase text-xs leading-none px-1 py-0.5 rounded-sm bg-neutral-900/80 text-neutral-300">
+                        <span class="absolute top-7 left-2.5 text-[11px] leading-none px-1 py-0.5 rounded-sm bg-bg/80 text-ink-2">
                             Pré-lock
                         </span>
                     </Show>

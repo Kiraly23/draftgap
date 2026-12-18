@@ -15,18 +15,17 @@ export function TeamSelector() {
     }
 
     return (
-        <span class="isolate inline-flex rounded-md shadow-xs">
+        <span class="isolate inline-flex rounded-md">
             <For each={TEAMS}>
                 {(team, i) => (
                     <button
                         type="button"
-                        class="text-lg relative inline-flex items-center border text-neutral-300 border-neutral-700 bg-primary px-3 py-1 font-medium hover:bg-neutral-800 uppercase disabled:pointer-events-none disabled:text-neutral-700"
+                        class="text-[13px] relative inline-flex items-center border text-ink-2 border-line bg-surface px-3 py-1 font-medium hover:bg-raised hover:text-ink capitalize disabled:pointer-events-none disabled:text-neutral-600 transition-colors"
                         classList={{
                             "rounded-r-md": i() === TEAMS.length - 1,
                             "rounded-l-md": i() === 0,
                             "-ml-px": i() !== 0,
-                            "text-white bg-neutral-700!":
-                                selection.team === team,
+                            "text-ink! bg-raised!": selection.team === team,
                         }}
                         onClick={() => selectTeam(team)}
                         disabled={

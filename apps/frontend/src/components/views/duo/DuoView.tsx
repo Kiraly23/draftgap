@@ -216,7 +216,7 @@ function SectionBar() {
         <nav
             ref={nav}
             aria-label="Sections"
-            class="sticky -top-5 z-20 -my-4 flex items-center gap-1 overflow-x-auto border-b border-neutral-800 bg-[#101010]/95 py-2 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            class="sticky -top-5 z-20 -my-4 flex items-center gap-1 overflow-x-auto border-b border-neutral-800 bg-bg/95 py-2 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
             <For each={SECTIONS}>
                 {(section) => (
@@ -246,7 +246,7 @@ function SectionBar() {
             <button
                 type="button"
                 title="La session"
-                class="sticky right-0 ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap bg-[#101010] pl-3 pr-1 text-sm font-semibold"
+                class="sticky right-0 ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap bg-bg pl-3 pr-1 text-sm font-semibold"
                 style={{ color: look().color }}
                 onClick={() =>
                     sectionOf("duo-session")?.scrollIntoView({

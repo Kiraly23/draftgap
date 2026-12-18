@@ -248,15 +248,15 @@ export function BanSuggestions() {
 
     return (
         <Show when={suggestions().length}>
-            <div class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-neutral-800 bg-[#141414] px-3 py-2">
-                <span class="text-xs font-semibold uppercase tracking-wide text-neutral-300">
+            <div class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-line bg-surface px-3 py-2">
+                <span class="text-[12px] font-medium text-ink-3">
                     Bans conseillés
                 </span>
                 <For each={suggestions()}>
                     {(ban) => <BanChip ban={ban} name={name} />}
                 </For>
                 <span
-                    class="ml-auto cursor-help text-xs text-neutral-400"
+                    class="ml-auto cursor-help text-[12px] text-ink-3"
                     // @ts-ignore
                     use:tooltip={{
                         content: (
@@ -316,10 +316,10 @@ function BanChip(props: {
         >
             <ChampionIcon championKey={props.ban.championKey} size={28} />
             <div class="flex flex-col leading-tight">
-                <span class="text-sm text-neutral-100">
+                <span class="text-[13px] font-medium text-ink">
                     {props.name(props.ban.championKey)}
                 </span>
-                <span class="text-xs tabular-nums text-neutral-400">
+                <span class="text-[12px] tabular-nums text-ink-2">
                     {points(props.ban.value)}
                 </span>
             </div>

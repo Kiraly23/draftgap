@@ -422,7 +422,7 @@ export default function DraftTable() {
                 >
                     <Icon
                         path={star}
-                        class="w-6 inline group-hover:opacity-80 transition duration-200 ease-out"
+                        class="w-5 inline group-hover:opacity-80 transition duration-200 ease-out"
                         classList={{
                             "opacity-50": !favouriteFilter(),
                             "opacity-100!": favouriteFilter(),
@@ -441,13 +441,13 @@ export default function DraftTable() {
                         fallback={
                             <Icon
                                 path={starOutline}
-                                class="w-6 opacity-0 group-hover/row:opacity-50 transition duration-200 ease-out group-hover/cell:opacity-80!"
+                                class="w-5 opacity-0 group-hover/row:opacity-50 transition duration-200 ease-out group-hover/cell:opacity-80!"
                             />
                         }
                     >
                         <Icon
                             path={star}
-                            class="w-6 opacity-50 group-hover/cell:opacity-80 transition duration-200 ease-out"
+                            class="w-5 opacity-50 group-hover/cell:opacity-80 transition duration-200 ease-out"
                         />
                     </Show>
                 </div>
@@ -575,7 +575,7 @@ export default function DraftTable() {
                         >
                             {formatGames(patchGames)}
                         </span>
-                        <span class="text-neutral-600 text-[0.7em]">
+                        <span class="text-ink-3 text-[0.85em]">
                             / {formatGames(support)}
                         </span>
                     </div>
@@ -704,11 +704,11 @@ export default function DraftTable() {
                             role: info.row.original.role,
                         });
                     }}
-                    class="py-2"
+                    class="py-0.5"
                 >
                     <Icon
                         path={informationCircle}
-                        class="w-5 h-5 opacity-40 hover:opacity-80 transition duration-150 ease-in-out"
+                        class="w-4 h-4 opacity-40 hover:opacity-80 transition duration-150 ease-in-out"
                     />
                 </button>
             ),
@@ -807,11 +807,11 @@ export default function DraftTable() {
         <>
             <Show when={boxFilter()}>
                 {(box) => (
-                    <div class="px-4 py-1 text-sm font-body flex items-center gap-x-2 flex-wrap">
-                        <span class="text-yellow-400 uppercase">
+                    <div class="px-4 py-1.5 text-[12px] flex items-center gap-x-2 flex-wrap">
+                        <span class="font-medium text-yellow-400">
                             Nuzlocke{box().owner ? ` de ${box().owner}` : ""}
                         </span>
-                        <span class="text-neutral-400">
+                        <span class="text-ink-2">
                             {box().alive.size} champion
                             {box().alive.size > 1 ? "s" : ""} vivant
                             {box().alive.size > 1 ? "s" : ""}
@@ -823,7 +823,7 @@ export default function DraftTable() {
                             , le reste est masqué
                         </span>
                         <button
-                            class="text-neutral-500 underline hover:text-neutral-300"
+                            class="text-ink-2 underline hover:text-ink"
                             onClick={() => box().showAll()}
                         >
                             tout afficher
@@ -833,11 +833,9 @@ export default function DraftTable() {
             </Show>
             <Show when={recommendedPick()}>
                 {(pick) => (
-                    <div class="px-4 py-1 text-sm font-body flex items-center gap-x-2 flex-wrap">
-                        <span class="text-neutral-400 uppercase">
-                            À prendre
-                        </span>
-                        <span class="text-sky-400 uppercase font-medium">
+                    <div class="mx-3 my-2 px-3 py-2 rounded-md border border-line bg-surface text-[13px] flex items-center gap-x-2 flex-wrap">
+                        <span class="text-ink-3">À prendre</span>
+                        <span class="font-semibold text-ink">
                             {championName(
                                 dataset()!.championData[
                                     pick().suggestion.championKey
@@ -846,7 +844,7 @@ export default function DraftTable() {
                             )}{" "}
                             {displayNameByRole[pick().suggestion.role]}
                         </span>
-                        <span class="text-neutral-500">
+                        <span class="text-ink-2">
                             <Switch>
                                 <Match when={pick().reason === "favourite"}>
                                     le plus solide parmi tes favoris
@@ -885,8 +883,9 @@ export default function DraftTable() {
                             !ownsChampion(r.original.championKey)) &&
                             "opacity-30",
                         isTiedWithBest(r.original) &&
-                            "border-l-4 border-l-sky-500",
-                        isRecommended(r.original) && "bg-sky-500/10",
+                            "shadow-[inset_2px_0_0_var(--color-ink-3)]",
+                        isRecommended(r.original) &&
+                            "bg-raised shadow-[inset_2px_0_0_var(--color-ink)]",
                     )
                 }
                 id="draft-table"

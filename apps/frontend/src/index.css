@@ -3,25 +3,50 @@
 @plugin '@kobalte/tailwindcss';
 
 @theme {
-    --color-primary: #191919;
+    /* Minimal dark: one cool grey ramp, text carries the hierarchy */
+    --color-bg: #0d0e10;
+    --color-surface: #121317;
+    --color-raised: #181a1f;
+    --color-line: #1d1f23;
+    --color-line-soft: #16181b;
+    --color-ink: #e8eaed;
+    --color-ink-2: #8b9098;
+    --color-ink-3: #6b7079;
+    --color-accent: #9aa0a8;
+    --color-positive: #4ec98a;
+    --color-negative: #e5646a;
+
+    /* Tailwind's neutral ramp, retuned so the existing classes follow */
+    --color-neutral-50: #f4f5f7;
+    --color-neutral-100: #e8eaed;
+    --color-neutral-200: #d2d5da;
+    --color-neutral-300: #b4b8bf;
+    --color-neutral-400: #8b9098;
+    --color-neutral-500: #6b7079;
+    --color-neutral-600: #4a4e55;
+    --color-neutral-700: #26292e;
+    --color-neutral-800: #181a1f;
+    --color-neutral-900: #121317;
+    --color-neutral-950: #0d0e10;
+
+    /* Older names, kept as aliases while screens move over */
+    --color-primary: #121317;
     --color-secondary: #d6b598;
     --color-tertiary: #ffd700;
     --color-background: #eeeeee;
-    --color-text: #f4f4f4;
-    --color-ally: #3b82f6;
-    --color-opponent: #ef4444;
+    --color-text: #e8eaed;
+    --color-ally: #4c7fe0;
+    --color-opponent: #d9545a;
 
-    --color-winrate-shiggo: #ff4e50;
-    --color-winrate-meh: #fcb1b2;
-    --color-winrate-okay: #fafafa;
+    --color-winrate-shiggo: #e5646a;
+    --color-winrate-meh: #f0a8aa;
+    --color-winrate-okay: #e8eaed;
     --color-winrate-good: #7ea4f4;
     --color-winrate-great: #3273fa;
     --color-winrate-volxd: #ff9b00;
 
-    --font-header: "Oswald", sans-serif;
-    --font-body:
-        "OpenSans", -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Oxygen,
-        Ubuntu, Cantarell, Fira Sans, Droid Sans, Helvetica Neue, sans-serif;
+    --font-header: "Inter Variable", system-ui, "Segoe UI", sans-serif;
+    --font-body: "Inter Variable", system-ui, "Segoe UI", sans-serif;
 
     --animate-enter: enter 0.15s ease-out;
     --animate-leave: leave 0.1s ease-in forwards;
@@ -82,13 +107,19 @@
     ::before,
     ::backdrop,
     ::file-selector-button {
-        border-color: var(--color-gray-200, currentcolor);
+        border-color: var(--color-line, currentcolor);
     }
 }
 
 @layer base {
     body {
-        @apply bg-neutral-900 text-text font-header;
+        @apply bg-bg text-ink font-body text-[13px] antialiased;
+        font-feature-settings: "cv11", "ss01";
+    }
+
+    :focus-visible {
+        outline: 1px solid var(--color-accent);
+        outline-offset: 2px;
     }
 
     html,
@@ -104,18 +135,6 @@
 
 :root {
     color-scheme: dark;
-}
-
-@font-face {
-    font-family: "Oswald";
-    src: url("/fonts/Oswald-VariableFont_wght.ttf") format("truetype");
-    font-display: swap;
-}
-
-@font-face {
-    font-family: "OpenSans";
-    src: url("/fonts/OpenSans-VariableFont_wdth,wght.ttf") format("truetype");
-    font-display: swap;
 }
 
 /* Popper */
@@ -134,7 +153,7 @@
 #arrow::before {
     visibility: visible;
     content: "";
-    background-color: #262626;
+    background-color: var(--color-raised);
     border-bottom: rgba(255, 255, 255, 0.2) solid 1px;
     border-right: rgba(255, 255, 255, 0.2) solid 1px;
 }

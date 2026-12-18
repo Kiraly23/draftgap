@@ -96,10 +96,8 @@ export function PickOrderHint() {
 
     return (
         <Show when={isLoaded() && (advice() || risk())}>
-            <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-neutral-400">
-                <span class="font-semibold uppercase tracking-wide text-neutral-300">
-                    Ordre de pick
-                </span>
+            <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] text-ink-2">
+                <span class="font-medium text-ink-3">Ordre de pick</span>
                 <Show when={advice()}>
                     {(a) => (
                         <Show
@@ -117,11 +115,11 @@ export function PickOrderHint() {
                         >
                             <span>
                                 Blind d'abord{" "}
-                                <span class="text-neutral-100">
+                                <span class="font-medium text-ink">
                                     {roleName(a().blindFirst!)}
                                 </span>{" "}
                                 ({exposureText(a().blindFirst!)} exposé), garde{" "}
-                                <span class="text-neutral-100">
+                                <span class="font-medium text-ink">
                                     {roleName(a().keepLast!)}
                                 </span>{" "}
                                 pour la fin ({exposureText(a().keepLast!)})

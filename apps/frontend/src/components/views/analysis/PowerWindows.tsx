@@ -68,7 +68,7 @@ export function PowerWindows() {
     return (
         <Show when={windows()}>
             {(w) => (
-                <section class="mb-10 flex flex-col gap-3 rounded-lg border border-neutral-800 bg-[#141414] p-5">
+                <section class="mb-10 flex flex-col gap-3 rounded-lg border border-neutral-800 bg-surface p-5">
                     <h3 class="text-3xl uppercase">Fenêtres de puissance</h3>
                     <div class="flex flex-wrap items-center gap-x-8 gap-y-3">
                         <p class="flex-1 basis-72 text-neutral-200">

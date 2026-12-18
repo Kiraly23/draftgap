@@ -111,7 +111,7 @@ const App: Component = () => {
     const MainView = () => {
         return (
             <div
-                class="bg-[#101010] flex-1 overflow-auto overflow-x-hidden h-full flex flex-col"
+                class="bg-bg flex-1 overflow-auto overflow-x-hidden h-full flex flex-col"
                 style={{
                     "scroll-behavior": "smooth",
                 }}
@@ -312,22 +312,18 @@ const App: Component = () => {
             <Dialog open={showFAQ()} onOpenChange={setShowFAQ}>
                 <FAQDialog />
             </Dialog>
-            <header class="bg-primary px-1 py-0 border-b-2 border-neutral-700 flex justify-between">
+            <header class="bg-bg px-2 py-1.5 border-b border-line flex justify-between">
                 <div class="flex items-center gap-2 ml-1">
-                    <img
-                        src={logo}
-                        alt=""
-                        class="h-9 w-9 sm:h-11 sm:w-11 shrink-0"
-                    />
-                    <h1 class="text-4xl sm:text-5xl mr-2 mt-1 mb-[0.4rem] font-semibold tracking-wide">
-                        DRAFTGAP
+                    <img src={logo} alt="" class="h-7 w-7 shrink-0" />
+                    <h1 class="text-[15px] mr-2 font-semibold tracking-tight text-ink">
+                        DraftGap
                     </h1>
                 </div>
                 <div class="flex items-center gap-4">
                     <Show when={isDesktop}>
                         <DatasetSyncButton />
                     </Show>
-                    <div class="text-xs text-neutral-400 hidden md:flex flex-col text-right uppercase">
+                    <div class="text-[11px] leading-tight text-ink-3 hidden md:flex flex-col text-right tabular-nums">
                         <span>Patch {dataset()?.version ?? ""}</span>
                         <span>Last updated {timeAgo()}</span>
                     </div>
@@ -354,7 +350,7 @@ const App: Component = () => {
                                     "px-1 py-2",
                                 )}
                             >
-                                <Icon path={cog_6Tooth} class="w-7" />
+                                <Icon path={cog_6Tooth} class="w-5" />
                             </DialogTrigger>
                             <SettingsDialog />
                         </Dialog>
@@ -397,7 +393,7 @@ const App: Component = () => {
 
             {/* Mobile footers */}
             <Show when={mobileTab() !== undefined}>
-                <footer class="bg-primary px-4 py-2 border-t-2 border-neutral-700 flex justify-evenly lg:hidden gap-4">
+                <footer class="bg-bg px-4 py-2 border-t border-line flex justify-evenly lg:hidden gap-4">
                     <For each={["ally", "draft", "opponent"] as const}>
                         {(view) => (
                             <Badge

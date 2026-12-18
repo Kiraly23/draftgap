@@ -17,7 +17,7 @@ export function TeamShapeFindings(props: { team: Team }) {
 
     return (
         <Show when={findings().length}>
-            <div class="px-3 py-2 flex flex-col gap-1 border-t border-neutral-800">
+            <div class="px-3 py-2 flex flex-col gap-1 border-t border-line">
                 <For each={findings()}>
                     {(finding) => (
                         <div

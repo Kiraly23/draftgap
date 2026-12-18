@@ -12,15 +12,15 @@ type Props<T extends BadgeElement = BadgeElement> = {
 export const Badge: Component<Props> = (props) => {
     const themeClass = () =>
         ({
-            secondary: "bg-neutral-800 text-neutral-100",
-            primary: "bg-neutral-100 text-neutral-800 font-bold",
+            secondary: "bg-raised text-ink-2 border border-line",
+            primary: "bg-ink text-bg font-semibold",
         })[props.theme];
 
     return (
         <Dynamic
             {...props}
             component={props.as ?? "span"}
-            class={`uppercase inline-flex justify-center items-center rounded-full px-3 py-0.5 text-md ${themeClass()} ${
+            class={`inline-flex justify-center items-center rounded-md px-2 py-0.5 text-[12px] ${themeClass()} ${
                 props.class
             }`}
         >

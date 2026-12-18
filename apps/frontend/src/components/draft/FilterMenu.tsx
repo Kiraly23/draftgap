@@ -28,13 +28,13 @@ export function FilterMenu() {
             <PopoverTrigger
                 class={cn(buttonVariants({ variant: "transparent" }), "px-1")}
             >
-                <Icon path={funnel} class="w-6 text-neutral-300" />
+                <Icon path={funnel} class="w-5 text-ink-2" />
             </PopoverTrigger>
             <PopoverContent>
-                <span class="text-2xl uppercase block mb-1 leading-none">
+                <span class="text-[14px] font-semibold text-ink block mb-1 leading-none">
                     Filters
                 </span>
-                <span class="text-lg uppercase block">
+                <span class="text-[12px] font-medium text-ink-3 block">
                     Minimum game count (7d)
                 </span>
                 <ButtonGroup
@@ -46,7 +46,7 @@ export function FilterMenu() {
                         })
                     }
                 />
-                <span class="text-lg uppercase block mt-3">
+                <span class="text-[12px] font-medium text-ink-3 block mt-3">
                     Minimum pickrate (role)
                 </span>
                 <ButtonGroup
@@ -58,7 +58,7 @@ export function FilterMenu() {
                         })
                     }
                 />
-                <p class="text-sm text-neutral-500 font-body mt-1 max-w-xs">
+                <p class="text-[12px] text-ink-3 mt-1 max-w-xs">
                     Hides the picks almost nobody makes in that role: their
                     winrate is that of the few who chose them on purpose.
                 </p>

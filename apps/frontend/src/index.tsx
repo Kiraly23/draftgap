@@ -2,6 +2,7 @@
 import { render } from "solid-js/web";
 import { ErrorBoundary } from "solid-js";
 
+import "@fontsource-variable/inter";
 import "./index.css";
 import App from "./App";
 import { DraftProvider } from "./contexts/DraftContext";

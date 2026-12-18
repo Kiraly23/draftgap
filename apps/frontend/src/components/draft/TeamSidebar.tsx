@@ -28,11 +28,11 @@ export function TeamSidebar(props: IProps) {
             : opponentDraftResult()?.totalRating;
 
     return (
-        <div class="bg-primary flex flex-col h-full relative">
+        <div class="bg-surface flex flex-col h-full relative">
             <DamageDistributionBar team={props.team} />
-            <div class="flex-1 flex justify-center items-center bg-[#141414]">
+            <div class="flex-1 flex justify-center items-center bg-bg">
                 <span
-                    class="text-[2.5rem] text-center leading-tight"
+                    class="flex flex-col items-center gap-0.5 text-center"
                     // @ts-ignore
                     use:tooltip={{
                         content: (
@@ -40,14 +40,15 @@ export function TeamSidebar(props: IProps) {
                         ),
                     }}
                 >
-                    {props.team.toUpperCase()}
-                    <br />
+                    <span class="text-[11px] font-medium text-ink-3">
+                        {props.team === "ally" ? "Alliés" : "Adversaires"}
+                    </span>
                     <CountUp
                         value={rating() ? ratingToWinrate(rating()!) : 0.5}
                         formatFn={(value) => (value * 100).toFixed(2)}
                         class={`${getRatingClass(
                             rating() ?? 0,
-                        )} transition-colors duration-500`}
+                        )} text-[22px] font-semibold leading-none transition-colors duration-500`}
                         style={{
                             "font-variant-numeric": "tabular-nums",
                         }}

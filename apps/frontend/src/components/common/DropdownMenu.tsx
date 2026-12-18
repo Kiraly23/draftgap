@@ -27,7 +27,7 @@ export function DropdownMenuSubTrigger(
         <DropdownMenuPrimitive.SubTrigger
             {...props}
             class={cn(
-                "relative flex select-none items-center px-3 py-1.5 text-lg outline-hidden hover:bg-neutral-700 transition-colors ui-disabled:pointer-events-none ui-disabled:opacity-50 uppercase",
+                "relative flex select-none items-center px-3 py-1.5 text-[13px] text-ink-2 outline-hidden hover:bg-raised hover:text-ink focus:bg-raised focus:text-ink transition-colors ui-disabled:pointer-events-none ui-disabled:opacity-50",
                 {
                     "pl-8": props.inset,
                 },
@@ -53,7 +53,7 @@ export function DropdownMenuSubContent(
             <DropdownMenuPrimitive.SubContent
                 {...props}
                 class={cn(
-                    "z-50 min-w-32 overflow-hidden rounded-md border border-white/10 bg-neutral-800 py-1.5 animate-leave ui-expanded:animate-enter",
+                    "z-50 min-w-32 overflow-hidden rounded-md border border-line bg-surface py-1 shadow-xl shadow-black/40 animate-leave ui-expanded:animate-enter",
                     props.class,
                 )}
             >
@@ -71,7 +71,7 @@ export function DropdownMenuContent(
             <DropdownMenuPrimitive.Content
                 {...props}
                 class={cn(
-                    "z-50 min-w-32 overflow-hidden rounded-md border border-white/10 bg-neutral-800 py-1.5 animate-leave ui-expanded:animate-enter",
+                    "z-50 min-w-32 overflow-hidden rounded-md border border-line bg-surface py-1 shadow-xl shadow-black/40 animate-leave ui-expanded:animate-enter",
                     props.class,
                 )}
             >
@@ -90,7 +90,7 @@ export function DropdownMenuItem(
         <DropdownMenuPrimitive.Item
             {...props}
             class={cn(
-                "relative flex select-none items-center px-3 py-1.5 text-lg outline-hidden hover:bg-neutral-700 transition-colors ui-disabled:pointer-events-none ui-disabled:opacity-50 uppercase",
+                "relative flex select-none items-center px-3 py-1.5 text-[13px] text-ink-2 outline-hidden hover:bg-raised hover:text-ink focus:bg-raised focus:text-ink transition-colors ui-disabled:pointer-events-none ui-disabled:opacity-50",
                 {
                     "pl-8": props.inset,
                 },
@@ -109,7 +109,7 @@ export function DropdownMenuCheckboxItem(
         <DropdownMenuPrimitive.CheckboxItem
             {...props}
             class={cn(
-                "relative flex cursor-default select-none items-center rounded-xs py-1.5 pl-8 pr-2 text-lg outline-hidden transition-colors focus:bg-accent focus:text-accent-foreground ui-disabled:pointer-events-none ui-disabled:opacity-50",
+                "relative flex cursor-default select-none items-center rounded-xs py-1.5 pl-8 pr-2 text-[13px] text-ink-2 outline-hidden transition-colors hover:bg-raised hover:text-ink focus:bg-raised focus:text-ink ui-disabled:pointer-events-none ui-disabled:opacity-50",
                 props.class,
             )}
         >
@@ -129,7 +129,7 @@ export function DropdownMenuRadioItem(
         <DropdownMenuPrimitive.RadioItem
             {...props}
             class={cn(
-                "relative flex cursor-default select-none items-center rounded-xs py-1.5 pl-8 pr-2 text-lg outline-hidden transition-colors focus:bg-accent focus:text-accent-foreground ui-disabled:pointer-events-none ui-disabled:opacity-50",
+                "relative flex cursor-default select-none items-center rounded-xs py-1.5 pl-8 pr-2 text-[13px] text-ink-2 outline-hidden transition-colors hover:bg-raised hover:text-ink focus:bg-raised focus:text-ink ui-disabled:pointer-events-none ui-disabled:opacity-50",
                 props.class,
             )}
         >
@@ -152,7 +152,7 @@ export function DropdownMenuLabel(
         <label
             {...props}
             class={cn(
-                "px-3 py-1.5 text-lg font-medium uppercase",
+                "px-3 py-1.5 text-[12px] font-medium text-ink-3",
                 props.inset && "pl-8",
                 props.class,
             )}
@@ -168,7 +168,7 @@ export function DropdownMenuSeparator(
     return (
         <DropdownMenuPrimitive.Separator
             {...props}
-            class={cn("my-1.5 h-px border-neutral-700", props.class)}
+            class={cn("my-1 h-px border-line", props.class)}
         />
     );
 }
@@ -177,10 +177,7 @@ export function DropdownMenuShortcut(props: ComponentProps<"span">) {
     return (
         <span
             {...props}
-            class={cn(
-                "pl-3 ml-auto text-base tracking-widest opacity-60",
-                props.class,
-            )}
+            class={cn("pl-3 ml-auto text-[12px] text-ink-3", props.class)}
         >
             {props.children}
         </span>
@@ -189,9 +186,6 @@ export function DropdownMenuShortcut(props: ComponentProps<"span">) {
 
 export function DropdownMenuIcon(props: ComponentProps<typeof Icon>) {
     return (
-        <Icon
-            {...props}
-            class={cn("mr-3 h-5 w-5 text-neutral-400", props.class)}
-        />
+        <Icon {...props} class={cn("mr-2.5 h-4 w-4 text-ink-3", props.class)} />
     );
 }

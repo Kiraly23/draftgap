@@ -209,16 +209,14 @@ export function SupportPairing() {
     return (
         <Show when={pairing()}>
             {(p) => (
-                <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-neutral-400">
-                    <span class="font-semibold uppercase tracking-wide text-neutral-300">
-                        {title()}
-                    </span>
+                <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] text-ink-2">
+                    <span class="font-medium text-ink-3">{title()}</span>
                     <Show
                         when={p().matters || p().candidates.length < 2}
                         fallback={
                             <span>
                                 Peu importe, joue ton meilleur (
-                                <span class="text-neutral-100">
+                                <span class="font-medium text-ink">
                                     {name(yourBest())}
                                 </span>
                                 ) : écart de {points(p().spread)} dans le bruit
@@ -233,7 +231,7 @@ export function SupportPairing() {
                         </Show>
                     </Show>
                     <Show when={plan()}>
-                        <span class="text-neutral-300">{plan()}</span>
+                        <span class="text-ink-2">{plan()}</span>
                     </Show>
                     <span
                         class="ml-auto cursor-help"
@@ -309,7 +307,9 @@ function PairChip(props: {
             }}
         >
             <ChampionIcon championKey={c().championKey} size={24} />
-            <span class="text-neutral-100">{props.name(c().championKey)}</span>
+            <span class="font-medium text-ink">
+                {props.name(c().championKey)}
+            </span>
             <span class="tabular-nums">{points(c().rating)}</span>
         </div>
     );

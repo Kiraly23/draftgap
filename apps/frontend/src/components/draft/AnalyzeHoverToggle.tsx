@@ -20,7 +20,7 @@ export function AnalyzeHoverToggle() {
             class={cn(
                 buttonVariants({ variant: "transparent" }),
                 "px-1 text-neutral-50",
-                !analyzeHovers() && "text-neutral-700",
+                !analyzeHovers() && "text-ink-3",
             )}
         >
             <Icon path={analyzeHovers() ? eye : eyeSlash} class="w-6 h-6" />

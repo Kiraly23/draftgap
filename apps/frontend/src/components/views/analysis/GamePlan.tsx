@@ -98,7 +98,7 @@ export function GamePlan() {
 
     return (
         <Show when={bot() || jungle() || damage() || duoFocus()}>
-            <section class="mb-10 flex flex-col gap-4 rounded-lg border border-neutral-800 bg-[#141414] p-5">
+            <section class="mb-10 flex flex-col gap-4 rounded-lg border border-neutral-800 bg-surface p-5">
                 <h3 class="text-3xl uppercase">Plan de jeu</h3>
 
                 <Show when={bot()}>

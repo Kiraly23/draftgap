@@ -33,7 +33,7 @@ export const SummaryCard = (
     } & JSX.HTMLAttributes<HTMLDivElement>,
 ) => {
     const colorClasses = () => {
-        if (!props.team) return "bg-[#101010]";
+        if (!props.team) return "bg-bg";
 
         return props.team === "ally" ? "bg-[#3c82f6]" : "bg-opponent";
     };
