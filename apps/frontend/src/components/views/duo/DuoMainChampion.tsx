@@ -7,6 +7,7 @@ import {
 import { GAME_LENGTHS } from "@draftgap/core/src/draft/game-plan";
 import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
 import { useDuo } from "../../../contexts/DuoContext";
+import { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { useDraftAnalysis } from "../../../contexts/DraftAnalysisContext";
 import { Switch } from "../../common/Switch";
@@ -31,11 +32,17 @@ const DETAILED = 5;
  * winrate they would give over a season of drafts with a random support,
  * your jungler on his own champions and opponents as they come.
  */
+const cached = {
+    patch: undefined as Dataset | undefined,
+    month: undefined as Dataset | undefined,
+    results: new Map<string, ReturnType<typeof mainChampion>>(),
+};
+
 export function MainChampionSection() {
     const duo = useDuo();
     const { dataset, dataset30Days } = useDataset();
     const { draftAnalysisConfig } = useDraftAnalysis();
-    const [marksmen, setMarksmen] = createSignal(true);
+    const [marksmen, setMarksmen] = createSignal(false);
 
     const myRole = () => duo.setup()?.myRole ?? Role.Bottom;
     const partnerRole = () => duo.setup()?.partnerRole ?? Role.Jungle;
@@ -58,13 +65,28 @@ export function MainChampionSection() {
         const patch = dataset();
         const month = dataset30Days();
         if (!patch || !month) return undefined;
-        return mainChampion(patch, month, draftAnalysisConfig(), {
+        const config = draftAnalysisConfig();
+        const options = {
             role: myRole(),
             partnerRole: partnerRole(),
             partnerPool: partnerPool(),
             tag:
                 marksmen() && myRole() === Role.Bottom ? "Marksman" : undefined,
-        });
+        };
+        // The ranking takes ~130 ms and the Duo tab remounts on every visit:
+        // kept per inputs until the datasets change
+        if (cached.patch !== patch || cached.month !== month) {
+            cached.patch = patch;
+            cached.month = month;
+            cached.results.clear();
+        }
+        const key = JSON.stringify([options, config]);
+        let result = cached.results.get(key);
+        if (!result) {
+            result = mainChampion(patch, month, config, options);
+            cached.results.set(key, result);
+        }
+        return result;
     });
 
     const shown = () => ranking()?.champions.slice(0, SHOWN) ?? [];
@@ -92,10 +114,7 @@ export function MainChampionSection() {
             aside={
                 <label class="flex items-center gap-2 text-sm text-neutral-400">
                     <Show
-                        when={
-                            myRole() === Role.Bottom &&
-                            ranking()?.tagApplied !== false
-                        }
+                        when={myRole() === Role.Bottom && ranking()?.hasClasses}
                         fallback={
                             <>
                                 <RoleIcon role={myRole()} class="h-5" />
@@ -140,20 +159,26 @@ export function MainChampionSection() {
                 <p class="text-xs text-neutral-400">
                     Saison simulée : 4 000 drafts par champion, un support au
                     hasard selon les pickrates, {partner()} sur ses champions
-                    joués avec toi, des adversaires au hasard et, dans{" "}
-                    {percent(ranking()!.counterChance)} des parties, une lane
-                    ennemie qui pick après toi et prend l'un de tes trois pires
-                    matchups. Les autres champions sont comptés moyens. Le
-                    winrate d'un champion contient déjà les supports, junglers
-                    et adversaires qu'il a rencontrés : seules les différences
-                    avec ceux tirés ici s'y ajoutent. Mesuré au patch 16.24, les
-                    adversaires réels d'un tireur ne sont pas plus durs que des
-                    adversaires au hasard (le contre-pick n'y pèse presque rien)
-                    ; une partie sur dix est une prudence pour un one-trick
-                    qu'on peut repérer. Intervalles à 90 %. Le jeu de données ne
-                    contient ni banrate ni l'effet de la maîtrise d'un one-trick
-                    : un pick rare peut devoir son winrate à ses spécialistes,
-                    ce que la pondération par pickrate des réglages atténue.
+                    joués avec toi et des adversaires au hasard
+                    <Show when={ranking()!.counterChance > 0}>
+                        {" "}
+                        et, dans {percent(ranking()!.counterChance)} des
+                        parties, une lane ennemie qui pick après toi et prend
+                        l'un de tes trois pires matchups
+                    </Show>
+                    . Les autres champions sont comptés moyens, sauf la force
+                    propre des supports. Le winrate d'un champion contient déjà
+                    les supports, junglers et adversaires qu'il a rencontrés :
+                    seules les différences avec ceux tirés ici s'y ajoutent.
+                    Mesuré au patch 16.24, les adversaires réels d'un tireur ne
+                    sont pas plus durs que des adversaires au hasard : le
+                    contre-pick n'y pèse rien (−0,006 ± 0,009 partie sur une),
+                    la saison n'en compte donc pas ; le coût d'être contré en
+                    blind est donné à part. Intervalles à 90 %. Le jeu de
+                    données ne contient ni banrate ni l'effet de la maîtrise
+                    d'un one-trick : un pick rare peut devoir son winrate à ses
+                    spécialistes, ce que la pondération par pickrate des
+                    réglages atténue.
                 </p>
             </Show>
         </Section>
@@ -350,7 +375,7 @@ function Details(props: {
                     label="Supports au hasard"
                     rating={s().support.rating}
                     error={s().support.ratingStdError}
-                    hint="Les supports tirés selon leur pickrate, contre ceux avec qui il a vraiment été joué : négatif quand son winrate profite de supports choisis pour lui."
+                    hint={`Les supports tirés selon leur pickrate, contre ceux avec qui il a vraiment été joué, synergie et force propre des supports (dont ${signedPoints(share(s().support.strength))} de force) : négatif quand son winrate profite de supports choisis pour lui.`}
                 />
                 <ComponentBar
                     label={
@@ -378,15 +403,14 @@ function Details(props: {
                     error={s().matchups.ratingStdError}
                     hint="La lane ennemie tirée selon les pickrates, contre celle qu'il a vraiment affrontée."
                 />
-                <ComponentBar
-                    label="Contre-picks"
-                    rating={-props.counterChance * s().blind.rating}
-                    error={props.counterChance * s().blind.ratingStdError}
-                    hint={
-                        `Contré dans ${percent(props.counterChance)} des parties, il perd ${lost(s().blind.rating)} ce jour-là ` +
-                        `(${lost(s().blind.raw)} lus sur ses trois pires matchups, dont ${lost(s().blind.noise)} de chance des petits échantillons retirés).`
-                    }
-                />
+                <Show when={props.counterChance > 0}>
+                    <ComponentBar
+                        label="Contre-picks"
+                        rating={-props.counterChance * s().blind.rating}
+                        error={props.counterChance * s().blind.ratingStdError}
+                        hint={`Contré dans ${percent(props.counterChance)} des parties, il perd ${lost(s().blind.rating)} ce jour-là, lus sur ses trois pires matchups.`}
+                    />
+                </Show>
                 <Show when={s().personal}>
                     {(personal) => (
                         <ComponentBar
@@ -403,7 +427,14 @@ function Details(props: {
                     <span class="text-neutral-400">
                         En blind, ses contres :{" "}
                     </span>
-                    {counters() || "aucun net"}.
+                    {counters() || "aucun net"}
+                    <Show when={s().blind.counters.length}>
+                        {" "}
+                        : {lost(s().blind.rating)} de moins contre l'un d'eux
+                        que contre un adversaire au hasard (±{" "}
+                        {lost(s().blind.ratingStdError)})
+                    </Show>
+                    .
                 </p>
                 <p>
                     <span class="text-neutral-400">Supports : </span>

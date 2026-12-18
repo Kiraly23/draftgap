@@ -43,7 +43,7 @@ export function createDraftAnalysisContext() {
         const championData = picks
             .filter(
                 (pick) =>
-                    pick.championKey || (pick.hoverKey && analyzeHovers()),
+                    pick.championKey || (analyzeHovers() && pick.hoverKey),
             )
             .map((pick) => ({
                 ...dataset()!.championData[pick.championKey || pick.hoverKey!],
@@ -147,7 +147,7 @@ export function createDraftAnalysisContext() {
         const teamData = new Map<string, PickData>();
 
         for (const pick of picks) {
-            if (!pick.championKey && (!pick.hoverKey || !analyzeHovers()))
+            if (!pick.championKey && (!analyzeHovers() || !pick.hoverKey))
                 continue;
 
             const key = pick.championKey ?? pick.hoverKey!;

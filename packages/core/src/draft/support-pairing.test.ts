@@ -114,6 +114,7 @@ describe("supportPairing", () => {
 
         const result = supportPairing(
             data,
+            data,
             "S",
             Role.Support,
             new Map(),
@@ -131,12 +132,63 @@ describe("supportPairing", () => {
         expect(result.versusLane).toBe(false);
     });
 
+    it("adds each one's own strength, all of it for the pool", () => {
+        const data = dataset({
+            S: sup(),
+            // Strong but rare: only part of it carries over
+            A: [{ role: Role.Bottom, games: 4_000, winrate: 0.56 }],
+            B: [{ role: Role.Bottom, games: 196_000, winrate: 0.5 }],
+        });
+        synergy(data, [Role.Bottom, "A"], [Role.Support, "S"], 2_000, 0.5);
+        synergy(data, [Role.Bottom, "B"], [Role.Support, "S"], 40_000, 0.52);
+        const half = { ...config, pickrateHalf: 0.02 };
+
+        const any = supportPairing(
+            data,
+            data,
+            "S",
+            Role.Support,
+            new Map(),
+            half,
+        )!;
+        const a = any.candidates.find((c) => c.championKey === "A")!;
+        expect(a.strength).toBeGreaterThan(0);
+        expect(a.rating).toBeCloseTo(a.strength + a.synergy, 10);
+
+        const mine = supportPairing(
+            data,
+            data,
+            "S",
+            Role.Support,
+            new Map(),
+            half,
+            { among: ["A", "B"] },
+        )!;
+        const own = mine.candidates.find((c) => c.championKey === "A")!;
+        expect(own.strength).toBeGreaterThan(a.strength * 1.2);
+
+        const ignored = supportPairing(
+            data,
+            data,
+            "S",
+            Role.Support,
+            new Map(),
+            {
+                ...half,
+                ignoreChampionWinrates: true,
+            },
+        )!;
+        expect(ignored.candidates.every((c) => c.strength === 0)).toBe(true);
+        expect(ignored.candidates[0].championKey).toBe("B");
+    });
+
     it("calls a small gap over few games noise", () => {
         const data = dataset({ S: sup(), A: adc(), B: adc() });
         synergy(data, [Role.Bottom, "A"], [Role.Support, "S"], 500, 0.52);
         synergy(data, [Role.Bottom, "B"], [Role.Support, "S"], 500, 0.49);
 
         const result = supportPairing(
+            data,
             data,
             "S",
             Role.Support,
@@ -152,6 +204,7 @@ describe("supportPairing", () => {
         const data = dataset({ S: sup(), A: adc(), B: adc(), C: adc() });
         const result = supportPairing(
             data,
+            data,
             "S",
             Role.Support,
             new Map(),
@@ -165,6 +218,7 @@ describe("supportPairing", () => {
     it("leaves out champions never played in the role", () => {
         const data = dataset({ S: sup(), A: adc(), M: sup() });
         const result = supportPairing(
+            data,
             data,
             "S",
             Role.Support,
@@ -193,13 +247,20 @@ describe("supportPairing", () => {
             [Role.Bottom, "E"],
             [Role.Support, "F"],
         ]);
-        const result = supportPairing(data, "S", Role.Support, enemy, config)!;
+        const result = supportPairing(
+            data,
+            data,
+            "S",
+            Role.Support,
+            enemy,
+            config,
+        )!;
         expect(result.versusLane).toBe(true);
         expect(result.candidates[0].championKey).toBe("B");
         expect(result.candidates[0].lane).toBeGreaterThan(0);
         const a = result.candidates.find((c) => c.championKey === "A")!;
         expect(a.synergy).toBeGreaterThan(result.candidates[0].synergy);
-        expect(a.rating).toBeCloseTo(a.synergy + a.lane!, 10);
+        expect(a.rating).toBeCloseTo(a.strength + a.synergy + a.lane!, 10);
     });
 
     it("names supports for a marksman, among the plausible ones", () => {
@@ -215,6 +276,7 @@ describe("supportPairing", () => {
 
         const result = supportPairing(
             data,
+            data,
             "A",
             Role.Bottom,
             new Map(),
@@ -227,13 +289,13 @@ describe("supportPairing", () => {
     it("is undefined outside the bottom lane or with nobody to name", () => {
         const data = dataset({ S: sup() });
         expect(
-            supportPairing(data, "S", Role.Middle, new Map(), config),
+            supportPairing(data, data, "S", Role.Middle, new Map(), config),
         ).toBeUndefined();
         expect(
-            supportPairing(data, "S", Role.Support, new Map(), config),
+            supportPairing(data, data, "S", Role.Support, new Map(), config),
         ).toBeUndefined();
         expect(
-            supportPairing(data, "X", Role.Support, new Map(), config),
+            supportPairing(data, data, "X", Role.Support, new Map(), config),
         ).toBeUndefined();
     });
 });

@@ -105,7 +105,7 @@ describe("mainChampion", () => {
         }
     });
 
-    it("prices a hard counter in blind, luck of the worst three aside", () => {
+    it("prices a hard counter in blind, apart from the season", () => {
         const data = lanes();
         pair(
             data,
@@ -118,17 +118,19 @@ describe("mainChampion", () => {
         const ranking = mainChampion(data, data, config);
         const countered = byKey(ranking, "2");
         expect(countered.blind.counters[0].championKey).toBe("3");
-        expect(countered.blind.raw).toBeGreaterThan(0);
-        // The luck taken out is that of the one cell with games: well under
-        // a 10-point counter.
-        expect(countered.blind.noise).toBeGreaterThan(0);
-        expect(countered.blind.rating).toBeGreaterThan(countered.blind.raw / 2);
+        expect(countered.blind.ratingStdError).toBeGreaterThan(0);
         expect(countered.blind.rating).toBeGreaterThan(
             byKey(ranking, "4").blind.rating,
         );
 
-        // Only the counter-pick chance makes it cost anything
+        // Only the counter-pick chance makes it cost anything, and the data
+        // hold none by default
+        expect(ranking.counterChance).toBe(0);
         const never = mainChampion(data, data, config, { counterChance: 0 });
+        expect(countered.season.rating).toBeCloseTo(
+            byKey(never, "2").season.rating,
+            6,
+        );
         const always = mainChampion(data, data, config, { counterChance: 1 });
         expect(byKey(always, "2").season.rating).toBeCloseTo(
             byKey(never, "2").season.rating - countered.blind.rating,
@@ -172,6 +174,47 @@ describe("mainChampion", () => {
         expect(
             byKey(mainChampion(fair, fair, config), "1").support.rating,
         ).toBeCloseTo(0, 6);
+    });
+
+    it("counts the supports' own strength the winrate lacks", () => {
+        // Always played with the weaker support: a random one is stronger
+        const data = dataset({
+            "1": line(Role.Bottom),
+            "2": line(Role.Bottom),
+            "10": line(Role.Support, 0.54),
+            "11": line(Role.Support, 0.5),
+        });
+        pair(
+            data,
+            "synergy",
+            [Role.Bottom, "1"],
+            [Role.Support, "11"],
+            20000,
+            0.5,
+        );
+        pair(
+            data,
+            "synergy",
+            [Role.Bottom, "2"],
+            [Role.Support, "10"],
+            10000,
+            0.54,
+        );
+        pair(
+            data,
+            "synergy",
+            [Role.Bottom, "2"],
+            [Role.Support, "11"],
+            10000,
+            0.5,
+        );
+        const ranking = mainChampion(data, data, config);
+        const unlucky = byKey(ranking, "1");
+        expect(unlucky.support.strength).toBeGreaterThan(0);
+        expect(unlucky.support.rating).toBeGreaterThan(0);
+        // Played with both as often as drawn: nothing to correct
+        expect(byKey(ranking, "2").support.strength).toBeCloseTo(0, 6);
+        expect(ranking.champions[0].championKey).toBe("1");
     });
 
     it("draws the jungler from his pool", () => {
@@ -237,6 +280,14 @@ describe("mainChampion", () => {
         };
         const ranking = mainChampion(data, data, config, { tag: "Marksman" });
         expect(ranking.champions.map((c) => c.championKey)).toEqual(["2"]);
+        expect(ranking.hasClasses).toBe(true);
+
+        // No classes in the dataset: the filter is dropped, and said so
+        const bare = mainChampion(lanes(), lanes(), config, {
+            tag: "Marksman",
+        });
+        expect(bare.hasClasses).toBe(false);
+        expect(bare.champions).toHaveLength(4);
         expect(
             mainChampion(data, data, config, { tag: "Tank" }).champions,
         ).toEqual([]);

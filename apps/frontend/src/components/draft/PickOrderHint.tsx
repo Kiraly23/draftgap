@@ -31,7 +31,8 @@ const roleName = (role: Role) => displayNameByRole[role];
 /**
  * One line above the draft table: which of your open roles to lock first and
  * which to keep for last, by how much the enemy can still punish each. With a
- * duo set up and both its roles open, it compares those two. Once your own
+ * duo set up it compares the duo's two roles, and says nothing once one of
+ * them is locked: the rest is the solo teammates' business. Once your own
  * role is locked or hovered, it names the enemy picks still to come that
  * counter it.
  */
@@ -40,7 +41,7 @@ export function PickOrderHint() {
     const { bans } = useDraft();
     const { allyWeightedComps, opponentWeightedComps, draftAnalysisConfig } =
         useDraftAnalysis();
-    const { defaultRole } = useDraftFilters();
+    const { myRole: roleInDraft } = useDraftFilters();
     const { config } = useUser();
     const duo = useDuo();
 
@@ -52,7 +53,10 @@ export function PickOrderHint() {
         const setup = duo.setup();
         const duoRoles = setup ? [setup.myRole, setup.partnerRole] : [];
         const duoOpen = duoRoles.filter((role) => open.includes(role));
-        const roles = duoOpen.length === 2 ? duoOpen : open;
+        // With a duo, the order is yours to settle only while both its roles
+        // are open: past that, it would be advice for the solo teammates
+        if (setup && duoOpen.length < 2) return undefined;
+        const roles = setup ? duoOpen : open;
         const result = pickOrder(roles, [...enemyComp().keys()]);
         if (result.roles.length < 2) return undefined;
         // Nothing left to punish anyone: every opponent has picked
@@ -60,7 +64,9 @@ export function PickOrderHint() {
         return { ...result, isDuo: duoOpen.length === 2 };
     });
 
-    const myRole = () => duo.setup()?.myRole ?? defaultRole();
+    // Your position in champion select first: autofilled, you play that role
+    // this game whatever the duo's usual split is
+    const myRole = () => roleInDraft(duo.setup()?.myRole);
 
     const risk = createMemo(() => {
         if (!isLoaded()) return undefined;
@@ -143,30 +149,26 @@ export function PickOrderHint() {
                     use:tooltip={{
                         content: (
                             <span>
-                                Exposition d'un rôle : ce que coûte de le lock
-                                pendant que l'adversaire peut encore picker
-                                dedans, soit l'écart entre ses matchups moyens
-                                (pondérés par pickrate) et ses trois pires parmi
-                                les picks à 1 % ou plus, moyenné sur les
-                                champions du rôle et corrigé du bruit (le pire
-                                de cinquante matchups bruités est trop
-                                pessimiste de 0,8 à 1,4 pt). Comptés :
-                                l'adversaire de lane et, en bot, les deux
-                                moitiés de la lane. Mesuré sur 30 jours (patch
-                                16.24) : Top {pts(BLIND_EXPOSURE[0][0]!)}, Mid{" "}
+                                Exposition d'un rôle : coût moyen d'être contré
+                                quand on pick en premier, mesuré sur les données
+                                du patch. C'est l'écart entre ses matchups
+                                moyens (pondérés par pickrate) et ses trois
+                                pires parmi les picks à 1 % ou plus, moyenné sur
+                                les champions du rôle. Comptés : l'adversaire de
+                                lane et, en bot, les deux moitiés de la lane.
+                                Top {pts(BLIND_EXPOSURE[0][0]!)}, Mid{" "}
                                 {pts(BLIND_EXPOSURE[2][2]!)}, Bot{" "}
                                 {pts(BLIND_EXPOSURE[3][3]!)} + support{" "}
                                 {pts(BLIND_EXPOSURE[3][4]!)}, Jungle{" "}
                                 {pts(BLIND_EXPOSURE[1][1]!)}, Support{" "}
                                 {pts(BLIND_EXPOSURE[4][4]!)} + ADC{" "}
-                                {pts(BLIND_EXPOSURE[4][3]!)}, à ±0,2 pt près.
-                                Sous {pts(EXPOSURE_TIE)} d'écart, les rôles sont
-                                à égalité : sur leur seule lane, Jungle et Bot
-                                le sont. C'est un plafond : il suppose un
+                                {pts(BLIND_EXPOSURE[4][3]!)}. Sous{" "}
+                                {pts(EXPOSURE_TIE)} d'écart, les rôles sont à
+                                égalité. C'est un plafond : il suppose un
                                 adversaire qui joue le contre, et le gain du
                                 dernier pick suppose que ton pool l'a.
                                 {risk()
-                                    ? " Les contres nommés sont des matchups estimés, à ± leur erreur : lis-les comme un classement, pas comme une perte attendue."
+                                    ? " Les contres nommés sont des matchups estimés, à ± leur erreur : l'ordre de grandeur compte plus que la décimale."
                                     : ""}
                             </span>
                         ),

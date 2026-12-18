@@ -27,6 +27,9 @@ tooltip;
 
 const SHOWN = 3;
 
+const sameKeys = (a: string[], b: string[]) =>
+    a.length === b.length && a.every((key, i) => key === b[i]);
+
 /** Winrate points from a rating, signed, with a French decimal comma. */
 const points = (rating: number) => {
     const value = (ratingToWinrate(rating) - 0.5) * 100;
@@ -51,14 +54,14 @@ export function SupportPairing() {
     const { allyTeam, opponentTeam, bans } = useDraft();
     const { allyWeightedComps, opponentWeightedComps, draftAnalysisConfig } =
         useDraftAnalysis();
-    const { defaultRole } = useDraftFilters();
+    const { myRole: roleInDraft } = useDraftFilters();
     const { config, favouritePicks } = useUser();
     const duo = useDuo();
 
     const allyComp = () => allyWeightedComps().at(0)?.comp ?? new Map();
     const enemyComp = () => opponentWeightedComps().at(0)?.comp ?? new Map();
 
-    const myRole = () => duo.setup()?.myRole ?? defaultRole();
+    const myRole = () => roleInDraft(duo.setup()?.myRole);
     const partnerRole = () =>
         myRole() === Role.Bottom ? Role.Support : Role.Bottom;
     const inBotLane = () =>
@@ -66,35 +69,43 @@ export function SupportPairing() {
     const locked = (championKey: string) =>
         allyTeam.some((p) => p.championKey === championKey);
 
-    /** The champions you played in your role, the most played first. */
-    const pool = createMemo(() => {
-        const role = myRole();
-        const weights = new Map<string, number>();
-        const add = (championKey: string, pickRole: Role | undefined) => {
-            if (pickRole !== role) return;
-            if (!dataset()?.championData[championKey]) return;
-            weights.set(championKey, (weights.get(championKey) ?? 0) + 1);
-        };
-        for (const game of duo.allGames()) {
-            add(
-                game.me.championKey,
-                duo.analyses()[game.gameId]?.me.role ?? duo.setup()?.myRole,
-            );
-        }
-        for (const focus of [
-            ...Object.values(config.focusHistory ?? {}),
-            ...(config.focus ? [config.focus] : []),
-        ]) {
-            add(focus.championKey, focus.role);
-        }
-        for (const favourite of favouritePicks()) {
-            const [championKey, pickRole] = favourite.split(":");
-            add(championKey, Number(pickRole) as Role);
-        }
-        return [...weights]
-            .sort((a, b) => b[1] - a[1])
-            .map(([championKey]) => championKey);
-    });
+    /**
+     * The champions you played in your role, the most played first. A game
+     * read or a favourite set that leaves it as it was leaves the pairing
+     * alone.
+     */
+    const pool = createMemo(
+        (): string[] => {
+            const role = myRole();
+            const weights = new Map<string, number>();
+            const add = (championKey: string, pickRole: Role | undefined) => {
+                if (pickRole !== role) return;
+                if (!dataset()?.championData[championKey]) return;
+                weights.set(championKey, (weights.get(championKey) ?? 0) + 1);
+            };
+            for (const game of duo.allGames()) {
+                add(
+                    game.me.championKey,
+                    duo.analyses()[game.gameId]?.me.role ?? duo.setup()?.myRole,
+                );
+            }
+            for (const focus of [
+                ...Object.values(config.focusHistory ?? {}),
+                ...(config.focus ? [config.focus] : []),
+            ]) {
+                add(focus.championKey, focus.role);
+            }
+            for (const favourite of favouritePicks()) {
+                const [championKey, pickRole] = favourite.split(":");
+                add(championKey, Number(pickRole) as Role);
+            }
+            return [...weights]
+                .sort((a, b) => b[1] - a[1])
+                .map(([championKey]) => championKey);
+        },
+        [],
+        { equals: sameKeys },
+    );
 
     const pairing = createMemo(() => {
         if (!isLoaded() || !inBotLane()) return undefined;
@@ -118,6 +129,7 @@ export function SupportPairing() {
         ];
         const among = (fromPool: boolean) =>
             supportPairing(
+                dataset()!,
                 dataset30Days()!,
                 forMe ? partner! : mine!,
                 forMe ? partnerRole() : myRole(),
@@ -174,7 +186,8 @@ export function SupportPairing() {
         return `${kind}.`;
     };
 
-    const plan = () => {
+    // Read twice by the render, the condition and the text
+    const plan = createMemo(() => {
         const p = pairing();
         if (!p) return undefined;
         const adc =
@@ -184,7 +197,7 @@ export function SupportPairing() {
                     : yourBest()
                 : allyComp().get(Role.Bottom);
         return adc ? planFor(adc) : undefined;
-    };
+    });
 
     const title = () => {
         const p = pairing()!;
@@ -228,9 +241,12 @@ export function SupportPairing() {
                         use:tooltip={{
                             content: (
                                 <span>
-                                    Classés par synergie avec{" "}
-                                    {name(p().partnerKey)} : le winrate de la
-                                    paire au-delà de ce que prévoient leurs deux
+                                    Classés par force propre + synergie avec{" "}
+                                    {name(p().partnerKey)} : le winrate du
+                                    champion au poste (patch ramené vers ses 30
+                                    jours, entière pour ton pool, réduite selon
+                                    le pickrate sinon), plus celui de la paire
+                                    au-delà de ce que prévoient leurs deux
                                     winrates, sur 30 jours, ramené vers zéro
                                     quand elle a peu joué ensemble.
                                     {p().versusLane
@@ -246,16 +262,16 @@ export function SupportPairing() {
                                         .replace(".", ",")}{" "}
                                     erreurs-types : le meilleur de plusieurs
                                     paires bruitées paraît toujours meilleur
-                                    qu'il n'est. Mesuré sur le patch 16.24 :
-                                    l'effet est réel mais petit, le meilleur ADC
-                                    d'un support fait en moyenne 1,1 pt de plus
-                                    que l'ADC moyen une fois le bruit retiré ;
-                                    entre 3 ADC tirés selon leur pickrate,
-                                    l'écart ne dépasse le bruit que dans 62 %
-                                    des cas. Quelques paires sortent du lot
-                                    (Yuumi avec Lucian ou Tristana, Braum avec
-                                    Yunara, Nautilus avec Samira). Le plan de
-                                    lane vient des guides ADC, pas des données.
+                                    qu'il n'est. Mesuré sur le patch 16.24 : la
+                                    force propre varie deux fois plus d'un ADC à
+                                    l'autre que la synergie (1,4 pt contre 0,8
+                                    pt d'écart-type) ; la synergie seule
+                                    désignait un autre n°1 pour 26 supports sur
+                                    31, 1,3 pt moins bon en moyenne. Quelques
+                                    paires sortent du lot (Yuumi avec Lucian ou
+                                    Tristana, Braum avec Yunara, Nautilus avec
+                                    Samira). Le plan de lane vient des guides
+                                    ADC, pas des données.
                                 </span>
                             ),
                         }}
@@ -280,7 +296,8 @@ function PairChip(props: {
             use:tooltip={{
                 content: (
                     <span>
-                        Synergie {points(c().synergy)} sur{" "}
+                        Force {points(c().strength)}, synergie{" "}
+                        {points(c().synergy)} sur{" "}
                         {Math.round(c().games).toLocaleString("fr-FR")} parties
                         ensemble
                         {c().lane !== undefined

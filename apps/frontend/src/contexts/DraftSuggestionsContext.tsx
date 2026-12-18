@@ -14,7 +14,7 @@ import { useDraft } from "./DraftContext";
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
     const { config } = useUser();
-    const { roleFilter } = useDraftFilters();
+    const { roleFilter, myRole } = useDraftFilters();
     const { bans } = useDraft();
     const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
         useDraftAnalysis();
@@ -25,12 +25,24 @@ export function createDraftSuggestionsContext() {
         suggestions: Suggestion[],
         forComps: WeightedTeamComp[],
         againstComps: WeightedTeamComp[],
+        team: "ally" | "opponent",
     ) => {
         if (!config.anticipateEnemyPicks) return suggestions;
         if (forComps.length === 0 || againstComps.length === 0)
             return suggestions;
 
-        const role = roleFilter();
+        // Spend the budget on the rows the role filter shows, else, for your
+        // team, on the role you play: the table shows every role, but the one
+        // you will pick in is what the anticipation is for. The duo's role is
+        // out of reach here (its provider is nested below this one), so in
+        // blind pick this falls back to the stored preference. Once that role
+        // is filled the table only shows your teammates' roles, so every row
+        // is a candidate again.
+        const mine =
+            team === "ally" && !forComps[0].comp.has(myRole())
+                ? myRole()
+                : undefined;
+        const role = roleFilter() ?? mine;
         return anticipateEnemyResponse(
             dataset()!,
             dataset30Days()!,
@@ -39,7 +51,6 @@ export function createDraftSuggestionsContext() {
             againstComps[0].comp,
             draftAnalysisConfig(),
             {
-                // Spend the budget on the rows the role filter actually shows
                 ...(role === undefined
                     ? {}
                     : { eligible: (s: Suggestion) => s.role === role }),
@@ -61,6 +72,7 @@ export function createDraftSuggestionsContext() {
             ),
             allyWeightedComps(),
             opponentWeightedComps(),
+            "ally",
         );
     });
 
@@ -77,6 +89,7 @@ export function createDraftSuggestionsContext() {
             ),
             opponentWeightedComps(),
             allyWeightedComps(),
+            "opponent",
         );
     });
 

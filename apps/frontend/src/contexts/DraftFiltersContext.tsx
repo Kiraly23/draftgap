@@ -3,7 +3,6 @@ import {
     batch,
     createContext,
     createSignal,
-    onMount,
     useContext,
 } from "solid-js";
 import { Role, ROLES } from "@draftgap/core/src/models/Role";
@@ -29,11 +28,21 @@ export function createDraftFiltersContext() {
     const [favouriteFilter, setFavouriteFilter] = createSignal(false);
 
     /**
-     * The role the table opens on and returns to after a pick: the last one
-     * you chose yourself, so it follows you when you change role instead of
-     * being fixed in the code.
+     * The role you play when nothing says otherwise: stored, and changed only
+     * by an explicit setting (`setPreferredRole`). Clicking the table's role
+     * filter never writes it: the filter is a view, and looking at the jungle
+     * is not changing role.
      */
-    const [preferredRole, setPreferredRole] = createSignal(readPreferredRole());
+    const [preferredRole, _setPreferredRole] =
+        createSignal(readPreferredRole());
+    function setPreferredRole(role: Role) {
+        _setPreferredRole(role);
+        try {
+            localStorage.setItem(PREFERRED_ROLE_KEY, String(role));
+        } catch {
+            // The preference only lasts for the session then
+        }
+    }
     /**
      * The position the game gave you in this champion select. It wins over
      * the preference while it lasts, without replacing it: being autofilled
@@ -41,31 +50,28 @@ export function createDraftFiltersContext() {
      */
     const [assignedRole, setAssignedRole] = createSignal<Role>();
 
-    const defaultRole = () => assignedRole() ?? preferredRole();
+    /**
+     * The role you play in this draft, for the hints that need one (bans,
+     * pick order, your pool, the table's recommended pick): the position the
+     * game gave you, else your duo's role, else the preference.
+     *
+     * The duo lives under a provider nested below this one, so it cannot be
+     * read here: callers that can see it pass `duo.setup()?.myRole`, which
+     * slots between the assigned position and the preference. Called without
+     * it (outside the duo's provider), the duo is skipped.
+     */
+    const myRole = (duoRole?: Role): Role =>
+        assignedRole() ?? duoRole ?? preferredRole();
 
-    onMount(() => setRoleFilter(defaultRole()));
-
-    /** A role picked in the filter by hand, which becomes the preference. */
+    /** A role picked in the filter by hand: a view, never a change of role. */
     function chooseRole(role: Role | undefined) {
-        batch(() => {
-            setRoleFilter(role);
-            // Showing every role is a glance, not a change of role; and a
-            // click during champion select is about that draft only
-            if (role === undefined || assignedRole() !== undefined) return;
-            setPreferredRole(role);
-            try {
-                localStorage.setItem(PREFERRED_ROLE_KEY, String(role));
-            } catch {
-                // The preference only lasts for the session then
-            }
-        });
+        setRoleFilter(role);
     }
 
     function enterChampSelect(role: Role | undefined) {
-        batch(() => {
-            setAssignedRole(role);
-            setRoleFilter(defaultRole());
-        });
+        // Your position feeds the hints (bans, pool), never the table's
+        // filter: the table shows every role until you choose one
+        setAssignedRole(role);
     }
 
     function leaveChampSelect() {
@@ -75,7 +81,6 @@ export function createDraftFiltersContext() {
     function resetDraftFilters() {
         batch(() => {
             setSearch("");
-            setRoleFilter(defaultRole());
             setFavouriteFilter(false);
         });
     }
@@ -86,7 +91,10 @@ export function createDraftFiltersContext() {
         roleFilter,
         setRoleFilter,
         chooseRole,
-        defaultRole,
+        myRole,
+        preferredRole,
+        setPreferredRole,
+        assignedRole,
         enterChampSelect,
         leaveChampSelect,
         favouriteFilter,

@@ -26,9 +26,10 @@ import { getStats } from "./utils";
  * A champion's winrate is already its average over the drafts it was played
  * in. What a one-trick changes is who it is played with and against: a
  * support you do not choose, your jungler on one of his champions, opponents
- * as often as they are played, and now and then an enemy bottom lane that
- * picks after you to counter you. Each of those is read as the draft analysis
- * reads it (the synergy or matchup beyond the two winrates), and counted as
+ * as often as they are played (and, as an option, now and then an enemy
+ * bottom lane that picks after you to counter you). Each of those is read as
+ * the draft analysis reads it (the synergy or matchup beyond the two
+ * winrates, plus the support's own strength), and counted as
  * the difference between the partners or opponents drawn that way and the
  * ones the champion actually met in the dataset: that difference, not the
  * synergy itself, is what its winrate does not already hold.
@@ -40,15 +41,16 @@ import { getStats } from "./utils";
  * The chance, in a game, that the enemy bottom lane picks after you and takes
  * one of your three worst matchups.
  *
- * Measured on patch 16.24 (30 days to 2026-12-11), the dataset holds almost
- * none of it: for each marksman, its matchups against opponents drawn by
- * pickrate minus against the ones it met, set against its blind risk, give
- * a chance of −0.01 ± 0.02 (29 marksmen, pickrate-weighted least squares).
- * Opponents are, in practice, drawn at random. 0.1 is a stance above that:
- * a one-trick is easy to scout, and from Diamond up some will. Between 0 and
- * 0.25, the first ten keep their places but for swaps within their ties.
+ * Measured on patch 16.24 (30 days to 2026-12-11), the dataset holds none of
+ * it: for each marksman, its matchups against opponents drawn by pickrate
+ * minus against the ones it met, set against its raw blind risk, give a
+ * chance of −0.006 ± 0.009 (29 marksmen, pickrate-weighted least squares
+ * through zero, bootstrap error). Opponents are, in practice, drawn at
+ * random, so the season counts no counter-pick; the blind risk is shown
+ * apart, for the games where you do pick first into a lane that has seen
+ * you. Kept as an option to price a scouted one-trick.
  */
-export const COUNTER_CHANCE = 0.1;
+export const COUNTER_CHANCE = 0;
 
 /**
  * Drafts drawn per champion. At 4 000, the season winrate moves by about
@@ -60,7 +62,7 @@ export const SEASON_DRAWS = 4000;
 /** Two-sided 90 %: the intervals shown, and the test for a tie with the first. */
 const Z90 = 1.645;
 
-/** Draws of the null used to take the luck out of the worst three matchups. */
+/** Draws of the null used for the error of the blind risk. */
 const NULL_DRAWS = 400;
 
 export type Component = {
@@ -83,6 +85,11 @@ export type SupportSynergy = Component & {
     /** Every support played, with its synergy. */
     supports: Cell[];
     /**
+     * The part of `rating` that is the supports' own strength, drawn by
+     * pickrate rather than met: the rest is their synergy.
+     */
+    strength: number;
+    /**
      * How much the synergy varies from one support to the next, in rating,
      * with the spread the luck of the samples alone would give taken out: 0
      * means it works the same with everyone.
@@ -90,11 +97,12 @@ export type SupportSynergy = Component & {
     spread: number;
 };
 
+/**
+ * What `counterRisk` reads, raw: the shrink of the matchups roughly offsets
+ * the luck of their worst three (see `BLIND_EXPOSURE`). The error is the
+ * spread that reading would have on matchups drawn with their own noise.
+ */
 export type BlindRisk = Component & {
-    /** What `counterRisk` reads, luck of the worst three included. */
-    raw: number;
-    /** What the worst three of matchups with no effect at all would read. */
-    noise: number;
     counters: Counter[];
 };
 
@@ -106,7 +114,10 @@ export type Scaling = {
 };
 
 export type Season = {
-    /** Mean winrate over the drafts drawn, every other champion average. */
+    /**
+     * Mean winrate over the drafts drawn, every other champion average but
+     * for the supports' strength.
+     */
     winrate: number;
     /** 90 % interval of `winrate`, from the uncertainty of the components. */
     low: number;
@@ -164,8 +175,11 @@ export type MainChampionRanking = {
     /** How many share the first place: tied with the first at 90 %. */
     tiedAtTop: number;
     counterChance: number;
-    /** False when the class filter was asked but the dataset has no classes. */
-    tagApplied: boolean;
+    /**
+     * Whether the dataset carries champion classes: some (the elo brackets)
+     * do not, and a class filter there is dropped.
+     */
+    hasClasses: boolean;
 };
 
 /** A seeded generator, so the same data ranks the same way every time. */
@@ -234,14 +248,13 @@ function drawnOverMet(drawn: Cell[], met: Cell[]) {
 }
 
 /**
- * What the blind risk reads on matchups with no effect, each drawn with its
- * own noise: the mean and the spread of that reading. The worst three of
- * thirty noisy cells are worse than the true worst three.
+ * How much the blind risk would move from the luck of the samples alone: its
+ * spread on matchups with no effect, each drawn with its own noise.
  */
-function nullRisk(cells: Cell[], next: () => number) {
+function riskSpread(cells: Cell[], next: () => number) {
     const w = normalize(cells.map((c) => c.weight));
     const k = Math.min(3, cells.length);
-    if (!k) return { noise: 0, spread: 0 };
+    if (!k) return 0;
     let sum = 0;
     let squares = 0;
     const draw = new Array<number>(cells.length);
@@ -256,11 +269,8 @@ function nullRisk(cells: Cell[], next: () => number) {
         sum += value;
         squares += value * value;
     }
-    const noise = sum / NULL_DRAWS;
-    return {
-        noise,
-        spread: Math.sqrt(Math.max(0, squares / NULL_DRAWS - noise * noise)),
-    };
+    const mean = sum / NULL_DRAWS;
+    return Math.sqrt(Math.max(0, squares / NULL_DRAWS - mean * mean));
 }
 
 function scalingOf(fullDataset: Dataset, championKey: string, role: Role) {
@@ -319,7 +329,6 @@ export function mainChampion(
     // filter there would leave nobody, so it is dropped and said so
     const hasClasses = playedIn(role).some((key) => attributesOf(key));
     const filterByTag = !!options.tag && hasClasses;
-    const tagApplied = !options.tag || hasClasses;
     const candidates = playedIn(role).filter(
         (key) =>
             dataset.championData[key]?.statsByRole[role] &&
@@ -327,6 +336,28 @@ export function mainChampion(
             (getStats(fullDataset, key, role).games / 30) * 7 >=
                 config.minGames,
     );
+
+    // The supports' own strength, as the draft reads it, once each
+    const strengths = new Map<string, Component>();
+    const supportStrength = (key: string): Component => {
+        let own = strengths.get(key);
+        if (!own) {
+            own =
+                laneMate !== undefined &&
+                !config.ignoreChampionWinrates &&
+                dataset.championData[key]?.statsByRole[laneMate]
+                    ? analyzeChampion(
+                          dataset,
+                          fullDataset,
+                          laneMate,
+                          key,
+                          priors.champion,
+                      )
+                    : { rating: 0, ratingStdError: 0 };
+            strengths.set(key, own);
+        }
+        return own;
+    };
 
     const next = random(options.seed ?? 7);
     const scores: MainChampionScore[] = [];
@@ -403,12 +434,9 @@ export function mainChampion(
         };
 
         const risk = counterRisk(fullDataset, championKey, role, [], config);
-        const luck = nullRisk(opponents.flat(), next);
         const blind = {
-            rating: risk.risk - luck.noise,
-            ratingStdError: luck.spread,
-            raw: risk.risk,
-            noise: luck.noise,
+            rating: risk.risk,
+            ratingStdError: riskSpread(opponents.flat(), next),
             counters: risk.counters,
         };
 
@@ -416,7 +444,25 @@ export function mainChampion(
             laneMate === undefined
                 ? []
                 : others(laneMate).map((key) => duoCell(laneMate, key));
-        const supportShift = drawnOverMet(supports, supports);
+        // A support brings its own strength as well as its synergy, and the
+        // winrate holds that of the ones met: drawn by pickrate, the
+        // difference counts. Measured on 16.24, it moves a marksman by
+        // −0.22 to +0.48 pt (Zeri, played with weaker supports than drawn),
+        // 0.14 pt standard deviation. The same for the enemy marksman and
+        // support is 0.06 and 0.03 pt, left out.
+        const withStrength = supports.map((cell) => {
+            const own = supportStrength(cell.championKey);
+            return {
+                ...cell,
+                rating: cell.rating + own.rating,
+                ratingStdError: Math.hypot(
+                    cell.ratingStdError,
+                    own.ratingStdError,
+                ),
+            };
+        });
+        const supportShift = drawnOverMet(withStrength, withStrength);
+        const synergyShift = drawnOverMet(supports, supports);
         const w = normalize(supports.map((s) => s.weight));
         let mean = 0;
         for (let i = 0; i < supports.length; i++) {
@@ -431,6 +477,7 @@ export function mainChampion(
         const support = {
             rating: supportShift.rating,
             ratingStdError: supportShift.ratingStdError,
+            strength: supportShift.rating - synergyShift.rating,
             supports,
             spread: Math.sqrt(Math.max(0, observed - luckOnly)),
         };
@@ -474,7 +521,7 @@ export function mainChampion(
                 cells,
                 shift: opponentShifts[i].baseline,
             })),
-            { cells: supports, shift: supportShift.baseline },
+            { cells: withStrength, shift: supportShift.baseline },
             { cells: partners, shift: jungleShift.baseline },
         ]
             .filter((t) => t.cells.length)
@@ -552,7 +599,7 @@ export function mainChampion(
     let tiedAtTop = 0;
     const first = scores[0];
     if (!first)
-        return { champions: scores, tiedAtTop, counterChance, tagApplied };
+        return { champions: scores, tiedAtTop, counterChance, hasClasses };
     for (const score of scores) {
         const gap = first.season.rating - score.season.rating;
         const error = Math.hypot(
@@ -563,5 +610,5 @@ export function mainChampion(
         if (score.tiedWithFirst) tiedAtTop++;
     }
 
-    return { champions: scores, tiedAtTop, counterChance, tagApplied };
+    return { champions: scores, tiedAtTop, counterChance, hasClasses };
 }

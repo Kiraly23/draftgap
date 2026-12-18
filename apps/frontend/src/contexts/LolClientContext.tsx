@@ -399,9 +399,10 @@ export const createLolClientContext = () => {
                             resetAll();
                             setBans([]);
 
-                            // Open the table on the position the game gave
-                            // you; none in blind pick, where the preference
-                            // stays
+                            // The position the game gave you feeds the hints
+                            // (bans, pick order, recommended pick), never the
+                            // table's filter; none in blind pick, where the
+                            // duo's role or the preference stands
                             const me = session.myTeam.find(
                                 (s) => s.cellId === session.localPlayerCellId,
                             );

@@ -43,11 +43,47 @@ export function duoRolePool(
 export const PAIR_HINT_MIN_PICKRATE = 0.005;
 
 /**
- * How many standard errors the best pair must clear the pair with the
- * pool's strongest champion by. Two: a gap that luck would make one time in
- * forty, the same bar as the pair synergy's "au-delà du hasard".
+ * How many standard errors the best of `k` pairs must clear the pair with
+ * the pool's strongest champion by: the 97.5 % quantile of the largest of
+ * k − 1 normal gaps that share the same reference (correlation 0.5), the
+ * one-sided many-to-one (Dunnett) critical value. With every pair even, a
+ * gap past it shows up one time in forty, whatever the size of the pool.
+ *
+ * Not `rangeThreshold`: that one is for the best minus the worst, a range;
+ * here the reference is one fixed candidate, and only the best is tested
+ * against it. The two agree at k = 2 (1.96).
+ *
+ * Computed by quadrature and checked by drawing 40 000 even pools per k:
+ * 2.4 to 2.6 % false hints at every k from 2 to 20. A fixed 2 gave 4.3 % at
+ * k = 3, 8.1 % at 6, 12.8 % at 10 and 19 % at 20, not one in forty.
  */
-export const PAIR_HINT_SIGMAS = 2;
+const MAX_GAP_QUANTILE: [number, number][] = [
+    [2, 1.96],
+    [3, 2.212],
+    [4, 2.349],
+    [5, 2.442],
+    [6, 2.511],
+    [7, 2.567],
+    [8, 2.613],
+    [9, 2.652],
+    [10, 2.686],
+    [12, 2.743],
+    [15, 2.81],
+    [20, 2.892],
+];
+
+/** The threshold above for `count` candidates, interpolated between rows. */
+export function pairHintSigmas(count: number) {
+    if (count <= MAX_GAP_QUANTILE[0][0]) return MAX_GAP_QUANTILE[0][1];
+    for (let i = 1; i < MAX_GAP_QUANTILE.length; i++) {
+        const [k, z] = MAX_GAP_QUANTILE[i];
+        if (count <= k) {
+            const [k0, z0] = MAX_GAP_QUANTILE[i - 1];
+            return z0 + ((z - z0) * (count - k0)) / (k - k0);
+        }
+    }
+    return MAX_GAP_QUANTILE[MAX_GAP_QUANTILE.length - 1][1];
+}
 
 export type PairHint = {
     /** The partner-side champion to pair with the row. */
@@ -67,7 +103,7 @@ const ratingOf = (pair: PairOutlook) =>
 /**
  * The other side's champion that makes the best pair with the row, when it
  * is not the one the pool's strength alone would pick, and the gap is more
- * than two standard errors. The other side's pool keeps the champions played
+ * than the luck of picking the best of the pool (`pairHintSigmas`). The other side's pool keeps the champions played
  * at least `minPickrate` in its role and not banned, picked or hovered.
  */
 export function pairHint(
@@ -79,12 +115,12 @@ export function pairHint(
         rowSide: "mine" | "theirs";
         exclude?: ReadonlySet<string>;
         minPickrate?: number;
+        /** Overrides `pairHintSigmas` of the candidates kept. */
         sigmas?: number;
     },
 ): PairHint | undefined {
     const { row, other, rowSide } = options;
     const minPickrate = options.minPickrate ?? PAIR_HINT_MIN_PICKRATE;
-    const sigmas = options.sigmas ?? PAIR_HINT_SIGMAS;
     const candidates = [...new Set(other.pool)].filter(
         (key) => key !== row.championKey && !options.exclude?.has(key),
     );
@@ -124,6 +160,7 @@ export function pairHint(
         top.synergy?.ratingError ?? 0,
         strongest.synergy?.ratingError ?? 0,
     );
+    const sigmas = options.sigmas ?? pairHintSigmas(kept.length);
     if (!(gap > sigmas * gapError)) return undefined;
 
     return {

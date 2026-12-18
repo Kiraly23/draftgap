@@ -2,12 +2,13 @@ import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
 import {
     AnalyzeDraftConfig,
+    analyzeChampion,
     analyzeDuo,
     analyzeMatchup,
     matchupPriorGames,
     resolvePriorGames,
 } from "./analysis";
-import { rolePickrates } from "./pickrate";
+import { rolePickrates, transferableShare } from "./pickrate";
 
 /**
  * Picked in 1 % of a role's games or more: the partners worth naming when no
@@ -75,6 +76,14 @@ export function rangeThreshold(count: number) {
 
 export type PairingCandidate = {
     championKey: string;
+    /**
+     * Its own strength in the role, this patch shrunk to its 30 days, as the
+     * draft reads it: all of it for a champion of your pool, the part that
+     * carries over (`transferableShare`) for any other. 0 when champion
+     * winrates are ignored.
+     */
+    strength: number;
+    strengthStdError: number;
     /** Synergy with the partner, as a rating beyond both winrates, shrunk. */
     synergy: number;
     synergyStdError: number;
@@ -86,7 +95,7 @@ export type PairingCandidate = {
      */
     lane?: number;
     laneStdError?: number;
-    /** Synergy plus lane: what ranks the candidates. */
+    /** Strength plus synergy plus lane: what ranks the candidates. */
     rating: number;
     ratingStdError: number;
 };
@@ -111,15 +120,29 @@ export type SupportPairing = {
 /**
  * Which champions of a bottom-lane role pair best with the partner already
  * known in the other one: the marksmen that go with your support, or the
- * supports that go with your marksman. Ranked by their synergy with the
- * partner, plus their matchups against the enemy marksman and support once
- * either is known: the two-against-two is the same whichever candidate is
- * picked for the partner's own matchups, so only the candidate's count.
+ * supports that go with your marksman. Ranked as the draft would value the
+ * pick: its own strength, plus its synergy with the partner, plus its
+ * matchups against the enemy marksman and support once either is known (the
+ * two-against-two is the same whichever candidate is picked for the
+ * partner's own matchups, so only the candidate's count).
  *
- * Candidates are `among` when given (your pool), else every champion played
- * in 1 % of the role's games or more.
+ * The strength is not optional. Measured on emerald_plus, patch 16.24 (30
+ * days to 2026-12-11), over the 31 supports played in 2 % of games or more:
+ * between the plausible marksmen, strength varies twice as much as synergy
+ * (standard deviation 1.43 pt against 0.75 pt), and ranked on synergy alone
+ * the first marksman is not the best on strength plus synergy for 26 of 31
+ * supports, 1.3 pt worse on average with the default `pickrateHalf` (Brand:
+ * Ezreal, 1.5 pt of synergy but −3.0 pt of strength, against Kog'Maw at
+ * +1.5 pt all told). Among the duo's pool of ten marksmen, the first changes
+ * for 27 of 31 supports, 2.6 pt worse on average; the gap between best and
+ * worst then clears `rangeThreshold` for all 31 (28 on synergy alone).
+ *
+ * Candidates are `among` when given (your pool: they keep all their
+ * strength, you are one of their players), else every champion played in
+ * 1 % of the role's games or more.
  */
 export function supportPairing(
+    dataset: Dataset,
     fullDataset: Dataset,
     partnerKey: string,
     partnerRole: Role,
@@ -136,6 +159,7 @@ export function supportPairing(
     }
 
     const priors = resolvePriorGames(config);
+    const pool = new Set(options.among ?? []);
     const taken = new Set(options.unavailable ?? []);
     taken.add(partnerKey);
     const pickrate = rolePickrates(fullDataset);
@@ -161,6 +185,31 @@ export function supportPairing(
 
     const candidates = keys
         .map((championKey): PairingCandidate => {
+            let strength = 0;
+            let strengthStdError = 0;
+            if (
+                !config.ignoreChampionWinrates &&
+                dataset.championData[championKey]?.statsByRole[role]
+            ) {
+                const own = analyzeChampion(
+                    dataset,
+                    fullDataset,
+                    role,
+                    championKey,
+                    priors.champion,
+                );
+                // As the suggestions and the pool gaps do: a rare pick's edge
+                // may be its specialists', unless you are one of them
+                const kept =
+                    pool.has(championKey) || own.rating <= 0
+                        ? 1
+                        : transferableShare(
+                              pickrate(championKey, role),
+                              config.pickrateHalf ?? 0,
+                          );
+                strength = own.rating * kept;
+                strengthStdError = own.ratingStdError * kept;
+            }
             const duo = analyzeDuo(
                 fullDataset,
                 role,
@@ -185,15 +234,19 @@ export function supportPairing(
             }
             return {
                 championKey,
+                strength,
+                strengthStdError,
                 synergy: duo.rating,
                 synergyStdError: duo.ratingStdError,
                 games: duo.games,
                 lane,
                 laneStdError:
                     lane === undefined ? undefined : Math.sqrt(laneVariance),
-                rating: duo.rating + (lane ?? 0),
+                rating: strength + duo.rating + (lane ?? 0),
                 ratingStdError: Math.sqrt(
-                    duo.ratingStdError ** 2 + laneVariance,
+                    strengthStdError ** 2 +
+                        duo.ratingStdError ** 2 +
+                        laneVariance,
                 ),
             };
         })

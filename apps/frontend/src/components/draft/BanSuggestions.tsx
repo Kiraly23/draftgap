@@ -44,10 +44,12 @@ export function BanSuggestions() {
     const { allyTeam, opponentTeam, bans } = useDraft();
     const { allyWeightedComps, opponentWeightedComps, draftAnalysisConfig } =
         useDraftAnalysis();
-    const { defaultRole } = useDraftFilters();
+    const { myRole: roleInDraft } = useDraftFilters();
     const { clientState, champSelectSession } = useLolClient();
     const { config, favouritePicks } = useUser();
     const duo = useDuo();
+    /** The role you play in this draft: your position, the duo's, else yours. */
+    const myRole = () => roleInDraft(duo.setup()?.myRole);
 
     const inChampSelect = () => clientState() === ClientState.InChampSelect;
     // The session is replaced on every poll of the client: these memos keep
@@ -125,7 +127,7 @@ export function BanSuggestions() {
         const own = ownPick();
         if (own) return [own];
 
-        const role = defaultRole();
+        const role = myRole();
         const weights = new Map<string, number>();
         const add = (championKey: string, pickRole: Role | undefined) => {
             if (pickRole !== role) return;
@@ -161,7 +163,7 @@ export function BanSuggestions() {
      */
     const partnerPool = createMemo((): PoolPick[] => {
         const role = partnerRole();
-        if (role === undefined || role === defaultRole()) return [];
+        if (role === undefined || role === myRole()) return [];
         const stated = partnerPick();
         if (stated) return stated.role === role ? [stated] : [];
 
@@ -191,7 +193,7 @@ export function BanSuggestions() {
                 p.hoverKey ? [p.hoverKey] : [],
             ),
         ];
-        const held = [ownPick()?.role ?? defaultRole()];
+        const held = [ownPick()?.role ?? myRole()];
         const partner = partnerRole();
         if (partner !== undefined) held.push(partner);
         return suggestBans(
@@ -236,8 +238,8 @@ export function BanSuggestions() {
         const mine = own
             ? `contre ${name(own.championKey)}, ton pick`
             : pool().length
-              ? `contre ton pool ${displayNameByRole[defaultRole()]} : ${topNames(pool())}`
-              : `sur la force des champions en ${displayNameByRole[defaultRole()]}`;
+              ? `contre ton pool ${displayNameByRole[myRole()]} : ${topNames(pool())}`
+              : `sur la force des champions en ${displayNameByRole[myRole()]}`;
         const partner = partnerPool();
         const role = partnerRole();
         if (!partner.length || role === undefined) return mine;

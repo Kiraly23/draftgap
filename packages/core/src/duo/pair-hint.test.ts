@@ -4,7 +4,7 @@ import { ChampionData } from "../models/dataset/ChampionData";
 import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
 import { Role } from "../models/Role";
 import { DuoGame, PoolData } from "./duo";
-import { duoRolePool, pairHint } from "./pair-hint";
+import { duoRolePool, pairHint, pairHintSigmas } from "./pair-hint";
 
 type Line = { role: Role; games: number; winrate: number };
 
@@ -89,6 +89,16 @@ const forA = (data: PoolData, pool: string[], exclude?: Set<string>) =>
         exclude,
     });
 
+describe("pairHintSigmas", () => {
+    it("is 1.96 for two and grows with the pool, slower than a range", () => {
+        expect(pairHintSigmas(1)).toBe(1.96);
+        expect(pairHintSigmas(2)).toBe(1.96);
+        expect(pairHintSigmas(10)).toBeCloseTo(2.686, 3);
+        expect(pairHintSigmas(11)).toBeCloseTo((2.686 + 2.743) / 2, 3);
+        expect(pairHintSigmas(100)).toBe(2.892);
+    });
+});
+
 describe("pairHint", () => {
     it("names the pair that beats the pool's strongest by more than luck", () => {
         // 30000 games at 58 % together: a synergy no luck makes
@@ -105,7 +115,7 @@ describe("pairHint", () => {
     });
 
     it("says nothing when the better pair is within the luck of the games", () => {
-        // 1000 games at 55 %: W's pair tops S's, but by less than 2 errors
+        // 1000 games at 55 %: W's pair tops S's, but by less than the bar
         const data = pools((d) => together(d, "A", "W", 1000, 0.55), 0.505);
         const options = {
             row: { championKey: "A", role: Role.Bottom },

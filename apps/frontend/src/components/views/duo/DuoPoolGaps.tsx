@@ -6,6 +6,7 @@ import {
     PoolHole,
     poolGaps,
 } from "@draftgap/core/src/duo/pool-gaps";
+import { PoolData } from "@draftgap/core/src/duo/duo";
 import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
 import { useDuo } from "../../../contexts/DuoContext";
 import { useUser } from "../../../contexts/UserContext";
@@ -32,6 +33,43 @@ function playedBy(keys: string[]) {
     return [...counts].sort((a, b) => b[1] - a[1]).map(([key]) => key);
 }
 
+const sameKeys = (a: string[], b: string[]) =>
+    a.length === b.length && a.every((key, i) => key === b[i]);
+
+/**
+ * The gaps are the costliest thing the Duo tab works out: 68 ms for a bottom
+ * pool of nine (two lanes faced), 5 ms for a jungle pool of nine, measured on
+ * patch 16.24. The tab is mounted afresh each time it is opened, so they are
+ * kept here, by what they are computed from, for as long as the datasets
+ * stay the same.
+ */
+let gapsCache:
+    | {
+          patch: object;
+          month: object;
+          results: Map<string, PoolGaps | undefined>;
+      }
+    | undefined;
+function cachedGaps(
+    data: PoolData,
+    role: Role,
+    pool: string[],
+    pickrateHalf: number | undefined,
+) {
+    if (gapsCache?.patch !== data.patch || gapsCache.month !== data.month) {
+        gapsCache = {
+            patch: data.patch,
+            month: data.month,
+            results: new Map(),
+        };
+    }
+    const id = JSON.stringify([data.priors, role, pool, pickrateHalf]);
+    if (gapsCache.results.has(id)) return gapsCache.results.get(id);
+    const gaps = poolGaps(data, role, pool, { pickrateHalf });
+    gapsCache.results.set(id, gaps);
+    return gaps;
+}
+
 /**
  * The opponents your pools answer badly, and the champions that would fill
  * them, for you and for your jungler.
@@ -45,18 +83,21 @@ export function PoolGapsSection() {
     const myRole = () => duo.setup()?.myRole ?? Role.Bottom;
     const partnerRole = () => duo.setup()?.partnerRole ?? Role.Jungle;
 
-    const myPool = createMemo(() =>
-        playedBy(duo.allGames().map((g) => g.me.championKey)),
+    // A game synced that leaves a pool as it was leaves its gaps alone
+    const myPool = createMemo(
+        () => playedBy(duo.allGames().map((g) => g.me.championKey)),
+        [],
+        { equals: sameKeys },
     );
-    const partnerPool = createMemo(() =>
-        playedBy(duo.allGames().map((g) => g.partner.championKey)),
+    const partnerPool = createMemo(
+        () => playedBy(duo.allGames().map((g) => g.partner.championKey)),
+        [],
+        { equals: sameKeys },
     );
     const gapsOf = (role: Role, pool: string[]) => {
         const d = data();
         if (!d || !pool.length) return undefined;
-        return poolGaps(d, role, pool, {
-            pickrateHalf: config.pickrateHalf,
-        });
+        return cachedGaps(d, role, pool, config.pickrateHalf);
     };
     const mine = createMemo(() => gapsOf(myRole(), myPool()));
     const theirs = createMemo(() => gapsOf(partnerRole(), partnerPool()));

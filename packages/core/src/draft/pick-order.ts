@@ -17,44 +17,53 @@ import { rolePickrates } from "./pickrate";
  * also what picking last in that role is worth, when your pool has the
  * counter.
  *
- * The worst of fifty noisy matchups is worse than the true worst, so the
- * same figure was computed on matchups simulated with no effect at all and
- * subtracted (about 0.8 to 1.4 pt per cell, stable to ±0.05 across draws).
- * What is left is the part that is real.
+ * The figure is the raw one, the matchups as `analyzeMatchup` reads them.
+ * They are already shrunk towards zero, and that shrink roughly cancels the
+ * luck of taking the worst of fifty. Checked by simulation (30 days to
+ * 2026-12-11): taking the current estimates as the truth, drawing noisy
+ * games on them and shrinking again, the raw figure lands within −10 % to
+ * +3 % of the true cost, and 0 to +20 % above the cost the enemy actually
+ * inflicts when he counters on estimates. Subtracting what matchups with no
+ * effect read (0.8 to 1.4 pt), as was done before, came out 40 to 55 % under
+ * the true cost. With truth at half the estimates the raw figure is 20 to
+ * 60 % over, at 1.5 times them 5 to 20 % under: it is the right size if the
+ * estimates are, not a lower bound.
  *
  * Measured on emerald_plus, 30 days ending 2026-12-11 (patch 16.24), with the
  * dataset's matchup priors at medium risk. Mine on the rows, the enemy role
- * that picks after me on the columns, 90 % bootstrap over the champions:
+ * that picks after me on the columns:
  *
  *            Top    Jgl    Mid    Bot    Sup
- *   Top     1.94   0.58   0.48   0.50   0.32    lane [1.74, 2.17]
- *   Jgl     0.53   1.06   0.76   0.70   0.68    lane [0.89, 1.24]
- *   Mid     0.43   0.85   1.73   0.63   0.53    lane [1.54, 1.94]
- *   Bot     0.52   0.78   0.68   1.27   1.07    lane [1.11, 1.46]
- *   Sup     0.33   0.84   0.56   1.40   1.08    lane [0.88, 1.28]
+ *   Top     3.34   1.64   1.47   1.36   1.27    lane [3.15, 3.56]
+ *   Jgl     1.57   2.43   1.73   1.51   1.63    lane [2.27, 2.61]
+ *   Mid     1.47   1.88   2.91   1.42   1.45    lane [2.72, 3.11]
+ *   Bot     1.41   1.70   1.48   2.09   1.88    lane [3.74, 4.21]
+ *   Sup     1.35   1.83   1.47   2.16   2.18    lane [4.01, 4.70]
  *
- * Only the lane opponent is counted, plus the other half of the bottom lane:
- * an enemy support picking into your marksman is common and weighs as much as
- * the enemy marksman doing it, well above the other cross cells. A jungler
- * picked to punish your top is rare enough to be left out.
+ * (90 % bootstrap over my champions; for the two bottom rows, both bottom
+ * columns summed.) Only the lane opponent is counted, plus the other half of
+ * the bottom lane: those two are in lane all game, and an enemy support
+ * picking into your marksman is common. The other cells read 1.3 to 1.9 pt,
+ * but a player picks for his own lane: a jungler chosen to punish your top
+ * is rare enough to be left out. That is a stance, not a measurement.
  *
- * Taking the single worst instead of three, with a 2 % floor, moves every
- * figure by about +0.3 pt and keeps the order, except jungle and bottom lane
- * alone, which swap (Bot − Jgl was +0.21 [−0.03, 0.47], then −0.24
- * [−0.61, 0.14]): those two are even on their lane alone.
+ * Bot lane minus jungle is +1.53 [1.25, 1.83] with both bottom columns,
+ * −0.35 [−0.60, −0.10] with the enemy marksman alone. Taking the single worst
+ * instead of three, with a 2 % floor, moves every figure up by 0.1 to 0.5 pt
+ * and keeps the order (−0.70 [−1.09, −0.35] for the second).
  */
 export const BLIND_EXPOSURE: Record<Role, Partial<Record<Role, number>>> = {
-    0: { 0: 1.94 },
-    1: { 1: 1.06 },
-    2: { 2: 1.73 },
-    3: { 3: 1.27, 4: 1.07 },
-    4: { 4: 1.08, 3: 1.4 },
+    0: { 0: 3.34 },
+    1: { 1: 2.43 },
+    2: { 2: 2.91 },
+    3: { 3: 2.09, 4: 1.88 },
+    4: { 4: 2.18, 3: 2.16 },
 };
 
 /**
  * Under this gap two roles are called even: the 90 % interval of a difference
- * between two lane figures spans about ±0.25 pt, ±0.4 pt with the variant
- * above.
+ * between two lane figures spans about ±0.25 pt for one column each, ±0.4 pt
+ * with a bottom lane's two, ±0.4 pt too with the variant above.
  */
 export const EXPOSURE_TIE = 0.4;
 
@@ -137,8 +146,9 @@ export type CounterRisk = {
     counters: Counter[];
     /**
      * Rating lost when the enemy picks one of them rather than what is usually
-     * played: the noise left in is about 0.8 to 1.4 pt (see `BLIND_EXPOSURE`),
-     * so this reads as a ranking between champions, not as a loss to expect.
+     * played. Raw, as `BLIND_EXPOSURE`: the shrink of the matchups roughly
+     * offsets the luck of taking the worst three, so it is about the loss to
+     * expect when countered.
      */
     risk: number;
 };

@@ -66,7 +66,7 @@ describe("pickOrder", () => {
         const advice = pickOrder([Role.Bottom, Role.Jungle], []);
         expect(advice.blindFirst).toBe(Role.Jungle);
         expect(advice.keepLast).toBe(Role.Bottom);
-        expect(advice.gap).toBeCloseTo(1.27 + 1.07 - 1.06, 6);
+        expect(advice.gap).toBeCloseTo(2.09 + 1.88 - 2.43, 6);
         expect(advice.roles[1].from).toEqual([Role.Bottom, Role.Support]);
     });
 

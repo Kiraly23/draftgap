@@ -56,6 +56,7 @@ import { ratingToTier } from "@draftgap/core/src/draft/tier";
 import { formatRating, getRatingClass } from "../../utils/rating";
 import { tooltip } from "../../directives/tooltip";
 import { useNuzlocke } from "../../contexts/NuzlockeContext";
+import { useDuo } from "../../contexts/DuoContext";
 // eslint-disable-next-line
 tooltip;
 
@@ -76,7 +77,9 @@ export default function DraftTable() {
         setRoleFilter,
         favouriteFilter,
         setFavouriteFilter,
+        myRole,
     } = useDraftFilters();
+    const duo = useDuo();
     const { allySuggestions, opponentSuggestions } = useDraftSuggestions();
     const { isFavourite, setFavourite, config, championMastery } = useUser();
     const nuzlocke = useNuzlocke();
@@ -197,13 +200,31 @@ export default function DraftTable() {
         return filtered;
     };
 
+    /**
+     * The rows the tie marks and the recommended pick weigh against each
+     * other. The table shows every role, but comparing a jungler with an ADC
+     * says nothing: without a role filter, your team's slot is weighed in the
+     * role you play in this draft (your position, else the duo's, else your
+     * preference). Once that role is filled, nothing is recommended until a
+     * filter names the role to look at. The enemy's slot keeps every role:
+     * it is a forecast of what they may pick, not a choice of yours.
+     */
+    const comparedSuggestions = createMemo(() => {
+        const suggestions = filteredSuggestions();
+        if (roleFilter() !== undefined || selection.team !== "ally") {
+            return suggestions;
+        }
+        const role = myRole(duo.setup()?.myRole);
+        return suggestions.filter((s) => s.role === role);
+    });
+
     // The top suggestions are usually separated by less than their own sampling
     // noise, so the ranking between them is not meaningful. Mark the ones that
     // cannot be told apart from the best available pick (2 combined standard
     // deviations) instead of pretending the order settles it.
     const tiedWithBest = createMemo(() => {
         const tied = new Set<string>();
-        const suggestions = filteredSuggestions();
+        const suggestions = comparedSuggestions();
         if (!config.showUncertainty || suggestions.length === 0) return tied;
 
         const best = suggestions.reduce((a, b) =>
@@ -242,7 +263,7 @@ export default function DraftTable() {
      * winrate and its error, so this picks what works for you automatically.
      */
     const recommendedPick = createMemo(() => {
-        const suggestions = filteredSuggestions();
+        const suggestions = comparedSuggestions();
         if (suggestions.length === 0) return undefined;
 
         const tied = tiedWithBest();
