@@ -1,5 +1,5 @@
 import { Placement } from "@popperjs/core";
-import { Accessor, JSX, onCleanup, onMount } from "solid-js";
+import { Accessor, JSX, createRoot, onCleanup, onMount } from "solid-js";
 import { useTooltip } from "../contexts/TooltipContext";
 
 type HelpPopoverParams = {
@@ -20,10 +20,17 @@ export function tooltip(
     } = useTooltip();
 
     let timeout: NodeJS.Timeout | undefined;
+    // The content is built on hover, outside the component: give it a root
+    // so its computations stop once hidden instead of running on stale data
+    let disposeContent: (() => void) | undefined;
 
     // Hover, or keyboard focus for what can take it
     const onHover = () => {
-        const { content, placement, delay } = accessor();
+        disposeContent?.();
+        const { content, placement, delay } = createRoot((dispose) => {
+            disposeContent = dispose;
+            return accessor();
+        });
 
         timeout = setTimeout(() => {
             setPopoverContent(content);
@@ -36,6 +43,8 @@ export function tooltip(
     const onHoverLeave = () => {
         setPopoverVisible(false);
         clearTimeout(timeout);
+        disposeContent?.();
+        disposeContent = undefined;
     };
 
     onMount(() => {
@@ -51,5 +60,6 @@ export function tooltip(
         el.removeEventListener("focus", onHover);
         el.removeEventListener("blur", onHoverLeave);
         clearTimeout(timeout);
+        disposeContent?.();
     });
 }

@@ -270,7 +270,8 @@ export function BanSuggestions() {
                                 annoncé) : ailleurs, un coéquipier a autant de
                                 chances que l'adversaire de le prendre, et le
                                 ban n'y gagne rien en moyenne. Le meilleur ne
-                                vaut ici que {points(suggestions()[0].value)} de
+                                vaut ici que{" "}
+                                {points(suggestions()[0]?.value ?? 0)} de
                                 winrate.
                                 {tied()
                                     ? ` Les ${suggestions().length} se valent à l'incertitude près : prends celui que tu détestes affronter.`

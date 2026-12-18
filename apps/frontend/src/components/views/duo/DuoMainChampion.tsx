@@ -444,9 +444,9 @@ function Details(props: {
                     (médiane : {points(share(props.typicalSpread))} pt)
                     <Show when={supports().length > 1}>
                         {" "}
-                        · mieux avec {name(supports()[0].championKey)}, moins
+                        · mieux avec {name(supports()[0]?.championKey)}, moins
                         bien avec{" "}
-                        {name(supports()[supports().length - 1].championKey)}
+                        {name(supports()[supports().length - 1]?.championKey)}
                     </Show>
                     .
                 </p>
