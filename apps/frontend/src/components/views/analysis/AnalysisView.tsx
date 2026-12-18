@@ -10,6 +10,9 @@ import { Team } from "@draftgap/core/src/models/Team";
 import { useUser } from "../../../contexts/UserContext";
 import { useDraftAnalysis } from "../../../contexts/DraftAnalysisContext";
 import { ScalingChart } from "./ScalingChart";
+import { GamePlan } from "./GamePlan";
+import { PowerWindows } from "./PowerWindows";
+import { DraftCalibration } from "./DraftCalibration";
 // eslint-disable-next-line
 tooltip;
 
@@ -27,6 +30,9 @@ export default function AnalysisView() {
 
     return (
         <div>
+            <GamePlan />
+            <PowerWindows />
+            <DraftCalibration />
             <DraftSummaryCards team="ally" />
             <DraftSummaryCards team="opponent" class="mb-12 mt-6" />
 

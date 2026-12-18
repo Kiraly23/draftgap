@@ -12,6 +12,7 @@ import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
 import { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { Table } from "../common/Table";
 import ChampionCell from "../common/ChampionCell";
+import { DuoPairHint } from "./DuoPairHint";
 import { RoleCell } from "../common/RoleCell";
 import {
     batch,
@@ -463,7 +464,13 @@ export default function DraftTable() {
             header: "Champion",
             accessorFn: (suggestion) => suggestion.championKey,
             cell: (info) => (
-                <ChampionCell championKey={info.getValue<string>()} />
+                <div class="flex flex-col">
+                    <ChampionCell championKey={info.getValue<string>()} />
+                    <DuoPairHint
+                        championKey={info.getValue<string>()}
+                        role={info.row.original.role}
+                    />
+                </div>
             ),
             sortingFn: (a, b, id) =>
                 dataset()!.championData[

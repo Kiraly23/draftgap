@@ -15,7 +15,7 @@ import { cn } from "../../../utils/style";
 import { Section } from "./parts";
 
 /** What each habit reads as, when it happened and when it did not. */
-const WORDING: Record<
+export const WORDING: Record<
     TrendKey,
     (partner: string) => { yes: string; no: string; theme: string }
 > = {
@@ -61,7 +61,7 @@ const WORDING: Record<
     }),
 };
 
-const record = (r: WinLoss) => `${r.wins} V – ${r.games - r.wins} D`;
+export const record = (r: WinLoss) => `${r.wins} V – ${r.games - r.wins} D`;
 
 /**
  * What comes with your wins and your losses, over the games read in the

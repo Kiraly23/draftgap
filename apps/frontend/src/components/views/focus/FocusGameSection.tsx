@@ -250,7 +250,7 @@ function DuoLaneBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane }) {
     );
 }
 
-const ARCHETYPE_NAME: Record<BotArchetype, string> = {
+export const ARCHETYPE_NAME: Record<BotArchetype, string> = {
     scaler: "scaler",
     bully: "lane bully",
     poke: "poke",
@@ -267,7 +267,7 @@ const ARCHETYPE_GOAL: Record<BotArchetype, string> = {
     mage: "Ton rôle : dominer la lane par la portée et nettoyer les vagues.",
 };
 
-const EDGE_ADVICE: Record<LaneEdge, string> = {
+export const EDGE_ADVICE: Record<LaneEdge, string> = {
     ahead: "Sur le papier, tu gagnes ce type de lane : prends l'initiative dès le niveau 2.",
     behind: "Sur le papier, ce type de lane est contre toi : respecte leurs niveaux 2 et 3, et cède des sbires plutôt que de la vie.",
     even: "Lane équilibrée sur le papier : les niveaux et la vague feront la différence.",
@@ -280,7 +280,7 @@ const PARTNER_WAVE: Record<SupportStyle, string> = {
     poke: "Ton support joue à distance : pousse lentement pour garder plus de sbires, puis harcèle-les sous leur tour en échanges courts.",
 };
 
-const ENEMY_SUPPORT_THREAT: Record<SupportStyle, string> = {
+export const ENEMY_SUPPORT_THREAT: Record<SupportStyle, string> = {
     engage: "Leur support engage : reste en diagonale de lui, derrière tes sbires, et warde le buisson où il attend.",
     poke: "Leur support harcèle : ne perds pas plus de 30 % de ta vie pour des sbires.",
     enchanter:

@@ -1,0 +1,299 @@
+import { createMemo, For, Show } from "solid-js";
+import {
+    PairingCandidate,
+    rangeThreshold,
+    supportPairing,
+    tiedWithBest,
+} from "@draftgap/core/src/draft/support-pairing";
+import { botLanePlan } from "@draftgap/core/src/focus/bot-lane-plan";
+import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
+import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
+import { useDataset } from "../../contexts/DatasetContext";
+import { useDraft } from "../../contexts/DraftContext";
+import { useDraftAnalysis } from "../../contexts/DraftAnalysisContext";
+import { useDraftFilters } from "../../contexts/DraftFiltersContext";
+import { useDuo } from "../../contexts/DuoContext";
+import { useUser } from "../../contexts/UserContext";
+import { championName } from "../../utils/i18n";
+import { ChampionIcon } from "../icons/ChampionIcon";
+import {
+    ARCHETYPE_NAME,
+    EDGE_ADVICE,
+    ENEMY_SUPPORT_THREAT,
+} from "../views/focus/FocusGameSection";
+import { tooltip } from "../../directives/tooltip";
+// eslint-disable-next-line
+tooltip;
+
+const SHOWN = 3;
+
+/** Winrate points from a rating, signed, with a French decimal comma. */
+const points = (rating: number) => {
+    const value = (ratingToWinrate(rating) - 0.5) * 100;
+    return `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(1).replace(".", ",")} pt`;
+};
+
+const STYLE_NAME = {
+    engage: "engage",
+    enchanter: "enchanteur",
+    poke: "poke",
+} as const;
+
+/**
+ * One line above the draft table for the bottom lane. Once the other half of
+ * your lane is locked or hovered while you are not locked, the three
+ * champions of your pool that pair best with it; once you are, and it is
+ * not, the three it would best pick with you, to propose in the chat. The
+ * enemy's bottom lane counts as soon as either of its picks is known.
+ */
+export function SupportPairing() {
+    const { isLoaded, dataset, dataset30Days } = useDataset();
+    const { allyTeam, opponentTeam, bans } = useDraft();
+    const { allyWeightedComps, opponentWeightedComps, draftAnalysisConfig } =
+        useDraftAnalysis();
+    const { defaultRole } = useDraftFilters();
+    const { config, favouritePicks } = useUser();
+    const duo = useDuo();
+
+    const allyComp = () => allyWeightedComps().at(0)?.comp ?? new Map();
+    const enemyComp = () => opponentWeightedComps().at(0)?.comp ?? new Map();
+
+    const myRole = () => duo.setup()?.myRole ?? defaultRole();
+    const partnerRole = () =>
+        myRole() === Role.Bottom ? Role.Support : Role.Bottom;
+    const inBotLane = () =>
+        myRole() === Role.Bottom || myRole() === Role.Support;
+    const locked = (championKey: string) =>
+        allyTeam.some((p) => p.championKey === championKey);
+
+    /** The champions you played in your role, the most played first. */
+    const pool = createMemo(() => {
+        const role = myRole();
+        const weights = new Map<string, number>();
+        const add = (championKey: string, pickRole: Role | undefined) => {
+            if (pickRole !== role) return;
+            if (!dataset()?.championData[championKey]) return;
+            weights.set(championKey, (weights.get(championKey) ?? 0) + 1);
+        };
+        for (const game of duo.allGames()) {
+            add(
+                game.me.championKey,
+                duo.analyses()[game.gameId]?.me.role ?? duo.setup()?.myRole,
+            );
+        }
+        for (const focus of [
+            ...Object.values(config.focusHistory ?? {}),
+            ...(config.focus ? [config.focus] : []),
+        ]) {
+            add(focus.championKey, focus.role);
+        }
+        for (const favourite of favouritePicks()) {
+            const [championKey, pickRole] = favourite.split(":");
+            add(championKey, Number(pickRole) as Role);
+        }
+        return [...weights]
+            .sort((a, b) => b[1] - a[1])
+            .map(([championKey]) => championKey);
+    });
+
+    const pairing = createMemo(() => {
+        if (!isLoaded() || !inBotLane()) return undefined;
+        const mine = allyComp().get(myRole());
+        const partner = allyComp().get(partnerRole());
+        const mineLocked = mine !== undefined && locked(mine);
+
+        // Your half is open: what of yours goes with theirs
+        const forMe = partner !== undefined && !mineLocked;
+        // Theirs is open: what of theirs goes with yours
+        const forPartner = mine !== undefined && partner === undefined;
+        if (!forMe && !forPartner) return undefined;
+
+        const unavailable = [
+            ...bans,
+            ...[...allyTeam, ...opponentTeam].flatMap((p) =>
+                [p.championKey, p.hoverKey].filter(
+                    (key): key is string => !!key && key !== mine,
+                ),
+            ),
+        ];
+        const among = (fromPool: boolean) =>
+            supportPairing(
+                dataset30Days()!,
+                forMe ? partner! : mine!,
+                forMe ? partnerRole() : myRole(),
+                enemyComp(),
+                draftAnalysisConfig(),
+                { among: fromPool ? pool() : undefined, unavailable },
+            );
+        // Your pool first; all of it taken, the plausible picks
+        const fromPool = forMe && pool().length > 0;
+        const ofPool = fromPool ? among(true) : undefined;
+        const result = ofPool ?? among(false);
+        if (!result) return undefined;
+        return { ...result, forMe, fromPool: ofPool !== undefined };
+    });
+
+    const name = (championKey: string) =>
+        championName(dataset()!.championData[championKey], config);
+
+    const shown = () => pairing()!.candidates.slice(0, SHOWN);
+
+    /** Your most played champion still available, or the best shown. */
+    const yourBest = () => {
+        const p = pairing()!;
+        const keys = new Set(p.candidates.map((c) => c.championKey));
+        return pool().find((k) => keys.has(k)) ?? p.candidates[0].championKey;
+    };
+
+    const tiedTop = () =>
+        shown()
+            .slice(1)
+            .every((c) => tiedWithBest(pairing()!, c));
+
+    /** The plan of the lane, in one sentence, for the marksman given. */
+    const planFor = (adc: string) => {
+        const data = dataset30Days()!.championData;
+        const team = allyComp();
+        const support =
+            pairing()!.role === Role.Support
+                ? pairing()!.candidates[0].championKey
+                : team.get(Role.Support);
+        const enemy = enemyComp();
+        const plan = botLanePlan(
+            data[adc],
+            data[enemy.get(Role.Bottom) ?? ""],
+            support ? data[support] : undefined,
+            data[enemy.get(Role.Support) ?? ""],
+        );
+        if (!plan.you) return undefined;
+        const kind = `${name(adc)} ${ARCHETYPE_NAME[plan.you]}${plan.partner ? ` avec un support ${STYLE_NAME[plan.partner]}` : ""}`;
+        if (plan.edge) return `${kind}. ${EDGE_ADVICE[plan.edge]}`;
+        if (plan.enemySupport) {
+            return `${kind}. ${ENEMY_SUPPORT_THREAT[plan.enemySupport]}`;
+        }
+        return `${kind}.`;
+    };
+
+    const plan = () => {
+        const p = pairing();
+        if (!p) return undefined;
+        const adc =
+            p.role === Role.Bottom
+                ? p.matters
+                    ? p.candidates[0].championKey
+                    : yourBest()
+                : allyComp().get(Role.Bottom);
+        return adc ? planFor(adc) : undefined;
+    };
+
+    const title = () => {
+        const p = pairing()!;
+        return p.forMe
+            ? `Avec ton ${p.partnerRole === Role.Support ? "support" : "ADC"} (${name(p.partnerKey)})`
+            : `${p.role === Role.Support ? "Support" : "ADC"} à proposer pour ${name(p.partnerKey)}`;
+    };
+
+    return (
+        <Show when={pairing()}>
+            {(p) => (
+                <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-neutral-400">
+                    <span class="font-semibold uppercase tracking-wide text-neutral-300">
+                        {title()}
+                    </span>
+                    <Show
+                        when={p().matters || p().candidates.length < 2}
+                        fallback={
+                            <span>
+                                Peu importe, joue ton meilleur (
+                                <span class="text-neutral-100">
+                                    {name(yourBest())}
+                                </span>
+                                ) : écart de {points(p().spread)} dans le bruit
+                            </span>
+                        }
+                    >
+                        <For each={shown()}>
+                            {(c) => <PairChip candidate={c} name={name} />}
+                        </For>
+                        <Show when={shown().length > 1 && tiedTop()}>
+                            <span>à égalité</span>
+                        </Show>
+                    </Show>
+                    <Show when={plan()}>
+                        <span class="text-neutral-300">{plan()}</span>
+                    </Show>
+                    <span
+                        class="ml-auto cursor-help"
+                        // @ts-ignore
+                        use:tooltip={{
+                            content: (
+                                <span>
+                                    Classés par synergie avec{" "}
+                                    {name(p().partnerKey)} : le winrate de la
+                                    paire au-delà de ce que prévoient leurs deux
+                                    winrates, sur 30 jours, ramené vers zéro
+                                    quand elle a peu joué ensemble.
+                                    {p().versusLane
+                                        ? " S'y ajoutent les matchups de chacun contre la bot lane adverse déjà connue."
+                                        : ""}{" "}
+                                    {p().fromPool
+                                        ? `Parmi ton pool ${displayNameByRole[p().role]} (parties en duo, focus, favoris).`
+                                        : `Parmi les ${displayNameByRole[p().role]} joués dans 1 % des parties ou plus.`}{" "}
+                                    L'écart entre le meilleur et le pire des{" "}
+                                    {p().candidates.length} compte s'il dépasse{" "}
+                                    {rangeThreshold(p().candidates.length)
+                                        .toFixed(1)
+                                        .replace(".", ",")}{" "}
+                                    erreurs-types : le meilleur de plusieurs
+                                    paires bruitées paraît toujours meilleur
+                                    qu'il n'est. Mesuré sur le patch 16.24 :
+                                    l'effet est réel mais petit, le meilleur ADC
+                                    d'un support fait en moyenne 1,1 pt de plus
+                                    que l'ADC moyen une fois le bruit retiré ;
+                                    entre 3 ADC tirés selon leur pickrate,
+                                    l'écart ne dépasse le bruit que dans 62 %
+                                    des cas. Quelques paires sortent du lot
+                                    (Yuumi avec Lucian ou Tristana, Braum avec
+                                    Yunara, Nautilus avec Samira). Le plan de
+                                    lane vient des guides ADC, pas des données.
+                                </span>
+                            ),
+                        }}
+                    >
+                        ⓘ
+                    </span>
+                </div>
+            )}
+        </Show>
+    );
+}
+
+function PairChip(props: {
+    candidate: PairingCandidate;
+    name: (championKey: string) => string;
+}) {
+    const c = () => props.candidate;
+    return (
+        <div
+            class="flex items-center gap-2"
+            // @ts-ignore
+            use:tooltip={{
+                content: (
+                    <span>
+                        Synergie {points(c().synergy)} sur{" "}
+                        {Math.round(c().games).toLocaleString("fr-FR")} parties
+                        ensemble
+                        {c().lane !== undefined
+                            ? `, ${points(c().lane!)} contre leur bot lane`
+                            : ""}
+                        , à ±{points(c().ratingStdError).slice(1)} près.
+                    </span>
+                ),
+            }}
+        >
+            <ChampionIcon championKey={c().championKey} size={24} />
+            <span class="text-neutral-100">{props.name(c().championKey)}</span>
+            <span class="tabular-nums">{points(c().rating)}</span>
+        </div>
+    );
+}

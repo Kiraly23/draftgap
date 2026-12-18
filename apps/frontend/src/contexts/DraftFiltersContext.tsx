@@ -86,6 +86,7 @@ export function createDraftFiltersContext() {
         roleFilter,
         setRoleFilter,
         chooseRole,
+        defaultRole,
         enterChampSelect,
         leaveChampSelect,
         favouriteFilter,

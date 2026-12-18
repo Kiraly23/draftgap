@@ -11,6 +11,9 @@ import {
     Switch,
 } from "solid-js";
 import DraftTable from "./components/draft/DraftTable";
+import { BanSuggestions } from "./components/draft/BanSuggestions";
+import { PickOrderHint } from "./components/draft/PickOrderHint";
+import { SupportPairing } from "./components/draft/SupportPairing";
 import { RoleFilter } from "./components/draft/RoleFilter";
 import { Search } from "./components/draft/Search";
 import { TeamSelector } from "./components/draft/TeamSelector";
@@ -224,6 +227,9 @@ const App: Component = () => {
                                                 <FilterMenu />
                                                 <AnalyzeHoverToggle />
                                             </div>
+                                            <BanSuggestions />
+                                            <PickOrderHint />
+                                            <SupportPairing />
                                             <DraftTable />
                                         </div>
                                     </Match>

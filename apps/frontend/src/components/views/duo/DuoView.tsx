@@ -50,6 +50,8 @@ import { cn } from "../../../utils/style";
 import { DuoSetup } from "./DuoSetup";
 import { Synergy } from "./DuoSynergy";
 import { Trends } from "./DuoTrends";
+import { PoolGapsSection } from "./DuoPoolGaps";
+import { MainChampionSection } from "./DuoMainChampion";
 import { GameAnalysis, GameHeadline } from "./DuoGameAnalysis";
 import duoEmblem from "../../../assets/duo-emblem.png";
 import {
@@ -125,6 +127,8 @@ export default function DuoView() {
                 </div>
             </Show>
             <Pools />
+            <PoolGapsSection />
+            <MainChampionSection />
             <Synergy />
             <GamePlan />
         </div>
@@ -140,6 +144,8 @@ const SECTIONS = [
     { id: "duo-forecast", label: "Prévision" },
     { id: "duo-weeks", label: "Semaines" },
     { id: "duo-pools", label: "Pools" },
+    { id: "duo-gaps", label: "Trous" },
+    { id: "duo-main", label: "Ton champion" },
     { id: "duo-synergy", label: "Synergie" },
     { id: "duo-plan", label: "Ganks" },
 ];

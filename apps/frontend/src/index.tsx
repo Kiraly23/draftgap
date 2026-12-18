@@ -22,6 +22,7 @@ import { ExtraDraftAnalysisProvider } from "./contexts/ExtraDraftAnalysisContext
 import { FocusProvider } from "./contexts/FocusContext";
 import { NuzlockeProvider } from "./contexts/NuzlockeContext";
 import { DuoProvider } from "./contexts/DuoContext";
+import { DraftRecordsProvider } from "./contexts/DraftRecordsContext";
 import { CrashScreen } from "./components/common/CrashScreen";
 import { logError } from "./utils/log";
 
@@ -47,7 +48,9 @@ const ClientViews = () => (
     <FocusProvider>
         <NuzlockeProvider>
             <DuoProvider>
-                <App />
+                <DraftRecordsProvider>
+                    <App />
+                </DraftRecordsProvider>
             </DuoProvider>
         </NuzlockeProvider>
     </FocusProvider>
