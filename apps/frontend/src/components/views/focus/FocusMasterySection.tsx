@@ -73,7 +73,7 @@ function EstimateBar(props: { margin: number; spread: number }) {
                     style={{ left: `${at(props.margin)}%` }}
                 />
             </div>
-            <div class="flex justify-between text-xs uppercase text-neutral-400">
+            <div class="flex justify-between text-neutral-400 text-[12px]">
                 <span>derrière</span>
                 <span>égalité</span>
                 <span>devant</span>
@@ -98,7 +98,7 @@ function MissingList(props: {
                             championKey={missing.championKey}
                             size={36}
                         />
-                        <span class="text-xs text-neutral-400">
+                        <span class="text-neutral-400 text-[12px]">
                             {percent(missing.share)}
                         </span>
                     </div>
@@ -117,10 +117,8 @@ function Component(props: {
     return (
         <div class="flex flex-col gap-1">
             <div class="flex justify-between items-baseline">
-                <span class="uppercase text-sm text-neutral-300">
-                    {props.label}
-                </span>
-                <span class="text-lg">
+                <span class="text-neutral-300 text-[13px]">{props.label}</span>
+                <span class="text-[14px]">
                     {props.share === undefined ? "—" : percent(props.share)}
                 </span>
             </div>
@@ -130,7 +128,7 @@ function Component(props: {
                     style={{ width: `${(props.share ?? 0) * 100}%` }}
                 />
             </div>
-            <span class="text-sm text-neutral-400">{props.detail}</span>
+            <span class="text-neutral-400 text-[13px]">{props.detail}</span>
             {props.children}
         </div>
     );
@@ -198,17 +196,17 @@ export function FocusMasterySection() {
 
     return (
         <section class="flex flex-col gap-6 font-body">
-            <h2 class="text-xl uppercase font-semibold">Ta maîtrise</h2>
+            <h2 class="text-[15px] font-semibold">Ta maîtrise</h2>
             <Show when={mastery()}>
                 {(m) => (
                     <>
                         <div class="flex items-baseline gap-3">
-                            <span class="text-6xl font-semibold">
+                            <span class="text-[22px] font-semibold tabular-nums">
                                 {percent(m().rate)}
                             </span>
                             <span class="text-neutral-400">
-                                moyenne de{" "}
-                                {m().level ? "trois" : "deux"} composantes
+                                moyenne de {m().level ? "trois" : "deux"}{" "}
+                                composantes
                             </span>
                         </div>
 
@@ -245,7 +243,7 @@ export function FocusMasterySection() {
                                                     spread={level().spread}
                                                 />
                                             </div>
-                                            <span class="text-sm whitespace-nowrap">
+                                            <span class="whitespace-nowrap text-[13px]">
                                                 {signed(
                                                     level().margin,
                                                     METRIC_DIGITS[
@@ -267,7 +265,7 @@ export function FocusMasterySection() {
                                                 </span>
                                             </span>
                                         </div>
-                                        <span class="text-xs text-neutral-400">
+                                        <span class="text-neutral-400 text-[12px]">
                                             {levelSources(level())}
                                         </span>
                                     </Component>
@@ -277,18 +275,18 @@ export function FocusMasterySection() {
                                 {(deaths) => (
                                     <div class="flex flex-col gap-1">
                                         <div class="flex justify-between items-baseline">
-                                            <span class="uppercase text-sm text-neutral-300">
+                                            <span class="text-neutral-300 text-[13px]">
                                                 Morts avant 15 min
                                             </span>
-                                            <span class="text-lg">
+                                            <span class="text-[14px]">
                                                 {deaths().perGame.toFixed(1)}
-                                                <span class="text-sm text-neutral-400">
+                                                <span class="text-neutral-400 text-[13px]">
                                                     {" "}
                                                     par partie
                                                 </span>
                                             </span>
                                         </div>
-                                        <span class="text-xs text-neutral-400">
+                                        <span class="text-neutral-400 text-[12px]">
                                             {`${focusName()} : ${deaths().rawPerGame.toFixed(1)} sur ${deaths().games} partie${deaths().games > 1 ? "s" : ""}`}
                                             <Show when={deaths().prior}>
                                                 {(prior) =>
@@ -317,7 +315,7 @@ export function FocusMasterySection() {
                             >
                                 <Show when={m().coverage.missing.length}>
                                     <Show when={m().coverage.laneMates}>
-                                        <span class="text-sm text-neutral-400">
+                                        <span class="text-neutral-400 text-[13px]">
                                             ADC
                                         </span>
                                     </Show>
@@ -327,9 +325,11 @@ export function FocusMasterySection() {
                                     />
                                 </Show>
                                 <Show
-                                    when={m().coverage.laneMates?.missing.length}
+                                    when={
+                                        m().coverage.laneMates?.missing.length
+                                    }
                                 >
-                                    <span class="text-sm text-neutral-400">
+                                    <span class="text-neutral-400 text-[13px]">
                                         Supports
                                     </span>
                                     <MissingList
@@ -351,7 +351,9 @@ export function FocusMasterySection() {
                     fallback={
                         <Muted>
                             Aucune partie depuis le début du focus
-                            {isDesktop ? "." : " : la synchro se fait dans l'app desktop, client League ouvert."}
+                            {isDesktop
+                                ? "."
+                                : " : la synchro se fait dans l'app desktop, client League ouvert."}
                         </Muted>
                     }
                 >
@@ -359,11 +361,13 @@ export function FocusMasterySection() {
                         <For each={focusGames().slice(0, 10)}>
                             {(game) => (
                                 <div class="flex items-center gap-3">
-                                    <span class="text-sm text-neutral-400 w-12">
-                                        {new Date(game.playedAt).toLocaleDateString(
-                                            "fr-FR",
-                                            { day: "2-digit", month: "2-digit" },
-                                        )}
+                                    <span class="text-neutral-400 w-12 text-[13px]">
+                                        {new Date(
+                                            game.playedAt,
+                                        ).toLocaleDateString("fr-FR", {
+                                            day: "2-digit",
+                                            month: "2-digit",
+                                        })}
                                     </span>
                                     <span
                                         class={`w-5 font-semibold ${game.win ? "text-winrate-good" : "text-winrate-shiggo"}`}
@@ -384,7 +388,7 @@ export function FocusMasterySection() {
                                                     championKey={opponent()}
                                                     size={24}
                                                 />
-                                                <span class="uppercase text-sm">
+                                                <span class="text-[13px]">
                                                     {name(opponent())}
                                                 </span>
                                             </>
@@ -404,7 +408,7 @@ export function FocusMasterySection() {
                                             </span>
                                         )}
                                     </Show>
-                                    <span class="ml-auto flex items-center gap-3 text-sm">
+                                    <span class="ml-auto flex items-center gap-3 text-[13px]">
                                         <Show when={game.early}>
                                             {(early) => (
                                                 <span
@@ -451,7 +455,7 @@ export function FocusMasterySection() {
                     >
                         {syncing() ? "Synchro…" : "Synchroniser"}
                     </Button>
-                    <span class="text-sm text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         <Show
                             when={lastSync()}
                             fallback="Se synchronise seul en champion select."
@@ -464,7 +468,7 @@ export function FocusMasterySection() {
                 </div>
                 <Show when={syncError()}>
                     {(error) => (
-                        <p class="text-sm text-yellow-500">{error()}</p>
+                        <p class="text-yellow-500 text-[13px]">{error()}</p>
                     )}
                 </Show>
             </Show>

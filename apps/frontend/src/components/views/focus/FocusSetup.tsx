@@ -46,7 +46,8 @@ export function FocusSetup() {
     createEffect(
         on(selected, (champion) => {
             if (!champion) return;
-            const stats = dataset30Days()?.championData[champion.key]?.statsByRole;
+            const stats =
+                dataset30Days()?.championData[champion.key]?.statsByRole;
             if (!stats) return;
             const main = ROLES.reduce((best, r) =>
                 (stats[r]?.games ?? 0) > (stats[best]?.games ?? 0) ? r : best,
@@ -69,26 +70,26 @@ export function FocusSetup() {
             }}
         >
             <div>
-                <h2 class="text-2xl uppercase font-semibold">Champion focus</h2>
+                <h2 class="text-[15px] font-semibold">Champion focus</h2>
                 <p class="text-neutral-400 mt-1">
                     Le champion que tu apprends. Il a sa vue à lui pendant la
-                    draft, et un taux de maîtrise calculé sur tes parties
-                    depuis le début du focus plutôt que sur tes points Riot.
-                    Avec « Suivre mon pick », le champion que tu prends en
-                    champion select devient le focus tout seul.
+                    draft, et un taux de maîtrise calculé sur tes parties depuis
+                    le début du focus plutôt que sur tes points Riot. Avec «
+                    Suivre mon pick », le champion que tu prends en champion
+                    select devient le focus tout seul.
                 </p>
             </div>
 
             <FocusPool />
 
             <label class="flex flex-col gap-1">
-                <span class="text-sm uppercase text-neutral-400">Champion</span>
+                <span class="text-neutral-400 text-[13px]">Champion</span>
                 <input
                     list="focus-champions"
                     value={name()}
                     onInput={(e) => setName(e.currentTarget.value)}
                     placeholder="Aatrox"
-                    class="bg-primary border border-neutral-700 rounded-md px-3 py-2 text-lg"
+                    class="bg-primary border border-neutral-700 rounded-md px-3 py-2 text-[14px]"
                 />
                 <datalist id="focus-champions">
                     <For each={champions()}>
@@ -98,7 +99,7 @@ export function FocusSetup() {
             </label>
 
             <div class="flex flex-col gap-1">
-                <span class="text-sm uppercase text-neutral-400">Rôle</span>
+                <span class="text-neutral-400 text-[13px]">Rôle</span>
                 <div class="flex gap-2">
                     <For each={ROLES}>
                         {(r) => (
@@ -122,7 +123,7 @@ export function FocusSetup() {
 
             <div class="flex gap-4">
                 <label class="flex flex-col gap-1">
-                    <span class="text-sm uppercase text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         Compter depuis le
                     </span>
                     <input
@@ -134,7 +135,7 @@ export function FocusSetup() {
                     />
                 </label>
                 <label class="flex flex-col gap-1">
-                    <span class="text-sm uppercase text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         Objectif (parties)
                     </span>
                     <input
@@ -144,14 +145,17 @@ export function FocusSetup() {
                         value={target()}
                         onInput={(e) =>
                             setTarget(
-                                Math.max(1, Number(e.currentTarget.value) || 65),
+                                Math.max(
+                                    1,
+                                    Number(e.currentTarget.value) || 65,
+                                ),
                             )
                         }
                         class="bg-primary border border-neutral-700 rounded-md px-3 py-2 w-32"
                     />
                 </label>
             </div>
-            <p class="text-sm text-neutral-400 -mt-3">
+            <p class="text-neutral-400 -mt-3 text-[13px]">
                 65 parties, c'est à peu près la maîtrise 10 en gagnant une
                 partie sur deux.
             </p>

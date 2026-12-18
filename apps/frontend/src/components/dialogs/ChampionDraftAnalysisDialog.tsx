@@ -58,8 +58,9 @@ export function ChampionDraftAnalysisDialog(props: Props) {
                 </div>
                 <div class="flex flex-col justify-center">
                     <DialogTitle>{name()}</DialogTitle>
-                    <span class="text-xl text-neutral-300 uppercase mb-[16px]">
-                        {props.team} {displayNameByRole[role()!]}
+                    <span class="text-neutral-300 mb-[16px] text-[15px] font-semibold">
+                        {props.team === "ally" ? "Ally" : "Opponent"}{" "}
+                        {displayNameByRole[role()!]}
                     </span>
                 </div>
                 <a
@@ -87,7 +88,7 @@ export function ChampionDraftAnalysisDialog(props: Props) {
                 class="overflow-x-hidden -m-1 p-1"
             >
                 <h3
-                    class="text-3xl uppercase ml-4"
+                    class="ml-4 text-[16px] font-semibold"
                     // @ts-ignore
                     use:tooltip={{
                         content: <>Winrates of all {name()} matchups</>,
@@ -96,7 +97,7 @@ export function ChampionDraftAnalysisDialog(props: Props) {
                     Matchups
                 </h3>
                 <p
-                    class="text-neutral-500 uppercase mb-1 ml-4"
+                    class="text-neutral-500 mb-1 ml-4"
                     // @ts-ignore
                     use:tooltip={{
                         content: (
@@ -143,7 +144,7 @@ export function ChampionDraftAnalysisDialog(props: Props) {
 
             <div id="duo-champion-result" class="overflow-x-hidden -m-1 p-1">
                 <h3
-                    class="text-3xl uppercase mb-1 ml-4"
+                    class="mb-1 ml-4 text-[16px] font-semibold"
                     // @ts-ignore
                     use:tooltip={{
                         content: <>Winrates of all {name()} duos</>,

@@ -28,12 +28,17 @@ export default function FocusView() {
             {(focus) => (
                 <div class="flex flex-col gap-8">
                     <header class="flex items-center gap-4 font-body">
-                        <ChampionIcon championKey={focus().championKey} size={56} />
+                        <ChampionIcon
+                            championKey={focus().championKey}
+                            size={56}
+                        />
                         <div class="flex flex-col">
                             <div class="flex items-center gap-2">
-                                <span class="text-3xl uppercase font-semibold">
+                                <span class="text-[16px] font-semibold">
                                     {championName(
-                                        dataset()!.championData[focus().championKey],
+                                        dataset()!.championData[
+                                            focus().championKey
+                                        ],
                                         config,
                                     )}
                                 </span>
@@ -51,7 +56,7 @@ export default function FocusView() {
                         </div>
                         <Button
                             variant="secondary"
-                            class="ml-auto text-base"
+                            class="ml-auto text-[13px]"
                             onClick={() => stopFocus()}
                         >
                             Changer de focus

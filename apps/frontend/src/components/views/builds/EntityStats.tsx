@@ -70,11 +70,8 @@ export const HorizontalEntityStats = <T,>(props: Props<T>) => {
 
     return (
         <div class="flex gap-4 p-3 bg-surface rounded-md items-end h-full">
-            <div class="flex flex-col text-sm -mr-3 shrink-0">
-                <button
-                    onClick={() => onSortClick("rating")}
-                    class="text-left uppercase"
-                >
+            <div class="flex flex-col -mr-3 shrink-0 text-[13px]">
+                <button onClick={() => onSortClick("rating")} class="text-left">
                     Écart
                     <Switch fallback={<span class="opacity-0"> ◀</span>}>
                         <Match when={currentSort() === "rating-asc"}> ◀</Match>
@@ -83,7 +80,7 @@ export const HorizontalEntityStats = <T,>(props: Props<T>) => {
                 </button>
                 <button
                     onClick={() => onSortClick("pickrate")}
-                    class="text-left uppercase"
+                    class="text-left"
                 >
                     Pickrate
                     <Switch fallback={<span class="opacity-0"> ◀</span>}>
@@ -117,13 +114,13 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
 
     return (
         <table class="bg-surface rounded-md">
-            <thead class="text-sm">
+            <thead class="text-[13px]">
                 <tr>
                     <th />
-                    <th class="text-left uppercase pt-3 font-normal">
+                    <th class="text-left pt-3 font-normal">
                         <button
                             onClick={() => onSortClick("rating")}
-                            class="text-left uppercase"
+                            class="text-left"
                         >
                             <Switch
                                 fallback={<span class="opacity-0"> ▲</span>}
@@ -140,10 +137,10 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
                             Écart
                         </button>
                     </th>
-                    <th class="text-left uppercase pr-3 pt-3 font-normal">
+                    <th class="text-left pr-3 pt-3 font-normal">
                         <button
                             onClick={() => onSortClick("pickrate")}
-                            class="text-left uppercase"
+                            class="text-left"
                         >
                             <Switch
                                 fallback={<span class="opacity-0"> ▲</span>}

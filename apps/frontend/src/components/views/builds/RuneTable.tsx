@@ -76,7 +76,7 @@ export const PathTable: Component<PathTableProps> = (props) => {
     return (
         <div>
             <Show when={props.type === "primary"}>
-                <h3 class="uppercase mb-2 min-w-[184px] relative">
+                <h3 class="mb-2 min-w-[184px] relative">
                     {dataset()!.runePathData[props.pathId].name}
                 </h3>
             </Show>
@@ -148,7 +148,7 @@ export const ShardTable: Component = () => {
 
     return (
         <div>
-            <h3 class="uppercase mb-2 min-w-[184px]">Shards</h3>
+            <h3 class="mb-2 min-w-[184px]">Shards</h3>
             <div class="bg-surface p-2 rounded-md flex flex-col gap-2 relative">
                 <For
                     each={
@@ -225,7 +225,7 @@ export const Rune: Component<RuneProps> = (props) => {
 
     return (
         <button
-            class="flex flex-col items-center justify-center gap-1 text-xs"
+            class="flex flex-col items-center justify-center gap-1 text-[12px]"
             classList={{
                 "opacity-20": props.games / props.totalGames < 0.01,
             }}

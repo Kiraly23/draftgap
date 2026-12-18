@@ -90,7 +90,7 @@ export function Trends() {
             anchor="duo-trends"
             title="Tendances"
             aside={
-                <span class="text-sm text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     sur {read().length} partie{read().length > 1 ? "s" : ""} lue
                     {read().length > 1 ? "s" : ""}
                 </span>
@@ -109,10 +109,10 @@ export function Trends() {
                 <Show when={focus()}>
                     {(t) => (
                         <div class="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
-                            <span class="text-xs font-semibold uppercase tracking-wide text-amber-300">
+                            <span class="font-semibold text-amber-300 text-[12px]">
                                 À travailler
                             </span>
-                            <span class="font-header text-2xl uppercase">
+                            <span class="font-header text-[15px] font-semibold">
                                 {t().wanted
                                     ? wording(t().key).no
                                     : wording(t().key).yes}
@@ -130,7 +130,7 @@ export function Trends() {
                                 <button
                                     type="button"
                                     disabled={themed(wording(t().key).theme)}
-                                    class="rounded-md border border-amber-400/60 px-3 py-1 text-sm uppercase tracking-wide text-amber-200 transition hover:bg-amber-400/15 disabled:cursor-default disabled:border-neutral-700 disabled:text-neutral-400 disabled:hover:bg-transparent"
+                                    class="rounded-md border border-amber-400/60 px-3 py-1 text-amber-200 transition hover:bg-amber-400/15 disabled:cursor-default disabled:border-neutral-700 disabled:text-neutral-400 disabled:hover:bg-transparent text-[13px]"
                                     onClick={() =>
                                         duo.setTheme(
                                             thisWeek(),
@@ -149,7 +149,7 @@ export function Trends() {
 
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
-                        <thead class="text-xs uppercase text-neutral-400">
+                        <thead class="text-neutral-400 text-[12px]">
                             <tr>
                                 <th class="py-2 pr-4 font-normal">Quand…</th>
                                 <th class="py-2 pr-4 font-normal">
@@ -197,7 +197,7 @@ export function Trends() {
                         </tbody>
                     </table>
                 </div>
-                <p class="text-xs text-neutral-400">
+                <p class="text-neutral-400 text-[12px]">
                     Des fréquences, pas des causes : une lane gagnée vient
                     autant du draft que du jeu. Sur si peu de parties, un écart
                     se confirme ou s'efface en quelques parties. Les habitudes

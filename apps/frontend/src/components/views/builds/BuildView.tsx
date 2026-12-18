@@ -14,18 +14,18 @@ export const BuildView: Component = () => {
         <>
             <Switch>
                 <Match when={query.isLoading}>
-                    <div class="text-neutral-50 text-2xl text-center grid place-items-center h-full">
+                    <div class="text-neutral-400 text-center grid place-items-center h-full text-[14px]">
                         Loading...
                     </div>
                 </Match>
                 <Match when={query.isError}>
-                    <div class="text-red-500 text-2xl text-center grid place-items-center h-full">
+                    <div class="text-red-500 text-center grid place-items-center h-full text-[14px]">
                         Error while fetching build data
                     </div>
                 </Match>
                 <Match when={query.isSuccess && buildAnalysisResult}>
                     <div class="flex flex-col gap-20">
-                        <p class="text-sm text-neutral-400 max-w-3xl mx-auto text-center -mb-12">
+                        <p class="text-neutral-400 max-w-3xl mx-auto text-center -mb-12 text-[13px]">
                             Chaque choix est comparé au plus pris de son bloc («
                             réf. ») dans cette draft, en points de winrate. En
                             gris : l'écart reste dans le bruit (moins de deux
@@ -34,7 +34,7 @@ export const BuildView: Component = () => {
                             » dans les réglages.
                         </p>
                         <div class="flex flex-col gap-8">
-                            <h2 class="uppercase text-2xl font-semibold leading-none text-center">
+                            <h2 class="leading-none text-center text-[15px] font-semibold">
                                 Pre-game
                             </h2>
                             {/* <RecommendedBuild /> */}
@@ -42,7 +42,7 @@ export const BuildView: Component = () => {
                             <SummonerSpellsStats />
                         </div>
                         <div class="flex flex-col gap-8">
-                            <h2 class="uppercase text-2xl font-semibold leading-none text-center">
+                            <h2 class="leading-none text-center text-[15px] font-semibold">
                                 In-game
                             </h2>
                             <StarterItemStats />

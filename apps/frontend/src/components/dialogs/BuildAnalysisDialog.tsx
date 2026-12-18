@@ -189,7 +189,7 @@ export function BuildAnalysisDialog() {
                 </Show>
                 <div class="flex flex-col justify-center w-full min-w-0">
                     <DialogTitle class="mb-1 truncate">{title()}</DialogTitle>
-                    <span class="text-xl text-neutral-300 uppercase mb-[16px]">
+                    <span class="text-neutral-300 mb-[16px] text-[15px] font-semibold">
                         {subTitle()}
                     </span>
                 </div>
@@ -197,7 +197,7 @@ export function BuildAnalysisDialog() {
             <BuildSummaryCards />
             <div class="w-full overflow-x-hidden -m-2 p-2">
                 <h3
-                    class="text-3xl uppercase ml-4"
+                    class="ml-4 text-[16px] font-semibold"
                     // @ts-ignore
                     use:tooltip={{
                         content: <>Winrates of all {title()} matchups</>,
@@ -206,7 +206,7 @@ export function BuildAnalysisDialog() {
                     Matchups
                 </h3>
                 <p
-                    class="text-neutral-500 uppercase mb-1 ml-4"
+                    class="text-neutral-500 mb-1 ml-4"
                     // @ts-ignore
                     use:tooltip={{
                         content: (

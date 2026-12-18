@@ -73,24 +73,20 @@ export function DuoSetup(props: { onDone?: () => void }) {
     }
 
     return (
-        <div class="relative overflow-hidden rounded-xl border border-neutral-800 bg-gradient-to-br from-[#1d1830] via-[#141414] to-[#0f1a24] p-8 font-body">
-            <div class="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#c06be6]/20 blur-3xl" />
-            <div class="pointer-events-none absolute -bottom-24 -left-16 h-72 w-72 rounded-full bg-[#60a5fa]/15 blur-3xl" />
-
+        <div class="relative overflow-hidden rounded-lg border border-line bg-surface p-6">
             <div class="relative flex max-w-3xl flex-col gap-8">
                 <div>
                     <div class="flex items-center gap-4">
                         <img
                             src={duoEmblem}
                             alt=""
-                            class="h-14 w-14 shrink-0 drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]"
+                            class="h-10 w-10 shrink-0"
                         />
-                        <h2 class="font-header text-5xl uppercase leading-none">
-                            Rush Master{" "}
-                            <span class="text-[#c06be6]">en duo</span>
+                        <h2 class="font-header leading-none text-[16px] font-semibold">
+                            Rush Master <span class="text-ink-2">en duo</span>
                         </h2>
                     </div>
-                    <p class="mt-3 text-lg text-neutral-300">
+                    <p class="mt-3 text-neutral-300 text-[14px]">
                         Choisis ton duo : la page suit vos parties ensemble,
                         classées et normales, vos rangs et vos sessions, toute
                         seule depuis le client.
@@ -106,8 +102,8 @@ export function DuoSetup(props: { onDone?: () => void }) {
                         </p>
                     }
                 >
-                    <section class="flex flex-col gap-2 rounded-lg border border-[#c06be6]/40 bg-[#c06be6]/10 p-4">
-                        <h3 class="text-sm font-semibold uppercase tracking-wide text-[#e2b8f5]">
+                    <section class="flex flex-col gap-2 rounded-md border border-line bg-raised p-4">
+                        <h3 class="font-semibold text-ink text-[13px]">
                             Duo du rush préréglé
                         </h3>
                         <p class="text-neutral-200">
@@ -124,35 +120,35 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                 !sameRiotId(duo.account()!.name, duo.preset.me)
                             }
                         >
-                            <p class="text-sm text-amber-300">
+                            <p class="text-amber-300 text-[13px]">
                                 Tu es connecté sur {duo.account()!.name} : passe
                                 sur {duo.preset.me} pour lancer le suivi.
                             </p>
                         </Show>
                         <Show when={duo.presetMissing()}>
-                            <p class="text-sm text-amber-300">
+                            <p class="text-amber-300 text-[13px]">
                                 {duo.preset.partner} n'est ni dans ta liste
                                 d'amis ni dans tes 20 dernières parties :
                                 ajoute-le en ami, ou jouez une partie ensemble.
                             </p>
                         </Show>
-                        <p class="text-sm text-neutral-400">
+                        <p class="text-neutral-400 text-[13px]">
                             Pour suivre un autre duo, choisis-le plus bas.
                         </p>
                     </section>
                     <Show when={duo.account()}>
                         {(account) => (
                             <section class="flex flex-col gap-2">
-                                <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+                                <h3 class="font-semibold text-neutral-400 text-[13px]">
                                     Compte du rush
                                 </h3>
-                                <p class="text-lg">
+                                <p class="text-[14px]">
                                     {account().name}
-                                    <span class="ml-2 text-sm text-neutral-400">
+                                    <span class="ml-2 text-neutral-400 text-[13px]">
                                         le compte connecté au client
                                     </span>
                                 </p>
-                                <p class="text-sm text-neutral-400">
+                                <p class="text-neutral-400 text-[13px]">
                                     Le suivi ne lira que ce compte : sur un
                                     autre, ni ses parties ni son rang ne
                                     comptent.
@@ -163,7 +159,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                         current.me.puuid !== account().puuid
                                     }
                                 >
-                                    <p class="text-sm text-amber-300">
+                                    <p class="text-amber-300 text-[13px]">
                                         Ce duo suivait {current!.me!.name} : en
                                         validant, il passe sur {account().name}{" "}
                                         et repart de zéro.
@@ -173,7 +169,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                         )}
                     </Show>
                     <section class="flex flex-col gap-3">
-                        <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+                        <h3 class="font-semibold text-neutral-400 text-[13px]">
                             Ton duo
                         </h3>
                         <Show when={searching()}>
@@ -210,15 +206,17 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                                     "flex items-center gap-4 rounded-lg border px-4 py-3 text-left transition",
                                                     partner()?.puuid ===
                                                         ally.puuid
-                                                        ? "border-[#c06be6] bg-[#c06be6]/15"
+                                                        ? "border-ink bg-raised"
                                                         : "border-neutral-700 bg-black/30 hover:border-neutral-500",
                                                 )}
                                             >
-                                                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-neutral-800 font-header text-xl uppercase">
-                                                    {ally.name.slice(0, 1)}
+                                                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-neutral-800 font-header text-[15px] font-semibold">
+                                                    {ally.name
+                                                        .slice(0, 1)
+                                                        .toUpperCase()}
                                                 </span>
                                                 <span class="flex min-w-0 flex-col">
-                                                    <span class="truncate text-lg">
+                                                    <span class="truncate text-[14px]">
                                                         {
                                                             ally.name.split(
                                                                 "#",
@@ -231,7 +229,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                                                             )[1] ?? ""}
                                                         </span>
                                                     </span>
-                                                    <span class="text-sm text-neutral-400">
+                                                    <span class="text-neutral-400 text-[13px]">
                                                         {ally.games
                                                             ? `${ally.games} parties ensemble sur tes 20 dernières`
                                                             : "suivi dans la Nuzlocke"}
@@ -244,7 +242,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
                             </Show>
                             <button
                                 type="button"
-                                class="self-start text-sm text-neutral-400 underline hover:text-neutral-200"
+                                class="self-start text-neutral-400 underline hover:text-neutral-200 text-[13px]"
                                 onClick={() => void search()}
                             >
                                 Relancer la recherche
@@ -268,14 +266,14 @@ export function DuoSetup(props: { onDone?: () => void }) {
                     <section class="flex flex-col gap-2">
                         <h3
                             id="duo-since"
-                            class="text-sm font-semibold uppercase tracking-wide text-neutral-400"
+                            class="font-semibold text-neutral-400 text-[13px]"
                         >
                             Compter les parties depuis le
                         </h3>
                         <input
                             type="date"
                             aria-labelledby="duo-since"
-                            class="w-48 rounded-md border border-neutral-700 bg-black/40 px-3 py-2 text-lg [color-scheme:dark]"
+                            class="w-48 rounded-md border border-neutral-700 bg-black/40 px-3 py-2 [color-scheme:dark] text-[14px]"
                             value={toDateInput(since())}
                             onChange={(e) => {
                                 const time = fromDateInput(
@@ -312,7 +310,7 @@ function RolePicker(props: {
 }) {
     return (
         <div class="flex flex-col gap-2">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+            <h3 class="font-semibold text-neutral-400 text-[13px]">
                 {props.label}
             </h3>
             <div class="flex gap-2">
@@ -327,7 +325,7 @@ function RolePicker(props: {
                             class={cn(
                                 "rounded-lg border p-2 transition",
                                 props.value === role
-                                    ? "border-[#c06be6] bg-[#c06be6]/15"
+                                    ? "border-ink bg-raised"
                                     : "border-neutral-700 opacity-70 hover:opacity-100",
                             )}
                         >

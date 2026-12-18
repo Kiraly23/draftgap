@@ -69,7 +69,9 @@ export function PowerWindows() {
         <Show when={windows()}>
             {(w) => (
                 <section class="mb-10 flex flex-col gap-3 rounded-lg border border-neutral-800 bg-surface p-5">
-                    <h3 class="text-3xl uppercase">Fenêtres de puissance</h3>
+                    <h3 class="text-[16px] font-semibold">
+                        Fenêtres de puissance
+                    </h3>
                     <div class="flex flex-wrap items-center gap-x-8 gap-y-3">
                         <p class="flex-1 basis-72 text-neutral-200">
                             {w().advice
@@ -80,7 +82,7 @@ export function PowerWindows() {
                         </p>
                         <WindowBars windows={w()} />
                     </div>
-                    <p class="text-xs text-neutral-400">
+                    <p class="text-neutral-400 text-[12px]">
                         Winrate de vos champions selon la durée de la partie,
                         moins celui des leurs, chacun rapporté à sa moyenne. Les
                         parties courtes sont souvent des abandons : lisez la

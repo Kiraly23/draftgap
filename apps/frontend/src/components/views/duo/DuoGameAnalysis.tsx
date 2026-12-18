@@ -46,7 +46,7 @@ export function GameAnalysis(props: { game: DuoGame }) {
     return (
         <Switch
             fallback={
-                <p class="text-sm text-neutral-400">
+                <p class="text-neutral-400 text-[13px]">
                     {isDesktop
                         ? "Cette partie n'a pas pu être lue depuis le client. DraftGap réessaiera à son prochain lancement."
                         : "L'analyse se lit depuis le client League : ouvre DraftGap sur ton PC."}
@@ -57,7 +57,7 @@ export function GameAnalysis(props: { game: DuoGame }) {
                 {(a) => <AnalysisPanel analysis={a()} />}
             </Match>
             <Match when={duo.analyzing().has(props.game.gameId)}>
-                <p class="flex items-center gap-2 text-sm text-neutral-400">
+                <p class="flex items-center gap-2 text-neutral-400 text-[13px]">
                     <LoadingIcon class="h-4 w-4 animate-spin" />
                     Lecture de la partie dans le client…
                 </p>
@@ -91,7 +91,7 @@ export function GameHeadline(props: { game: DuoGame }) {
                             TONE_DOT[t().tone],
                         )}
                     />
-                    <span class="text-sm text-neutral-200">
+                    <span class="text-neutral-200 text-[13px]">
                         {takeawayText(t(), {
                             name,
                             partner:
@@ -350,11 +350,11 @@ function GoldChart(props: { analysis: DuoGameAnalysis }) {
 
     return (
         <div class="flex flex-col gap-1">
-            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-                <span class="whitespace-nowrap font-header uppercase tracking-wide text-neutral-300">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[13px]">
+                <span class="whitespace-nowrap font-header text-neutral-300">
                     Écart d'or de l'équipe
                 </span>
-                <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-neutral-400">
+                <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-neutral-400 text-[12px]">
                     <span class="flex items-center gap-1 whitespace-nowrap">
                         <span
                             class="h-2 w-2 rounded-full"
@@ -555,12 +555,12 @@ function PlayerPanel(props: {
                 />
                 <div class="flex min-w-0 flex-col">
                     <span
-                        class="truncate font-header text-lg uppercase"
+                        class="truncate font-header text-[13px] font-medium"
                         style={{ color: props.color }}
                     >
                         {props.label} · {name(r().championKey)}
                     </span>
-                    <span class="text-sm text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         {r().kills} / {r().deaths} / {r().assists}
                         <Show when={r().role !== undefined}>
                             {" "}
@@ -569,7 +569,7 @@ function PlayerPanel(props: {
                     </span>
                 </div>
                 <Show when={r().opponentKey}>
-                    <div class="ml-auto flex items-center gap-2 text-sm text-neutral-400">
+                    <div class="ml-auto flex items-center gap-2 text-neutral-400 text-[13px]">
                         <span>contre</span>
                         <Icon
                             championKey={r().opponentKey}
@@ -621,15 +621,13 @@ function PlayerPanel(props: {
 
             <Show when={r().deathReads.length}>
                 <div class="flex flex-col gap-1.5">
-                    <span class="text-xs uppercase tracking-wide text-neutral-400">
-                        Morts
-                    </span>
+                    <span class="text-neutral-400 text-[12px]">Morts</span>
                     <div class="flex flex-wrap gap-1.5">
                         <For each={r().deathReads}>
                             {(d) => (
                                 <span
                                     class={cn(
-                                        "flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs",
+                                        "flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px]",
                                         d.traded
                                             ? "border-neutral-700 text-neutral-400"
                                             : "border-red-900 bg-red-950/40 text-red-200",
@@ -678,11 +676,9 @@ function Stat(props: {
 }) {
     return (
         <div class="flex flex-col rounded-md bg-white/[0.03] px-2.5 py-1.5">
-            <span class="text-xs uppercase tracking-wide text-neutral-400">
-                {props.label}
-            </span>
+            <span class="text-neutral-400 text-[12px]">{props.label}</span>
             <span
-                class={cn("font-header text-xl tabular-nums", {
+                class={cn("font-header tabular-nums text-[15px]", {
                     "text-green-400": props.tone === "good",
                     "text-red-400": props.tone === "bad",
                 })}
@@ -690,7 +686,7 @@ function Stat(props: {
                 {props.value}
             </span>
             <Show when={props.note}>
-                <span class="text-xs text-neutral-400">{props.note}</span>
+                <span class="text-neutral-400 text-[12px]">{props.note}</span>
             </Show>
         </div>
     );
@@ -732,7 +728,7 @@ function Objectives(props: { analysis: DuoGameAnalysis }) {
         ["Tours", o().towers],
     ];
     return (
-        <div class="flex flex-wrap gap-2 text-sm">
+        <div class="flex flex-wrap gap-2 text-[13px]">
             <For each={rows()}>
                 {([label, t]) => (
                     <span class="flex items-center gap-1.5 rounded-md bg-black/30 px-2.5 py-1">

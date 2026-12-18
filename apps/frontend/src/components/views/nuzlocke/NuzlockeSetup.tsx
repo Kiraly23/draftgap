@@ -63,7 +63,7 @@ export function NuzlockeSetup() {
     return (
         <div class="max-w-2xl flex flex-col gap-6 font-body">
             <div>
-                <h2 class="text-2xl uppercase font-semibold">Nouvelle run</h2>
+                <h2 class="text-[15px] font-semibold">Nouvelle run</h2>
                 <p class="text-neutral-400 mt-1">
                     Tu ne joues que les champions de ta box. L'app lit tes
                     parties dans l'historique du client et tient la box à jour
@@ -132,7 +132,7 @@ export function NuzlockeSetup() {
 
             <Show when={mode() === "lane"}>
                 <div class="flex flex-col gap-1">
-                    <span class="text-sm uppercase text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         Rôles de la run
                     </span>
                     <div class="flex gap-2">
@@ -158,7 +158,7 @@ export function NuzlockeSetup() {
             </Show>
 
             <div class="flex flex-col gap-3">
-                <span class="text-sm uppercase text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     {mode() === "hardcore"
                         ? `Tes ${STARTER_COUNT} starters, tirés parmi tous les champions`
                         : `${STARTER_COUNT} starters par rôle, tirés parmi les champions courants du rôle`}
@@ -180,7 +180,7 @@ export function NuzlockeSetup() {
                                             championKey={slot.championKey}
                                             size={56}
                                         />
-                                        <span class="uppercase text-sm text-center">
+                                        <span class="text-center text-[13px]">
                                             {championName(
                                                 dataset()!.championData[
                                                     slot.championKey
@@ -197,7 +197,7 @@ export function NuzlockeSetup() {
                 <div>
                     <Button
                         variant="secondary"
-                        class="text-base"
+                        class="text-[13px]"
                         onClick={redraw}
                     >
                         Retirer
@@ -205,7 +205,7 @@ export function NuzlockeSetup() {
                 </div>
             </div>
 
-            <p class="text-neutral-500 text-sm">
+            <p class="text-neutral-500 text-[13px]">
                 À 50 % de victoires, une box de {expected()} a{" "}
                 {Math.round(
                     chanceToReach(expected(), boxGoal(expected()), 0.5) * 100,
@@ -225,7 +225,7 @@ export function NuzlockeSetup() {
 
             <Show when={pastRuns().length}>
                 <div class="flex flex-col gap-2">
-                    <span class="text-sm uppercase text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         Runs passées · record {best()} champions
                     </span>
                     <For each={pastRuns().slice(0, 8)}>
@@ -235,7 +235,7 @@ export function NuzlockeSetup() {
                                     <Show
                                         when={past.mode !== "hardcore"}
                                         fallback={
-                                            <span class="text-red-400 uppercase text-sm">
+                                            <span class="text-red-400 text-[13px]">
                                                 Hardcore
                                             </span>
                                         }
@@ -301,11 +301,11 @@ function ModeButton(props: {
                 "flex-1 text-left rounded-md border p-3 transition",
                 props.active
                     ? "border-neutral-300 bg-neutral-800"
-                    : "border-neutral-700 opacity-60 hover:opacity-100",
+                    : "border-neutral-700 opacity-75 hover:opacity-100",
             )}
         >
-            <div class="uppercase font-semibold">{props.title}</div>
-            <div class="text-sm text-neutral-400">{props.text}</div>
+            <div class="font-semibold">{props.title}</div>
+            <div class="text-neutral-400 text-[13px]">{props.text}</div>
         </button>
     );
 }

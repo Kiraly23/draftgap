@@ -35,7 +35,7 @@ import {
 export function FocusBlock(props: { title: string; children: JSXElement }) {
     return (
         <div class="flex flex-col gap-2">
-            <h3 class="text-sm uppercase font-semibold text-neutral-400 tracking-wide">
+            <h3 class="font-semibold text-neutral-400 text-[13px]">
                 {props.title}
             </h3>
             {props.children}
@@ -101,15 +101,13 @@ function LaneBlock(props: { analysis: FocusAnalysis }) {
                                     size={40}
                                 />
                                 <div class="flex flex-col">
-                                    <span class="uppercase">
-                                        {name(lane().otherChampionKey)}
-                                    </span>
-                                    <span class="text-sm text-neutral-400">
+                                    <span>{name(lane().otherChampionKey)}</span>
+                                    <span class="text-neutral-400 text-[13px]">
                                         {formatGames(lane().games)} parties
                                     </span>
                                 </div>
                                 <span
-                                    class={`ml-auto text-2xl ${directionClass(lane().winrate - 0.5, 0.005)}`}
+                                    class={`ml-auto text-[20px] font-semibold tabular-nums ${directionClass(lane().winrate - 0.5, 0.005)}`}
                                 >
                                     {(lane().winrate * 100).toFixed(1)}%
                                 </span>
@@ -117,7 +115,7 @@ function LaneBlock(props: { analysis: FocusAnalysis }) {
                             <p>{LANE_ADVICE[verdict()]}</p>
                             <Show when={reliable()}>
                                 {(m) => (
-                                    <p class="text-sm text-neutral-400">
+                                    <p class="text-neutral-400 text-[13px]">
                                         À 15 min en moyenne :{" "}
                                         <span
                                             class={directionClass(m().gold, 50)}
@@ -171,8 +169,8 @@ function LaneMember(props: {
         <div class="flex items-center gap-3" title={props.title}>
             <ChampionIcon championKey={props.championKey} size={32} />
             <div class="flex flex-col">
-                <span class="uppercase">{name(props.championKey)}</span>
-                <span class="text-xs text-neutral-400">{props.label}</span>
+                <span>{name(props.championKey)}</span>
+                <span class="text-neutral-400 text-[12px]">{props.label}</span>
             </div>
             <span class={`ml-auto ${directionClass(props.tone)}`}>
                 {props.value}
@@ -194,11 +192,11 @@ function DuoLaneBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane }) {
             <div class="flex flex-col gap-3">
                 <div class="flex items-baseline gap-3">
                     <span
-                        class={`text-3xl ${directionClass(props.duo.winrate - 0.5, 0.005)}`}
+                        class={`text-[22px] font-semibold tabular-nums ${directionClass(props.duo.winrate - 0.5, 0.005)}`}
                     >
                         {(props.duo.winrate * 100).toFixed(1)}%
                     </span>
-                    <span class="text-sm text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         {props.duo.known < 4
                             ? `sur ${props.duo.known} joueurs connus de la lane, sur 4`
                             : "les quatre joueurs de la lane"}
@@ -378,13 +376,13 @@ export function BotLanePlanAdvice(props: {
                             )}
                         </Show>
                     </ul>
-                    <p class="text-sm text-neutral-400">
+                    <p class="text-neutral-400 text-[13px]">
                         Niveau 2 : la 1re vague et les 3 mêlées de la 2e. Niveau
                         3 : 2 mêlées de la vague après le canon. Gank :
                         2:40–3:10 le plus souvent, 1:55–2:25 s'il est rapide,
                         puis vers 4:10.
                     </p>
-                    <p class="text-xs text-neutral-400">
+                    <p class="text-neutral-400 text-[12px]">
                         D'après tes guides ADC : des repères de coach, pas des
                         mesures du dataset.
                     </p>
@@ -415,16 +413,14 @@ function PairingList(props: {
                                     championKey={item.otherChampionKey}
                                     size={28}
                                 />
-                                <span class="uppercase">
-                                    {name(item.otherChampionKey)}
-                                </span>
+                                <span>{name(item.otherChampionKey)}</span>
                                 <span title={displayNameByRole[item.otherRole]}>
                                     <RoleIcon
                                         role={item.otherRole}
                                         class="h-5 opacity-60"
                                     />
                                 </span>
-                                <span class="text-xs text-neutral-400">
+                                <span class="text-neutral-400 text-[12px]">
                                     {formatGames(item.games)}
                                 </span>
                                 <span
@@ -451,7 +447,7 @@ function TimingBlock(props: { timing: FocusTiming }) {
     return (
         <FocusBlock title="Le timing">
             <p>{TIMING_ADVICE[props.timing.verdict]}</p>
-            <div class="flex gap-4 text-sm">
+            <div class="flex gap-4 text-[13px]">
                 <For each={props.timing.lead}>
                     {(lead, i) => (
                         <div class="flex flex-col items-center">
@@ -516,7 +512,7 @@ function ResistanceBlock(props: { analysis: FocusAnalysis }) {
                             </Switch>
                         </p>
                     </Show>
-                    <p class="text-sm text-neutral-400">
+                    <p class="text-neutral-400 text-[13px]">
                         Leur équipe : {percent(resistance().team.physical)}{" "}
                         physique, {percent(resistance().team.magic)} magique.
                     </p>
@@ -541,7 +537,7 @@ export function FocusGameSection() {
 
     return (
         <section class="flex flex-col gap-6 font-body">
-            <h2 class="text-xl uppercase font-semibold">Cette partie</h2>
+            <h2 class="text-[15px] font-semibold">Cette partie</h2>
             <Show
                 when={focusAnalysis()}
                 fallback={<Muted>{unavailable()}</Muted>}

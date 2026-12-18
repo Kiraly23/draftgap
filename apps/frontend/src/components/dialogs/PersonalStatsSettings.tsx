@@ -126,12 +126,12 @@ export function PersonalStatsSettings() {
 
     return (
         <div>
-            <h3 class="text-3xl uppercase">Your results</h3>
+            <h3 class="text-[16px] font-semibold">Your results</h3>
 
             <div class="flex space-x-8 items-center justify-between mt-2">
                 <div class="flex flex-col gap-1 w-full">
-                    <span class="text-lg uppercase">Break ties by</span>
-                    <p class="text-sm text-neutral-500 font-body mb-1">
+                    <span class="text-[13px] font-medium">Break ties by</span>
+                    <p class="text-neutral-500 font-body mb-1 text-[13px]">
                         Tied picks cost the same, so the margin can be spent
                         elsewhere: on the estimate resting on the most data, on
                         the champion you know best, or on the one you have
@@ -150,7 +150,7 @@ export function PersonalStatsSettings() {
             </div>
 
             <Show when={config.tieBreak !== "solid"}>
-                <p class="text-sm text-neutral-400 font-body mt-2">
+                <p class="text-neutral-400 font-body mt-2 text-[13px]">
                     {masteryCount() === 0
                         ? "No mastery synced yet — sync below, otherwise ties fall back to the most solid estimate"
                         : `Mastery for ${masteryCount()} champions`}
@@ -159,10 +159,10 @@ export function PersonalStatsSettings() {
 
             <div class="flex space-x-8 items-center justify-between mt-4">
                 <div>
-                    <span class="text-lg uppercase">
+                    <span class="text-[13px] font-medium">
                         Weight by your own record
                     </span>
-                    <p class="text-sm text-neutral-500 font-body">
+                    <p class="text-neutral-500 font-body text-[13px]">
                         Compares your winrate on a champion to your own overall
                         winrate, so suggestions answer "how do I do on this"
                         rather than "how does the average player do".
@@ -180,10 +180,10 @@ export function PersonalStatsSettings() {
 
             <Show when={config.usePersonalStats}>
                 <div class="flex flex-col gap-1 mt-3">
-                    <span class="text-lg uppercase block">
+                    <span class="block text-[13px] font-medium">
                         Games before your record counts
                     </span>
-                    <p class="text-sm text-neutral-500 font-body mb-1">
+                    <p class="text-neutral-500 font-body mb-1 text-[13px]">
                         Lower trusts a handful of games sooner, at the risk of
                         reading noise as skill.
                     </p>
@@ -197,7 +197,7 @@ export function PersonalStatsSettings() {
                     />
                 </div>
 
-                <p class="text-sm text-neutral-400 font-body mt-3">
+                <p class="text-neutral-400 font-body mt-3 text-[13px]">
                     {describePersonalStats(personalStats())}
                 </p>
 
@@ -205,7 +205,7 @@ export function PersonalStatsSettings() {
                     <Show
                         when={isDesktop}
                         fallback={
-                            <p class="text-sm text-neutral-500 font-body">
+                            <p class="text-neutral-500 font-body text-[13px]">
                                 Syncing your history needs the desktop app and a
                                 running League client.
                             </p>
@@ -231,7 +231,7 @@ export function PersonalStatsSettings() {
                 </div>
 
                 <Show when={syncError()}>
-                    <p class="text-sm text-red-400 font-body mt-2">
+                    <p class="text-red-400 font-body mt-2 text-[13px]">
                         {syncError()}
                     </p>
                 </Show>

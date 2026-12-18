@@ -145,7 +145,7 @@ export const BuildMatchupTable = (
             },
         },
         {
-            header: () => <div class="text-center w-full uppercase">VS</div>,
+            header: () => <div class="text-center w-full">VS</div>,
             id: "seperator",
             cell: () => <div class="w-20" />,
             meta: {

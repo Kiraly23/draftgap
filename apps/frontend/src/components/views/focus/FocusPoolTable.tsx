@@ -29,7 +29,7 @@ export function FocusPoolTable() {
             >
                 <div class="overflow-x-auto font-body">
                     <table class="w-full text-left">
-                        <thead class="text-xs uppercase text-neutral-400">
+                        <thead class="text-neutral-400 text-[12px]">
                             <tr>
                                 <th class="py-2 pr-4 font-normal">Champion</th>
                                 <th class="py-2 pr-4 font-normal text-right">
@@ -93,7 +93,7 @@ export function FocusPoolTable() {
                                                     }
                                                     size={28}
                                                 />
-                                                <span class="uppercase">
+                                                <span>
                                                     {name(
                                                         row.focus.championKey,
                                                     )}
@@ -181,7 +181,7 @@ export function FocusPoolTable() {
                         </tbody>
                     </table>
                 </div>
-                <span class="text-xs text-neutral-400">
+                <span class="text-neutral-400 text-[12px]">
                     Avec peu de parties, un champion est estimé d'après tes
                     autres champions du rôle, puis ses propres parties prennent
                     le dessus. Clique une ligne pour en faire ton focus.

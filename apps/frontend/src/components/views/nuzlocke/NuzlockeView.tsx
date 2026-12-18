@@ -94,7 +94,7 @@ function TabButton(props: {
             type="button"
             onClick={() => props.onClick()}
             class={cn(
-                "px-3 py-1 rounded-md border uppercase text-sm transition",
+                "px-3 py-1 rounded-md border transition text-[13px]",
                 props.active
                     ? "border-neutral-300 bg-neutral-800"
                     : "border-neutral-700 text-neutral-400 hover:text-neutral-200",
@@ -116,7 +116,7 @@ function RunTitle(props: {
             <Show
                 when={props.mode === "lane"}
                 fallback={
-                    <span class="text-red-400 uppercase font-semibold border border-red-400/50 rounded-md px-2">
+                    <span class="text-red-400 font-semibold border border-red-400/50 rounded-md px-2">
                         Hardcore
                     </span>
                 }
@@ -132,9 +132,7 @@ function RunTitle(props: {
                 </div>
             </Show>
             <div class="flex flex-col">
-                <span class="text-3xl uppercase font-semibold">
-                    {props.title}
-                </span>
+                <span class="text-[16px] font-semibold">{props.title}</span>
                 <span class="text-neutral-500">{props.subtitle}</span>
             </div>
         </div>
@@ -183,7 +181,7 @@ function MyRun() {
                         fallback={
                             <Button
                                 variant="secondary"
-                                class="text-base"
+                                class="text-[13px]"
                                 onClick={() => setConfirmEnd(true)}
                             >
                                 {state().wiped ? "Nouvelle run" : "Abandonner"}
@@ -196,14 +194,14 @@ function MyRun() {
                                 : "Abandonner la run ?"}
                         </span>
                         <Button
-                            class="text-base"
+                            class="text-[13px]"
                             onClick={() => nuzlocke.endRun()}
                         >
                             Oui
                         </Button>
                         <Button
                             variant="secondary"
-                            class="text-base"
+                            class="text-[13px]"
                             onClick={() => setConfirmEnd(false)}
                         >
                             Non
@@ -214,27 +212,29 @@ function MyRun() {
 
             <section class="flex flex-col gap-2 rounded-md border border-neutral-800 p-3">
                 <div class="flex flex-wrap items-center gap-3">
-                    <span class="uppercase text-sm text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         Partager avec tes premades
                     </span>
                     <Button
                         variant="secondary"
-                        class="text-base"
+                        class="text-[13px]"
                         disabled={!isDesktop}
                         onClick={() => void share()}
                     >
                         Copier mon code
                     </Button>
                     <Show when={copied()}>
-                        <span class="text-sm text-winrate-good">
+                        <span class="text-winrate-good text-[13px]">
                             Copié : colle-le à ton premade (Discord, chat LoL).
                         </span>
                     </Show>
                     <Show when={shareError()}>
-                        <span class="text-sm text-red-400">{shareError()}</span>
+                        <span class="text-red-400 text-[13px]">
+                            {shareError()}
+                        </span>
                     </Show>
                     <Show when={!isDesktop}>
-                        <span class="text-sm text-neutral-500">
+                        <span class="text-neutral-500 text-[13px]">
                             Seulement dans l'app desktop : le code contient ton
                             identifiant Riot.
                         </span>
@@ -246,10 +246,10 @@ function MyRun() {
                         rows={2}
                         value={code()}
                         onFocus={(e) => e.currentTarget.select()}
-                        class="bg-neutral-900 border border-neutral-700 rounded-md px-2 py-1 text-xs font-mono break-all"
+                        class="bg-neutral-900 border border-neutral-700 rounded-md px-2 py-1 font-mono break-all text-[12px]"
                     />
                 </Show>
-                <span class="text-xs text-neutral-500">
+                <span class="text-neutral-500 text-[12px]">
                     Tes parties sont suivies toutes seules via ton historique.
                     Renvoie un code après un rappel, une capture libre ou une
                     correction.
@@ -294,7 +294,7 @@ function SyncStatus() {
         <Show
             when={isDesktop}
             fallback={
-                <span class="text-neutral-500 text-sm">
+                <span class="text-neutral-500 text-[13px]">
                     Les parties se lisent depuis le client LoL : seulement dans
                     l'app desktop.
                 </span>
@@ -303,19 +303,19 @@ function SyncStatus() {
             <div class="flex items-center gap-3">
                 <Button
                     variant="secondary"
-                    class="text-base"
+                    class="text-[13px]"
                     disabled={nuzlocke.syncing()}
                     onClick={() => void nuzlocke.syncGames()}
                 >
                     {nuzlocke.syncing() ? "Lecture…" : "Lire les parties"}
                 </Button>
                 <Show when={nuzlocke.syncError()}>
-                    <span class="text-red-400 text-sm">
+                    <span class="text-red-400 text-[13px]">
                         {nuzlocke.syncError()}
                     </span>
                 </Show>
                 <Show when={!nuzlocke.syncError() && nuzlocke.lastSync()}>
-                    <span class="text-neutral-500 text-sm">
+                    <span class="text-neutral-500 text-[13px]">
                         Lu à{" "}
                         {new Date(nuzlocke.lastSync()!).toLocaleTimeString(
                             "fr-FR",
@@ -352,7 +352,7 @@ function FollowedRun(props: { puuid: string; onUnfollow: () => void }) {
                             fallback={
                                 <Button
                                     variant="secondary"
-                                    class="text-base"
+                                    class="text-[13px]"
                                     onClick={() => setConfirm(true)}
                                 >
                                     Ne plus suivre
@@ -363,7 +363,7 @@ function FollowedRun(props: { puuid: string; onUnfollow: () => void }) {
                                 Ne plus suivre ?
                             </span>
                             <Button
-                                class="text-base"
+                                class="text-[13px]"
                                 onClick={() => {
                                     nuzlocke.unfollow(props.puuid);
                                     props.onUnfollow();
@@ -373,7 +373,7 @@ function FollowedRun(props: { puuid: string; onUnfollow: () => void }) {
                             </Button>
                             <Button
                                 variant="secondary"
-                                class="text-base"
+                                class="text-[13px]"
                                 onClick={() => setConfirm(false)}
                             >
                                 Non
@@ -403,7 +403,7 @@ function FollowedRun(props: { puuid: string; onUnfollow: () => void }) {
                                 </span>
                             </label>
                             <SyncStatus />
-                            <span class="text-xs text-neutral-500 w-full">
+                            <span class="text-neutral-500 w-full text-[12px]">
                                 Ses parties se mettent à jour toutes seules. Ses
                                 rappels, captures libres et corrections
                                 n'arrivent qu'avec un nouveau code : colle-le
@@ -441,9 +441,7 @@ function FollowForm(props: { onFollowed: (puuid: string) => void }) {
     return (
         <div class="max-w-2xl flex flex-col gap-4">
             <div>
-                <h2 class="text-2xl uppercase font-semibold">
-                    Suivre un premade
-                </h2>
+                <h2 class="text-[15px] font-semibold">Suivre un premade</h2>
                 <p class="text-neutral-400 mt-1">
                     Demande-lui « Copier mon code » dans son onglet Nuzlocke et
                     colle-le ici. Tu verras sa box, son cimetière et son
@@ -458,18 +456,18 @@ function FollowForm(props: { onFollowed: (puuid: string) => void }) {
                 value={text()}
                 onInput={(e) => setText(e.currentTarget.value)}
                 placeholder="NZL1.…"
-                class="bg-primary border border-neutral-700 rounded-md px-3 py-2 text-sm font-mono"
+                class="bg-primary border border-neutral-700 rounded-md px-3 py-2 font-mono text-[13px]"
             />
             <div class="flex items-center gap-3">
                 <Button disabled={!text().trim()} onClick={follow}>
                     Suivre
                 </Button>
                 <Show when={error()}>
-                    <span class="text-red-400 text-sm">{error()}</span>
+                    <span class="text-red-400 text-[13px]">{error()}</span>
                 </Show>
             </div>
             <Show when={!isDesktop}>
-                <span class="text-sm text-neutral-500">
+                <span class="text-neutral-500 text-[13px]">
                     Ses parties ne se liront que dans l'app desktop, avec le
                     client LoL ouvert.
                 </span>

@@ -59,7 +59,7 @@ export function SkillStats() {
                                 })
                             }
                         >
-                            <td class="py-3 pl-3 text-3xl flex gap-1 items-center">
+                            <td class="py-3 pl-3 flex gap-1 items-center text-[22px] font-semibold tabular-nums">
                                 <For
                                     each={id
                                         .split("")
@@ -102,16 +102,16 @@ export function SkillStats() {
                 <table class="bg-surface rounded-md">
                     <thead>
                         <tr>
-                            <th class="text-center uppercase pt-3 pr-1.5 pl-3 font-normal">
+                            <th class="text-center pt-3 pr-1.5 pl-3 font-normal">
                                 Level
                             </th>
-                            <th class="text-center uppercase pt-3 px-1.5 font-normal">
+                            <th class="text-center pt-3 px-1.5 font-normal">
                                 Q
                             </th>
-                            <th class="text-center uppercase pt-3 px-1.5 font-normal">
+                            <th class="text-center pt-3 px-1.5 font-normal">
                                 W
                             </th>
-                            <th class="text-center uppercase pt-3 pl-1.5 pr-3 font-normal">
+                            <th class="text-center pt-3 pl-1.5 pr-3 font-normal">
                                 E
                             </th>
                         </tr>
@@ -124,7 +124,7 @@ export function SkillStats() {
                         >
                             {([data, i]) => (
                                 <tr>
-                                    <td class="text-center text-xl pl-3 pr-1.5 py-[0.6rem]">
+                                    <td class="text-center pl-3 pr-1.5 py-[0.6rem] text-[15px]">
                                         {i + 1}
                                     </td>
                                     <For each={["Q", "W", "E"] as const}>

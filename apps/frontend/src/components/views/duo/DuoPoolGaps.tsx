@@ -107,7 +107,7 @@ export function PoolGapsSection() {
             anchor="duo-gaps"
             title="Trous dans vos pools"
             aside={
-                <span class="text-sm text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     champions joués ensemble
                 </span>
             }
@@ -135,7 +135,7 @@ export function PoolGapsSection() {
                         color={PARTNER_COLOR}
                     />
                 </div>
-                <p class="text-xs text-neutral-400">
+                <p class="text-neutral-400 text-[12px]">
                     Chaque réponse vaut la force du champion et ses matchups
                     contre la lane d'en face (Bottom : l'ADC et le support
                     ennemis), comme dans Draft Analysis, la force propre de
@@ -165,14 +165,14 @@ function GapsColumn(props: {
         <div class="flex flex-col gap-3">
             <div class="flex items-center gap-2">
                 <RoleIcon role={props.role} class="h-5" />
-                <h4 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+                <h4 class="font-semibold text-neutral-400 text-[13px]">
                     {props.who} · {displayNameByRole[props.role]}
                 </h4>
             </div>
             <Show
                 when={props.gaps}
                 fallback={
-                    <p class="text-sm text-neutral-400">
+                    <p class="text-neutral-400 text-[13px]">
                         Aucun champion de ce pool n'est connu au poste ce patch.
                     </p>
                 }
@@ -192,7 +192,7 @@ function GapsColumn(props: {
                                 )}
                             </For>
                             <span
-                                class="ml-2 text-sm tabular-nums text-neutral-300"
+                                class="ml-2 tabular-nums text-neutral-300 text-[13px]"
                                 title="Contre une lane moyenne, en prenant à chaque fois la meilleure réponse du pool"
                             >
                                 {percent(gaps().poolWinrate, 1)} attendus
@@ -203,12 +203,12 @@ function GapsColumn(props: {
                             when={gaps().holes.length}
                             fallback={
                                 <div class="flex flex-col gap-2">
-                                    <p class="text-sm text-green-300">
+                                    <p class="text-green-300 text-[13px]">
                                         Aucun trou : contre chaque adversaire
                                         fréquent, votre meilleure réponse fait
                                         au moins aussi bien qu'un pick moyen.
                                     </p>
-                                    <span class="text-xs uppercase tracking-wide text-neutral-400">
+                                    <span class="text-neutral-400 text-[12px]">
                                         Vos réponses les plus justes
                                     </span>
                                     <For each={gaps().weakest}>
@@ -217,7 +217,7 @@ function GapsColumn(props: {
                                 </div>
                             }
                         >
-                            <span class="text-xs uppercase tracking-wide text-neutral-400">
+                            <span class="text-neutral-400 text-[12px]">
                                 Votre meilleure réponse y perd
                             </span>
                             <For each={gaps().holes.slice(0, 5)}>
@@ -226,7 +226,7 @@ function GapsColumn(props: {
                         </Show>
 
                         <Show when={gaps().additions.length}>
-                            <span class="mt-2 text-xs uppercase tracking-wide text-neutral-400">
+                            <span class="mt-2 text-neutral-400 text-[12px]">
                                 À ajouter
                             </span>
                             <For each={gaps().additions}>
@@ -253,11 +253,11 @@ function HoleRow(props: { hole: PoolHole }) {
     const noise = () => Math.abs(delta()) < 2 * error();
 
     return (
-        <div class="flex items-center gap-3 text-sm">
+        <div class="flex items-center gap-3 text-[13px]">
             <Icon championKey={props.hole.championKey} size={28} />
             <span class="w-40 truncate">
                 {name(props.hole.championKey)}
-                <span class="ml-1 text-xs text-neutral-400">
+                <span class="ml-1 text-neutral-400 text-[12px]">
                     {displayNameByRole[props.hole.role]} ·{" "}
                     {percent(props.hole.pickShare, 1)}
                 </span>
@@ -273,12 +273,12 @@ function HoleRow(props: { hole: PoolHole }) {
                 title={`${name(props.hole.best.championKey)} : force et matchup, ± ${fine(error()).slice(1)} d'erreur`}
             >
                 {fine(delta())}
-                <span class="ml-1 text-xs text-neutral-400">
+                <span class="ml-1 text-neutral-400 text-[12px]">
                     ± {fine(error()).slice(1)}
                 </span>
             </span>
             <Show when={noise()}>
-                <span class="text-xs text-neutral-400">dans le bruit</span>
+                <span class="text-neutral-400 text-[12px]">dans le bruit</span>
             </Show>
         </div>
     );
@@ -300,7 +300,7 @@ function AdditionRow(props: {
 
     return (
         <div
-            class="flex items-center gap-3 rounded-lg bg-black/30 p-2 text-sm"
+            class="flex items-center gap-3 rounded-lg bg-black/30 p-2 text-[13px]"
             title={
                 `${name(a().championKey)} : ${percent(a().strength.winrate, 1)} attendus au poste, ` +
                 `meilleure réponse dans ${percent(a().usage)} des parties` +
@@ -315,7 +315,7 @@ function AdditionRow(props: {
                 size={32}
                 class="rounded-full"
             />
-            <span class="w-28 truncate uppercase">{name(a().championKey)}</span>
+            <span class="w-28 truncate">{name(a().championKey)}</span>
             <span
                 class="font-semibold tabular-nums"
                 style={{ color: verdict() ? undefined : props.color }}
@@ -325,11 +325,11 @@ function AdditionRow(props: {
                     ± {fine(a().gainError).slice(1)} / partie
                 </span>
             </span>
-            <span class="text-xs text-neutral-400">
+            <span class="text-neutral-400 text-[12px]">
                 {percent(a().usage)} des parties
             </span>
             <Show when={verdict()}>
-                <span class="ml-auto whitespace-nowrap rounded-full bg-neutral-700/60 px-2 py-0.5 text-xs text-neutral-300">
+                <span class="ml-auto whitespace-nowrap rounded-full bg-neutral-700/60 px-2 py-0.5 text-neutral-300 text-[12px]">
                     {verdict()}
                 </span>
             </Show>

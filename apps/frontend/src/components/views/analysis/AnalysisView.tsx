@@ -42,7 +42,7 @@ export default function AnalysisView() {
             >
                 <div class="md:w-1/2">
                     <h3
-                        class="text-3xl mb-1 uppercase ml-4"
+                        class="mb-1 ml-4 text-[16px] font-semibold"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -76,7 +76,7 @@ export default function AnalysisView() {
                 </div>
                 <div class="md:w-1/2">
                     <h3
-                        class="text-3xl mb-1 uppercase ml-4"
+                        class="mb-1 ml-4 text-[16px] font-semibold"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -117,7 +117,7 @@ export default function AnalysisView() {
                 >
                     <div class="sm:w-1/2">
                         <h3
-                            class="text-3xl uppercase mb-1 ml-4"
+                            class="mb-1 ml-4 text-[16px] font-semibold"
                             // @ts-ignore
                             use:tooltip={{
                                 content: (
@@ -139,7 +139,7 @@ export default function AnalysisView() {
                     </div>
                     <div class="sm:w-1/2">
                         <h3
-                            class="text-3xl uppercase mb-1 ml-4"
+                            class="mb-1 ml-4 text-[16px] font-semibold"
                             // @ts-ignore
                             use:tooltip={{
                                 content: (
@@ -168,7 +168,7 @@ export default function AnalysisView() {
             >
                 <div>
                     <h3
-                        class="text-3xl uppercase ml-4"
+                        class="ml-4 text-[16px] font-semibold"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -182,7 +182,7 @@ export default function AnalysisView() {
                         Matchups
                     </h3>
                     <p
-                        class="text-neutral-500 uppercase ml-4"
+                        class="text-neutral-500 ml-4"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -219,7 +219,7 @@ export default function AnalysisView() {
             <div class="flex-col md:flex-row flex gap-4 mb-8" id="duo-result">
                 <div class="md:w-1/2">
                     <h3
-                        class="text-3xl uppercase ml-4"
+                        class="ml-4 text-[16px] font-semibold"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -230,7 +230,7 @@ export default function AnalysisView() {
                         Ally duos
                     </h3>
                     <p
-                        class="text-neutral-500 uppercase ml-4 mb-2"
+                        class="text-neutral-500 ml-4 mb-2"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -253,7 +253,7 @@ export default function AnalysisView() {
                 </div>
                 <div class="md:w-1/2">
                     <h3
-                        class="text-3xl uppercase ml-4"
+                        class="ml-4 text-[16px] font-semibold"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -264,7 +264,7 @@ export default function AnalysisView() {
                         Opponent duos
                     </h3>
                     <p
-                        class="text-neutral-500 uppercase ml-4 mb-2"
+                        class="text-neutral-500 ml-4 mb-2"
                         // @ts-ignore
                         use:tooltip={{
                             content: (
@@ -290,7 +290,7 @@ export default function AnalysisView() {
             {/* <div class="mb-2 mt-16 flex justify-center items-center gap-2">
                 <div class="h-[3px] bg-neutral-700 w-24" />
 
-                <h2 class="text-4xl uppercase text-neutral-500 text-center">
+                <h2 class="text-neutral-500 text-center text-[16px] font-semibold">
                     Misc
                 </h2>
 
@@ -298,9 +298,9 @@ export default function AnalysisView() {
             </div> */}
 
             <div>
-                <h3 class="text-3xl uppercase ml-4">Scaling</h3>
+                <h3 class="ml-4 text-[16px] font-semibold">Scaling</h3>
                 <span
-                    class="text-neutral-500 uppercase ml-4 mb-2"
+                    class="text-neutral-500 ml-4 mb-2"
                     // @ts-ignore
                     use:tooltip={{
                         content: (

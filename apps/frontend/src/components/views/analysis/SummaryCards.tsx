@@ -35,7 +35,7 @@ export const SummaryCard = (
     const colorClasses = () => {
         if (!props.team) return "bg-bg";
 
-        return props.team === "ally" ? "bg-[#3c82f6]" : "bg-opponent";
+        return props.team === "ally" ? "bg-ally" : "bg-opponent";
     };
 
     return (
@@ -56,11 +56,11 @@ export const SummaryCard = (
                 <Icon path={props.icon} class="w-6" />
             </div>
             <div>
-                <div class="text-lg text-neutral-400 uppercase">
+                <div class="text-neutral-400 text-[13px] font-medium">
                     {props.title}
                 </div>
                 <div class="flex items-baseline justify-between md:block lg:flex -mt-1">
-                    <div class="flex items-baseline text-3xl">
+                    <div class="flex items-baseline text-[22px] font-semibold tabular-nums">
                         <Show
                             when={props.rating !== undefined}
                             fallback={props.number}

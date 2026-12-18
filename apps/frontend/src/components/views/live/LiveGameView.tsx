@@ -59,7 +59,7 @@ export default function LiveGameView() {
             when={liveGame()}
             fallback={
                 <div class="max-w-2xl flex flex-col gap-2 font-body">
-                    <h2 class="text-2xl uppercase font-semibold">En partie</h2>
+                    <h2 class="text-[15px] font-semibold">En partie</h2>
                     <Muted>
                         Aucune partie en cours. Cet onglet s'ouvre tout seul au
                         chargement d'une partie.
@@ -106,9 +106,9 @@ function LiveGamePanel(props: { game: LiveGame }) {
             <header class="flex items-center gap-4">
                 <ChampionIcon championKey={me()} size={56} />
                 <div>
-                    <h2 class="text-2xl uppercase font-semibold">
+                    <h2 class="text-[15px] font-semibold">
                         En partie
-                        <span class="text-neutral-500 text-base normal-case ml-3">
+                        <span class="text-neutral-500 ml-3 text-[13px]">
                             {QUEUE_NAMES[props.game.queueId ?? 0] ?? "Partie"}
                         </span>
                     </h2>
@@ -144,7 +144,7 @@ function LiveGamePanel(props: { game: LiveGame }) {
                                         championKey={m.championKey}
                                         size={36}
                                     />
-                                    <span class="uppercase w-36 truncate">
+                                    <span class="w-36 truncate">
                                         {name(m.championKey)}
                                     </span>
                                     <RoleTag
@@ -169,7 +169,7 @@ function LiveGamePanel(props: { game: LiveGame }) {
                                         >
                                             {percent(m.wins / m.games)}
                                         </span>
-                                        <span class="text-neutral-500 text-sm">
+                                        <span class="text-neutral-500 text-[13px]">
                                             sur {count(m.games)} parties
                                         </span>
                                     </Show>
@@ -179,7 +179,7 @@ function LiveGamePanel(props: { game: LiveGame }) {
                     </div>
                     <Show when={usual()}>
                         {(stats) => (
-                            <p class="text-sm text-neutral-400">
+                            <p class="text-neutral-400 text-[13px]">
                                 {name(me())} en {displayNameByRole[myRole()!]}{" "}
                                 gagne {percent(stats().wins / stats().games)} de
                                 ses parties en général. Ce sont des parties
@@ -261,7 +261,7 @@ function RoleTag(props: { role: Role; guessed: boolean }) {
                 class={cn("h-5", { "opacity-40": props.guessed })}
             />
             <Show when={props.guessed}>
-                <span class="text-xs text-neutral-500">prévu</span>
+                <span class="text-neutral-500 text-[12px]">prévu</span>
             </Show>
         </span>
     );
@@ -278,7 +278,7 @@ function TeamRow(props: { line: LineUp }) {
                 {([role, key]) => (
                     <div class="flex flex-col items-center gap-1 w-20">
                         <ChampionIcon championKey={key} size={44} />
-                        <span class="text-xs uppercase truncate w-full text-center">
+                        <span class="truncate w-full text-center text-[12px]">
                             {name(key)}
                         </span>
                         <RoleIcon
@@ -388,9 +388,7 @@ function StakeBlock(props: {
 
     return (
         <div class="flex flex-col gap-1">
-            <span class="text-sm uppercase text-neutral-400">
-                {props.label}
-            </span>
+            <span class="text-neutral-400 text-[13px]">{props.label}</span>
             <Show when={stake()} fallback={<Muted>Run terminée : wipe.</Muted>}>
                 <Show
                     when={atStake()}

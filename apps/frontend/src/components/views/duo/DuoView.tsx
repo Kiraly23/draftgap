@@ -96,7 +96,7 @@ export default function DuoView() {
             >
                 <Show when={duo.otherAccount()}>
                     {(other) => (
-                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-5 py-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-5 py-4">
                             <span class="text-amber-200">
                                 Connecté sur <strong>{other().name}</strong> :
                                 le suivi du rush ne lit que{" "}
@@ -104,7 +104,7 @@ export default function DuoView() {
                                 parties ni le rang de ce compte ne comptent.
                             </span>
                             <button
-                                class="text-sm text-amber-300 underline-offset-2 hover:underline"
+                                class="text-amber-300 underline-offset-2 hover:underline text-[13px]"
                                 onClick={() => setEditing(true)}
                             >
                                 Changer de compte de rush
@@ -226,7 +226,7 @@ function SectionBar() {
                             current() === section.id ? "true" : undefined
                         }
                         class={cn(
-                            "shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm uppercase tracking-wide transition",
+                            "shrink-0 whitespace-nowrap rounded-md px-3 py-1 transition text-[13px]",
                             current() === section.id
                                 ? "bg-white/10 text-white"
                                 : "text-neutral-400 hover:bg-white/5 hover:text-neutral-200",
@@ -246,7 +246,7 @@ function SectionBar() {
             <button
                 type="button"
                 title="La session"
-                class="sticky right-0 ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap bg-bg pl-3 pr-1 text-sm font-semibold"
+                class="sticky right-0 ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap bg-bg pl-3 pr-1 font-semibold text-[13px]"
                 style={{ color: look().color }}
                 onClick={() =>
                     sectionOf("duo-session")?.scrollIntoView({
@@ -310,31 +310,27 @@ function Hero(props: { onEdit: () => void }) {
     const streak = () => streakOf(duo.games());
 
     return (
-        <header class="relative overflow-hidden rounded-xl border border-neutral-800 bg-black">
+        <header class="relative overflow-hidden rounded-lg border border-line bg-bg">
             <div class="absolute inset-0 grid grid-cols-2">
                 <Splash championKey={myChampion()} side="left" />
                 <Splash championKey={partnerChampion()} side="right" />
             </div>
-            <div class="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-black/20" />
-            <div class="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/80 to-transparent" />
-            <div class="absolute inset-y-0 left-1/2 w-px bg-gradient-to-b from-transparent via-white/30 to-transparent" />
+            <div class="absolute inset-0 bg-gradient-to-t from-bg via-bg/70 to-bg/30" />
+            <div class="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-bg/80 to-transparent" />
+            <div class="absolute inset-y-0 left-1/2 w-px bg-white/10" />
 
             <div class="relative flex flex-col gap-6 p-6 pt-5">
                 <div class="flex flex-wrap items-center justify-between gap-4">
                     <div class="flex flex-wrap items-center gap-4">
-                        <span class="flex items-center gap-2.5 font-header text-lg uppercase tracking-[0.2em] text-neutral-300">
-                            <img
-                                src={duoEmblem}
-                                alt=""
-                                class="h-8 w-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
-                            />
+                        <span class="flex items-center gap-2.5 text-neutral-300 text-[13px] font-medium">
+                            <img src={duoEmblem} alt="" class="h-7 w-7" />
                             Rush Master
                         </span>
                         <Show when={duo.normalGames().length}>
                             <QueueSwitch />
                         </Show>
                     </div>
-                    <div class="flex items-center gap-3 text-sm text-neutral-300">
+                    <div class="flex items-center gap-3 text-neutral-300 text-[13px]">
                         <Show when={duo.syncing()}>
                             <LoadingIcon class="h-4 w-4 animate-spin" />
                         </Show>
@@ -343,14 +339,14 @@ function Hero(props: { onEdit: () => void }) {
                         </Show>
                         <button
                             type="button"
-                            class="rounded-md border border-white/20 bg-black/40 px-3 py-1 uppercase hover:bg-white/10"
+                            class="rounded-md border border-white/20 bg-black/40 px-3 py-1 hover:bg-white/10"
                             onClick={() => void duo.sync()}
                         >
                             Actualiser
                         </button>
                         <button
                             type="button"
-                            class="rounded-md border border-white/20 bg-black/40 px-3 py-1 uppercase hover:bg-white/10"
+                            class="rounded-md border border-white/20 bg-black/40 px-3 py-1 hover:bg-white/10"
                             onClick={() => props.onEdit()}
                         >
                             Réglages
@@ -366,12 +362,12 @@ function Hero(props: { onEdit: () => void }) {
                         color={ME_COLOR}
                     />
                     <div class="flex flex-col items-center gap-1 pb-2">
-                        <span class="font-header text-5xl leading-none">
+                        <span class="font-header leading-none text-[22px] font-semibold tabular-nums">
                             <span class="text-green-400">{wins()}</span>
                             <span class="text-neutral-400"> – </span>
                             <span class="text-red-400">{losses()}</span>
                         </span>
-                        <span class="text-sm uppercase tracking-wide text-neutral-300">
+                        <span class="text-neutral-300 text-[13px]">
                             <Show
                                 when={duo.games().length}
                                 fallback="aucune partie ensemble"
@@ -385,7 +381,7 @@ function Hero(props: { onEdit: () => void }) {
                         <Show when={streak() && streak()!.count >= 2}>
                             <span
                                 class={cn(
-                                    "rounded-full px-3 py-0.5 text-xs font-semibold uppercase",
+                                    "rounded-full px-3 py-0.5 font-semibold text-[12px]",
                                     streak()!.win
                                         ? "bg-green-500/20 text-green-300"
                                         : "bg-red-500/20 text-red-300",
@@ -418,14 +414,14 @@ function QueueSwitch() {
         ["normal", "Normales", () => duo.normalGames().length],
     ] as const;
     return (
-        <div class="flex rounded-lg border border-white/15 bg-black/50 p-0.5 text-sm">
+        <div class="flex rounded-lg border border-white/15 bg-black/50 p-0.5 text-[13px]">
             <For each={options}>
                 {([queue, label, games]) => (
                     <button
                         type="button"
                         aria-pressed={duo.queue() === queue}
                         class={cn(
-                            "rounded-md px-3 py-0.5 uppercase tabular-nums transition-colors",
+                            "rounded-md px-3 py-0.5 tabular-nums transition-colors",
                             duo.queue() === queue
                                 ? "bg-white/15 text-white"
                                 : "text-neutral-400 hover:text-neutral-200",
@@ -487,7 +483,7 @@ function PlayerCard(props: {
             >
                 <RoleIcon role={props.role} class="h-6" />
                 <span
-                    class="truncate font-header text-2xl uppercase"
+                    class="truncate font-header text-[15px] font-semibold"
                     style={{ color: props.color }}
                 >
                     {props.name}
@@ -496,7 +492,7 @@ function PlayerCard(props: {
             <Show
                 when={current()}
                 fallback={
-                    <span class="font-header text-3xl uppercase text-neutral-400">
+                    <span class="font-header text-neutral-400 text-[16px] font-semibold">
                         Rang inconnu
                     </span>
                 }
@@ -518,14 +514,14 @@ function PlayerCard(props: {
 
 function RankTitle(props: { rank: Rank }) {
     return (
-        <span class="font-header text-4xl uppercase leading-none drop-shadow-lg sm:text-5xl">
+        <span class="leading-none drop-shadow-lg text-[22px] font-semibold">
             <span style={{ color: TIER_COLORS[props.rank.tier] }}>
                 {TIER_NAMES[props.rank.tier]}
             </span>
             <Show when={props.rank.division}>
                 <span> {props.rank.division}</span>
             </Show>
-            <span class="ml-3 text-2xl text-neutral-200">
+            <span class="ml-3 text-neutral-300 text-[14px] font-normal tabular-nums">
                 {props.rank.lp} LP
             </span>
         </span>
@@ -560,7 +556,7 @@ function MasterProgress(props: {
                     class="absolute inset-y-0 left-0 rounded-full"
                     style={{
                         width: width(share()),
-                        background: `linear-gradient(90deg, ${props.color}88, ${props.color})`,
+                        background: props.color,
                     }}
                 />
                 <For each={tierMarks()}>
@@ -578,7 +574,7 @@ function MasterProgress(props: {
             </div>
             <div
                 class={cn(
-                    "flex justify-between gap-3 text-sm text-neutral-300",
+                    "flex justify-between gap-3 text-neutral-300 text-[13px]",
                     { "flex-row-reverse": props.align === "right" },
                 )}
             >
@@ -586,7 +582,10 @@ function MasterProgress(props: {
                     <Show
                         when={now() < MASTER_POINTS}
                         fallback={
-                            <span class="font-semibold text-[#c06be6]">
+                            <span
+                                class="font-semibold"
+                                style={{ color: TIER_COLORS.MASTER }}
+                            >
                                 Master atteint
                             </span>
                         }
@@ -677,22 +676,17 @@ function SessionPanel() {
     return (
         <Section anchor="duo-session" title="Session">
             <div class="flex items-center gap-5">
-                <div class="relative flex h-20 w-20 shrink-0 items-center justify-center">
-                    <div
-                        class="absolute inset-0 rounded-full opacity-25 blur-md"
-                        style={{ background: look().color }}
-                    />
+                <div class="relative flex h-14 w-14 shrink-0 items-center justify-center">
                     <div
                         class="relative h-14 w-14 rounded-full border-4 border-black/40"
                         style={{
                             background: look().color,
-                            "box-shadow": `0 0 24px ${look().color}`,
                         }}
                     />
                 </div>
                 <div class="flex flex-col gap-1">
                     <span
-                        class="font-header text-3xl uppercase leading-none"
+                        class="font-header leading-none text-[16px] font-semibold"
                         style={{ color: look().color }}
                     >
                         {look().title}
@@ -702,7 +696,7 @@ function SessionPanel() {
             </div>
 
             <div class="flex flex-col gap-2">
-                <div class="flex items-center justify-between text-sm uppercase text-neutral-400">
+                <div class="flex items-center justify-between text-neutral-400 text-[13px]">
                     <span>
                         {session().length} / {rules().maxGames} parties ·{" "}
                         {wins()} V · {session().length - wins()} D
@@ -757,7 +751,7 @@ function SessionPanel() {
                                     <span
                                         aria-hidden="true"
                                         class={cn(
-                                            "absolute left-1.5 top-0.5 text-xs font-semibold",
+                                            "absolute left-1.5 top-0.5 font-semibold text-[12px]",
                                             game!.win
                                                 ? "text-green-300"
                                                 : "text-red-300",
@@ -901,7 +895,7 @@ function LpChart() {
                 when={enough()}
                 fallback={
                     <div class="flex h-64 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-700 text-center text-neutral-400">
-                        <span class="font-header text-xl uppercase text-neutral-300">
+                        <span class="font-header text-neutral-300 text-[15px] font-semibold">
                             La courbe arrive
                         </span>
                         Le rang est relevé à chaque retour au menu : elle se
@@ -1005,7 +999,7 @@ function Forecast() {
             anchor="duo-forecast"
             title="Prévision Master"
             aside={
-                <span class="text-sm text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     au winrate de {percent(winrate())}
                 </span>
             }
@@ -1014,7 +1008,7 @@ function Forecast() {
                 when={outlooks().length}
                 fallback={
                     <div class="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-700 text-center text-neutral-400">
-                        <span class="font-header text-xl uppercase text-neutral-300">
+                        <span class="font-header text-neutral-300 text-[15px] font-semibold">
                             La prévision arrive
                         </span>
                         Elle part du rang relevé au prochain retour au menu.
@@ -1038,7 +1032,7 @@ function Forecast() {
                     <Scenarios outlooks={outlooks()} winrate={winrate()} />
                 </div>
             </Show>
-            <p class="text-xs text-neutral-400">
+            <p class="text-neutral-400 text-[12px]">
                 600 suites de parties simulées au winrate du duo ({wins()}{" "}
                 victoires sur {ranked().length} classées, ramené vers 50 % tant
                 qu'elles sont peu nombreuses) et aux LP mesurés à chaque partie,
@@ -1070,12 +1064,12 @@ function OutlookCard(props: {
         >
             <div class="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span
-                    class="font-header text-xl uppercase"
+                    class="font-header text-[15px] font-semibold"
                     style={{ color: props.outlook.color }}
                 >
                     {props.outlook.name}
                 </span>
-                <span class="text-sm text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     {pointsLabel(props.outlook.points)}
                     <Show when={!reached()}>
                         {" "}
@@ -1087,7 +1081,7 @@ function OutlookCard(props: {
             <Switch>
                 <Match when={reached()}>
                     <span
-                        class="font-header text-4xl uppercase"
+                        class="font-header text-[16px] font-semibold"
                         style={{ color: TIER_COLORS.MASTER }}
                     >
                         Master atteint
@@ -1095,14 +1089,14 @@ function OutlookCard(props: {
                 </Match>
                 <Match when={inReach()}>
                     <div class="flex items-baseline gap-3">
-                        <span class="font-header text-5xl leading-none">
+                        <span class="font-header leading-none text-[22px] font-semibold tabular-nums">
                             ≈ {count(games().median)}
                         </span>
-                        <span class="font-header text-xl uppercase text-neutral-300">
+                        <span class="font-header text-neutral-300 text-[15px] font-semibold">
                             parties
                         </span>
                     </div>
-                    <span class="text-sm text-neutral-300">
+                    <span class="text-neutral-300 text-[13px]">
                         8 fois sur 10 entre{" "}
                         <strong class="text-white">{count(games().low)}</strong>{" "}
                         et{" "}
@@ -1113,7 +1107,7 @@ function OutlookCard(props: {
                         </strong>{" "}
                         parties.
                     </span>
-                    <span class="text-sm text-neutral-300">
+                    <span class="text-neutral-300 text-[13px]">
                         Soit environ{" "}
                         {count(Math.ceil(games().median / props.sessionGames))}{" "}
                         sessions de {props.sessionGames}
@@ -1128,17 +1122,17 @@ function OutlookCard(props: {
                     </span>
                 </Match>
                 <Match when={true}>
-                    <span class="font-header text-3xl uppercase text-neutral-300">
+                    <span class="font-header text-neutral-300 text-[16px] font-semibold">
                         Pas en vue
                     </span>
-                    <span class="text-sm text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         À ce winrate et à ces LP, moins d'une simulation sur
                         deux atteint Master en {FORECAST_CAP} parties : il faut
                         plus de victoires ou plus de LP par victoire.
                     </span>
                 </Match>
             </Switch>
-            <div class="flex flex-wrap gap-2 text-sm">
+            <div class="flex flex-wrap gap-2 text-[13px]">
                 <span class="rounded-full bg-green-500/15 px-3 py-0.5 text-green-300">
                     +{Math.round(rates().gain)} LP par victoire
                 </span>
@@ -1150,7 +1144,7 @@ function OutlookCard(props: {
                     en moyenne
                 </span>
             </div>
-            <span class="text-xs text-neutral-400">
+            <span class="text-neutral-400 text-[12px]">
                 {measured(
                     rates().measuredWins,
                     "Victoires",
@@ -1297,7 +1291,7 @@ function ForecastChart(props: { outlooks: Outlook[] }) {
                 {/* @ts-ignore Chart.js' callback types are wider than needed */}
                 <Chart chart={chart()} />
             </div>
-            <p class="text-xs text-neutral-400">
+            <p class="text-neutral-400 text-[12px]">
                 Le trait suit la simulation du milieu ; la bande couvre 8
                 simulations sur 10.
             </p>
@@ -1317,10 +1311,10 @@ function Scenarios(props: { outlooks: Outlook[]; winrate: number }) {
 
     return (
         <div class="flex flex-col gap-2">
-            <h4 class="font-header text-lg uppercase text-neutral-300">
+            <h4 class="font-header text-neutral-300 text-[13px] font-medium">
                 Selon le winrate
             </h4>
-            <table class="w-full text-sm">
+            <table class="w-full text-[13px]">
                 <thead>
                     <tr class="text-left text-neutral-400">
                         <th class="py-1 font-normal">Winrate</th>
@@ -1348,7 +1342,7 @@ function Scenarios(props: { outlooks: Outlook[]; winrate: number }) {
                                 <td class="py-2">
                                     {percent(w)}
                                     <Show when={w === props.winrate}>
-                                        <span class="block text-xs font-normal text-neutral-400">
+                                        <span class="block font-normal text-neutral-400 text-[12px]">
                                             le vôtre
                                         </span>
                                     </Show>
@@ -1363,7 +1357,7 @@ function Scenarios(props: { outlooks: Outlook[]; winrate: number }) {
                     </For>
                 </tbody>
             </table>
-            <p class="text-xs text-neutral-400">
+            <p class="text-neutral-400 text-[12px]">
                 Le nombre moyen de parties, sans les séries : la simulation
                 donne la fourchette autour.
             </p>
@@ -1383,7 +1377,7 @@ function ScenarioCell(props: { outlook: Outlook; winrate: number }) {
                     {count(games()!)} parties
                 </Match>
             </Switch>
-            <span class="block text-xs font-normal text-neutral-400">
+            <span class="block font-normal text-neutral-400 text-[12px]">
                 {signedLp(lpPerGame(props.outlook.rates, props.winrate))} LP par
                 partie
             </span>
@@ -1420,7 +1414,7 @@ function Journal() {
             anchor="duo-journal"
             title="Journal"
             aside={
-                <span class="text-sm text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     {duo.games().length} parties ensemble en{" "}
                     {duo.queue() === "ranked" ? "classée" : "normale"}
                 </span>
@@ -1450,7 +1444,7 @@ function Journal() {
                 <Show when={duo.games().length > JOURNAL_PAGE}>
                     <button
                         type="button"
-                        class="self-center text-sm uppercase text-neutral-400 hover:text-neutral-200"
+                        class="self-center text-neutral-400 hover:text-neutral-200 text-[13px]"
                         onClick={() => setShowAll(!showAll())}
                     >
                         {showAll()
@@ -1487,13 +1481,13 @@ function JournalRow(props: {
                 <div class="flex flex-col">
                     <span
                         class={cn(
-                            "font-header text-xl uppercase",
+                            "font-header text-[15px] font-semibold",
                             props.game.win ? "text-green-400" : "text-red-400",
                         )}
                     >
                         {props.game.win ? "Victoire" : "Défaite"}
                     </span>
-                    <span class="text-sm text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         {formatMoment(props.game.playedAt)} ·{" "}
                         {Math.round(props.game.duration / 60)} min
                     </span>
@@ -1510,10 +1504,10 @@ function JournalRow(props: {
                                 )}
                             />
                             <div class="flex min-w-0 flex-col">
-                                <span class="truncate uppercase">
+                                <span class="truncate">
                                     {props.name(line.championKey)}
                                 </span>
-                                <span class="text-sm tabular-nums text-neutral-400">
+                                <span class="tabular-nums text-neutral-400 text-[13px]">
                                     {kda(line)}
                                 </span>
                             </div>
@@ -1524,11 +1518,11 @@ function JournalRow(props: {
                 <Show
                     when={open()}
                     fallback={
-                        <div class="flex min-w-0 items-center gap-2 text-sm">
+                        <div class="flex min-w-0 items-center gap-2 text-[13px]">
                             <Show when={note().cause}>
                                 <span
                                     class={cn(
-                                        "shrink-0 rounded-full px-2 py-0.5 text-xs",
+                                        "shrink-0 rounded-full px-2 py-0.5 text-[12px]",
                                         props.game.win
                                             ? "bg-green-500/20 text-green-200"
                                             : "bg-red-500/20 text-red-200",
@@ -1559,7 +1553,7 @@ function JournalRow(props: {
                                             })
                                         }
                                         class={cn(
-                                            "rounded-full border px-2 py-0.5 text-xs transition",
+                                            "rounded-full border px-2 py-0.5 transition text-[12px]",
                                             note().cause === cause
                                                 ? props.game.win
                                                     ? "border-green-400 bg-green-500/25 text-green-200"
@@ -1582,7 +1576,7 @@ function JournalRow(props: {
                                     note: e.currentTarget.value,
                                 })
                             }
-                            class="w-full rounded-md border border-neutral-800 bg-black/40 px-2 py-1 text-sm placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-none"
+                            class="w-full rounded-md border border-neutral-800 bg-black/40 px-2 py-1 placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-none text-[13px]"
                         />
                     </div>
                 </Show>
@@ -1597,7 +1591,7 @@ function JournalRow(props: {
                     <Show
                         when={!open() && duo.analyses()[props.game.gameId]}
                         fallback={
-                            <span class="text-sm text-neutral-400">
+                            <span class="text-neutral-400 text-[13px]">
                                 {!open() &&
                                     (isDesktop
                                         ? "Pas encore lue : ouvre l'analyse pour la lire depuis le client."
@@ -1610,7 +1604,7 @@ function JournalRow(props: {
                 </span>
                 <span
                     class={cn(
-                        "flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1 text-xs uppercase tracking-wide transition",
+                        "flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1 transition text-[12px]",
                         open()
                             ? "border-neutral-500 bg-white/10 text-white"
                             : "border-neutral-600 text-neutral-200",
@@ -1669,12 +1663,12 @@ function Weeks() {
                                 })}
                             >
                                 <div class="flex items-baseline justify-between gap-3">
-                                    <span class="uppercase">
+                                    <span>
                                         {week.start === thisWeek()
                                             ? "Cette semaine"
                                             : formatWeek(week.start)}
                                     </span>
-                                    <span class="text-sm text-neutral-400">
+                                    <span class="text-neutral-400 text-[13px]">
                                         {week.wins} V · {week.games - week.wins}{" "}
                                         D · {percent(week.wins / week.games)}
                                     </span>
@@ -1695,7 +1689,7 @@ function Weeks() {
                                     />
                                     <div class="flex-1 bg-red-500" />
                                 </div>
-                                <div class="flex flex-wrap items-center gap-2 text-sm">
+                                <div class="flex flex-wrap items-center gap-2 text-[13px]">
                                     <Show
                                         when={week.lossCauses[0]}
                                         fallback={
@@ -1793,11 +1787,11 @@ function PlayedPairs() {
                                         theirs={pair.theirs}
                                     />
                                     <div class="flex min-w-0 flex-1 flex-col gap-1">
-                                        <span class="truncate text-sm uppercase">
+                                        <span class="truncate text-[13px]">
                                             {name(pair.mine)} +{" "}
                                             {name(pair.theirs)}
                                         </span>
-                                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
                                             <span
                                                 class={cn("font-semibold", {
                                                     "text-green-400":
@@ -1815,7 +1809,7 @@ function PlayedPairs() {
                                                 {(o) => (
                                                     <>
                                                         <span
-                                                            class="text-xs text-neutral-400"
+                                                            class="text-neutral-400 text-[12px]"
                                                             title="Ce qu'une équipe avec les deux gagne contre une équipe moyenne, selon le patch"
                                                         >
                                                             attendu{" "}
@@ -1870,7 +1864,7 @@ function Pools() {
             anchor="duo-pools"
             title="Pools du patch"
             aside={
-                <span class="text-sm text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     Patch {dataset()?.version.split(".").slice(0, 2).join(".")}
                 </span>
             }
@@ -1891,7 +1885,7 @@ function Pools() {
                     name={name}
                 />
             </div>
-            <p class="text-xs text-neutral-400">
+            <p class="text-neutral-400 text-[12px]">
                 Winrates du patch pondérés comme dans Draft Analysis : un
                 champion sur peu de parties reste près de son winrate des 30
                 derniers jours. À droite, le pickrate au poste.
@@ -1915,7 +1909,7 @@ function PoolColumn(props: {
         <div class="flex flex-col gap-2">
             <div class="flex items-center gap-2">
                 <RoleIcon role={props.role} class="h-5" />
-                <h4 class="text-sm font-semibold uppercase tracking-wide text-neutral-400">
+                <h4 class="font-semibold text-neutral-400 text-[13px]">
                     {props.title}
                 </h4>
             </div>
@@ -1923,7 +1917,7 @@ function PoolColumn(props: {
                 {(c) => (
                     <div class="flex items-center gap-3">
                         <Icon championKey={c.championKey} size={36} />
-                        <span class="w-28 truncate text-sm uppercase">
+                        <span class="w-28 truncate text-[13px]">
                             {props.name(c.championKey)}
                         </span>
                         <div
@@ -1936,17 +1930,17 @@ function PoolColumn(props: {
                                     width: width(
                                         (c.winrate - floor) / (top() - floor),
                                     ),
-                                    background: `linear-gradient(90deg, ${props.color}33, ${props.color}cc)`,
+                                    background: `${props.color}99`,
                                 }}
                             />
-                            <span class="absolute inset-y-0 left-2 flex items-center text-sm font-semibold">
+                            <span class="absolute inset-y-0 left-2 flex items-center font-semibold text-[13px]">
                                 {percent(c.winrate, 1)}
                                 <span class="ml-1 font-normal text-neutral-300">
                                     ± {points(1.96 * c.error)}
                                 </span>
                             </span>
                         </div>
-                        <span class="w-14 text-right text-xs text-neutral-400">
+                        <span class="w-14 text-right text-neutral-400 text-[12px]">
                             {percent(c.pickrate, 1)}
                         </span>
                     </div>
@@ -1977,7 +1971,7 @@ function GamePlan() {
         <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
             <Section anchor="duo-plan" title="Fenêtres de gank bot">
                 <div class="flex flex-col gap-3">
-                    <div class="relative ml-44 h-5 text-xs text-neutral-400">
+                    <div class="relative ml-44 h-5 text-neutral-400 text-[12px]">
                         <For each={ticks}>
                             {(t) => (
                                 <span
@@ -1993,7 +1987,7 @@ function GamePlan() {
                         {(w) => (
                             <div class="flex items-center">
                                 <span
-                                    class={cn("w-44 shrink-0 text-sm", {
+                                    class={cn("w-44 shrink-0 text-[13px]", {
                                         "font-semibold text-white": w.main,
                                         "text-neutral-400": !w.main,
                                     })}
@@ -2022,7 +2016,7 @@ function GamePlan() {
                                             class={cn(
                                                 "absolute inset-y-1 rounded-full",
                                                 w.main
-                                                    ? "bg-[#c06be6] shadow-[0_0_16px_#c06be6]"
+                                                    ? "bg-ink"
                                                     : "bg-neutral-600",
                                             )}
                                             style={{
@@ -2037,7 +2031,7 @@ function GamePlan() {
                                     </Show>
                                     <span
                                         class={cn(
-                                            "absolute top-1/2 ml-4 -translate-y-1/2 whitespace-nowrap text-xs",
+                                            "absolute top-1/2 ml-4 -translate-y-1/2 whitespace-nowrap text-[12px]",
                                             w.main
                                                 ? "font-semibold text-white"
                                                 : "text-neutral-400",
@@ -2071,7 +2065,7 @@ function GamePlan() {
                         attend ses objets.
                     </li>
                 </ol>
-                <p class="text-xs text-neutral-400">
+                <p class="text-neutral-400 text-[12px]">
                     Repères tirés des guides ADC de DraftGap : ce sont des
                     conseils de coach, pas des mesures.
                 </p>
@@ -2117,7 +2111,7 @@ function RulesEditor() {
                                 >
                                     −
                                 </button>
-                                <span class="w-10 text-center font-header text-xl">
+                                <span class="w-10 text-center font-header text-[15px]">
                                     {rules()[row.key]}
                                 </span>
                                 <button
@@ -2131,20 +2125,20 @@ function RulesEditor() {
                                     +
                                 </button>
                             </div>
-                            <span class="text-sm text-neutral-400">
+                            <span class="text-neutral-400 text-[13px]">
                                 {row.unit}
                             </span>
                         </div>
                     )}
                 </For>
             </div>
-            <p class="text-sm text-neutral-400">
+            <p class="text-neutral-400 text-[13px]">
                 Une session s'arrête après 3 heures sans partie. Si l'un des
                 deux veut s'arrêter, on s'arrête, sans discuter.
             </p>
             <Switch>
                 <Match when={duo.lastSync()}>
-                    <p class="text-xs text-neutral-400">
+                    <p class="text-neutral-400 text-[12px]">
                         Dernière lecture du client à{" "}
                         {formatClock(duo.lastSync()!)}.
                     </p>

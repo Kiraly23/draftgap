@@ -62,7 +62,7 @@ const StarterItem: Component<{ setId: string }> = (props) => {
 
     return (
         <button
-            class="flex flex-col shrink-0 gap-1 text-sm items-center justify-between"
+            class="flex flex-col shrink-0 gap-1 items-center justify-between text-[13px]"
             classList={{
                 "opacity-20":
                     data().games / partialBuildDataset()!.games < 0.01,
@@ -93,7 +93,7 @@ const StarterItem: Component<{ setId: string }> = (props) => {
                             />
 
                             <Show when={number > 1}>
-                                <div class="absolute text-sm -bottom-1 -right-1 leading-none p-1 rounded-full bg-neutral-700 w-[22px]">
+                                <div class="absolute -bottom-1 -right-1 leading-none p-1 rounded-full bg-neutral-700 w-[22px] text-[13px]">
                                     {number}
                                 </div>
                             </Show>

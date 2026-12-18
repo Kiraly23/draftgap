@@ -41,7 +41,7 @@ const Boot: Component<{ itemId: number }> = (props) => {
 
     return (
         <button
-            class="flex flex-col gap-1 text-sm items-center"
+            class="flex flex-col gap-1 items-center text-[13px]"
             classList={{
                 "opacity-20":
                     data().games / partialBuildDataset()!.games < 0.01,

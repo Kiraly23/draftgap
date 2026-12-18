@@ -25,12 +25,14 @@ export function Section(props: {
         <section
             data-anchor={props.anchor}
             class={cn(
-                "flex scroll-mt-16 flex-col gap-4 rounded-xl border border-neutral-800 bg-[#151515] p-5",
+                "flex scroll-mt-16 flex-col gap-4 rounded-lg border border-line bg-surface p-5",
                 props.class,
             )}
         >
             <div class="flex items-baseline justify-between gap-4">
-                <h3 class="font-header text-2xl uppercase">{props.title}</h3>
+                <h3 class="font-header text-[15px] font-semibold">
+                    {props.title}
+                </h3>
                 {props.aside}
             </div>
             {props.children}
@@ -141,7 +143,7 @@ export function SynergyBadge(props: { synergy: PairSynergy }) {
         <span
             title={synergyDetails(props.synergy)}
             class={cn(
-                "whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold",
+                "whitespace-nowrap rounded-full px-2 py-0.5 font-semibold text-[12px]",
                 {
                     good: "bg-green-500/20 text-green-300",
                     bad: "bg-red-500/20 text-red-300",

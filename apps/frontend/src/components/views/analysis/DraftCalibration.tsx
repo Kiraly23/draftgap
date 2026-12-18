@@ -54,8 +54,10 @@ function DraftCalibrationCard() {
     return (
         <section class="mb-10 flex flex-col gap-3 rounded-lg border border-neutral-800 bg-surface p-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
-                <h3 class="text-3xl uppercase">L'app avait-elle raison ?</h3>
-                <div class="flex gap-1 text-sm">
+                <h3 class="text-[16px] font-semibold">
+                    L'app avait-elle raison ?
+                </h3>
+                <div class="flex gap-1 text-[13px]">
                     <For
                         each={
                             [
@@ -111,7 +113,7 @@ function DraftCalibrationCard() {
                     les autres, dans le tableau ci-dessous.
                 </p>
                 <table class="w-full max-w-xl text-left">
-                    <thead class="text-xs uppercase text-neutral-400">
+                    <thead class="text-neutral-400 text-[12px]">
                         <tr>
                             <th class="py-2 pr-4 font-normal">
                                 Winrate prédit
@@ -143,7 +145,7 @@ function DraftCalibrationCard() {
                     </tbody>
                 </table>
             </Show>
-            <p class="text-xs text-neutral-400">
+            <p class="text-neutral-400 text-[12px]">
                 Le winrate d'une draft varie de quelques points seulement : il
                 faut des centaines de parties pour qu'un écart entre tranches
                 soit plus que du hasard. Ton niveau et ton jeu pèsent bien plus

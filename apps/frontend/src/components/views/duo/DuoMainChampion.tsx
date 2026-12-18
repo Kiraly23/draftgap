@@ -112,7 +112,7 @@ export function MainChampionSection() {
             anchor="duo-main"
             title="Ton champion"
             aside={
-                <label class="flex items-center gap-2 text-sm text-neutral-400">
+                <label class="flex items-center gap-2 text-neutral-400 text-[13px]">
                     <Show
                         when={myRole() === Role.Bottom && ranking()?.hasClasses}
                         fallback={
@@ -156,7 +156,7 @@ export function MainChampionSection() {
                         )}
                     </For>
                 </div>
-                <p class="text-xs text-neutral-400">
+                <p class="text-neutral-400 text-[12px]">
                     Saison simulée : 4 000 drafts par champion, un support au
                     hasard selon les pickrates, {partner()} sur ses champions
                     joués avec toi et des adversaires au hasard
@@ -198,7 +198,7 @@ function Verdict(props: { champions: MainChampionScore[] }) {
             <Show
                 when={tied().length > 1}
                 fallback={
-                    <p class="text-lg">
+                    <p class="text-[14px]">
                         <span class="font-semibold" style={{ color: ME_COLOR }}>
                             {name(first().championKey)}
                         </span>{" "}
@@ -220,7 +220,7 @@ function Verdict(props: { champions: MainChampionScore[] }) {
                     </p>
                 }
             >
-                <p class="text-lg">
+                <p class="text-[14px]">
                     <span class="font-semibold" style={{ color: ME_COLOR }}>
                         {tied()
                             .map((c) => name(c.championKey))
@@ -233,7 +233,7 @@ function Verdict(props: { champions: MainChampionScore[] }) {
                 </p>
             </Show>
             <Show when={wins() > 0}>
-                <p class="text-sm text-neutral-400">
+                <p class="text-neutral-400 text-[13px]">
                     Même le premier ne vaut que {signedPoints(edge())} sur une
                     partie moyenne, environ {wins()} victoire
                     {wins() > 1 ? "s" : ""} de plus sur 100 parties : le
@@ -266,7 +266,7 @@ function ChampionRow(props: {
             })}
         >
             <div class="flex items-center gap-3">
-                <span class="w-5 text-right text-sm tabular-nums text-neutral-400">
+                <span class="w-5 text-right tabular-nums text-neutral-400 text-[13px]">
                     {props.rank}
                 </span>
                 <Icon
@@ -274,9 +274,7 @@ function ChampionRow(props: {
                     size={props.detailed ? 40 : 28}
                     class="rounded-full"
                 />
-                <span class="w-28 truncate uppercase">
-                    {name(s().championKey)}
-                </span>
+                <span class="w-28 truncate">{name(s().championKey)}</span>
                 <span
                     class="w-16 text-right font-semibold tabular-nums"
                     style={{
@@ -314,12 +312,12 @@ function ChampionRow(props: {
                     />
                 </div>
                 <Show when={s().tiedWithFirst}>
-                    <span class="whitespace-nowrap rounded-full bg-neutral-700/60 px-2 py-0.5 text-xs text-neutral-300">
+                    <span class="whitespace-nowrap rounded-full bg-neutral-700/60 px-2 py-0.5 text-neutral-300 text-[12px]">
                         {props.rank === 1 ? "en tête" : "à égalité"}
                     </span>
                 </Show>
                 <span
-                    class="w-20 text-right text-xs tabular-nums text-neutral-400"
+                    class="w-20 text-right tabular-nums text-neutral-400 text-[12px]"
                     title="Part des parties du poste, 30 jours. Le banrate n'est pas dans les données."
                 >
                     pick {percent(s().pickrate, 1)}
@@ -422,7 +420,7 @@ function Details(props: {
                     )}
                 </Show>
             </div>
-            <div class="flex flex-col gap-1.5 text-sm text-neutral-300">
+            <div class="flex flex-col gap-1.5 text-neutral-300 text-[13px]">
                 <p>
                     <span class="text-neutral-400">
                         En blind, ses contres :{" "}
@@ -457,7 +455,7 @@ function Details(props: {
                     <For each={scaling().buckets}>
                         {(bucket, i) => (
                             <span class="mr-2 tabular-nums">
-                                <span class="text-xs text-neutral-500">
+                                <span class="text-neutral-500 text-[12px]">
                                     {GAME_LENGTHS[i()]}
                                 </span>{" "}
                                 {percent(bucket.winrate)}
@@ -488,7 +486,7 @@ function ComponentBar(props: {
 
     return (
         <div
-            class="grid grid-cols-[10rem_1fr_6.5rem] items-center gap-2 text-sm"
+            class="grid grid-cols-[10rem_1fr_6.5rem] items-center gap-2 text-[13px]"
             title={props.hint}
         >
             <span class="truncate text-neutral-300">{props.label}</span>
@@ -508,7 +506,7 @@ function ComponentBar(props: {
             </div>
             <span class="text-right tabular-nums">
                 {signedPoints(value())}
-                <span class="ml-1 text-xs text-neutral-400">
+                <span class="ml-1 text-neutral-400 text-[12px]">
                     ± {points(error())}
                 </span>
             </span>

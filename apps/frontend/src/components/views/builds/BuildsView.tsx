@@ -72,7 +72,7 @@ export const BuildsView = () => {
                 <Show
                     when={buildPick()}
                     fallback={
-                        <div class="text-neutral-500 text-2xl text-center grid place-items-center h-full">
+                        <div class="text-neutral-400 text-center grid place-items-center h-full text-[14px]">
                             Select a champion to view their build
                         </div>
                     }

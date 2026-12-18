@@ -101,9 +101,9 @@ export default function SettingsDialog() {
                 <DialogTitle>Settings</DialogTitle>
             </DialogHeader>
             <div>
-                <h3 class="text-3xl uppercase">Draft</h3>
+                <h3 class="text-[16px] font-semibold">Draft</h3>
                 <div class="flex space-x-16 items-center justify-between mt-2">
-                    <span class="text-lg uppercase">
+                    <span class="text-[13px] font-medium">
                         Ignore individual champion winrates
                     </span>
                     <Switch
@@ -117,7 +117,9 @@ export default function SettingsDialog() {
                     />
                 </div>
                 <div class="flex items-center mt-1 mb-1 gap-1">
-                    <span class="text-lg uppercase block">Risk level</span>
+                    <span class="block text-[13px] font-medium">
+                        Risk level
+                    </span>
                     <Dialog>
                         <DialogTrigger>
                             <Icon
@@ -139,7 +141,7 @@ export default function SettingsDialog() {
                     }
                 />
                 <div class="flex flex-col gap-1 mt-2">
-                    <span class="text-lg uppercase block">Elo</span>
+                    <span class="block text-[13px] font-medium">Elo</span>
                     <ButtonGroup
                         options={eloBracketOptions}
                         selected={config.eloBracket}
@@ -154,14 +156,14 @@ export default function SettingsDialog() {
             </div>
 
             <div>
-                <h3 class="text-3xl uppercase">Accuracy</h3>
+                <h3 class="text-[16px] font-semibold">Accuracy</h3>
 
                 <div class="flex space-x-8 items-center justify-between mt-2">
                     <div>
-                        <span class="text-lg uppercase">
+                        <span class="text-[13px] font-medium">
                             Account for flex picks
                         </span>
-                        <p class="text-sm text-neutral-500 font-body">
+                        <p class="text-neutral-500 font-body text-[13px]">
                             Averages the analysis over the roles a champion is
                             actually played in, instead of assuming the most
                             common one.
@@ -179,8 +181,10 @@ export default function SettingsDialog() {
 
                 <div class="flex space-x-8 items-center justify-between mt-2">
                     <div>
-                        <span class="text-lg uppercase">Show uncertainty</span>
-                        <p class="text-sm text-neutral-500 font-body">
+                        <span class="text-[13px] font-medium">
+                            Show uncertainty
+                        </span>
+                        <p class="text-neutral-500 font-body text-[13px]">
                             Shows the sampling noise on each winrate and flags
                             the suggestions that cannot be told apart.
                         </p>
@@ -197,10 +201,10 @@ export default function SettingsDialog() {
 
                 <div class="flex space-x-8 items-center justify-between mt-2">
                     <div>
-                        <span class="text-lg uppercase">
+                        <span class="text-[13px] font-medium">
                             Anticipate enemy picks
                         </span>
-                        <p class="text-sm text-neutral-500 font-body">
+                        <p class="text-neutral-500 font-body text-[13px]">
                             Adds a column scoring each pick after the enemy
                             answers with one of their best remaining champions.
                             Costs a little speed.
@@ -218,8 +222,10 @@ export default function SettingsDialog() {
                 </div>
 
                 <div class="flex flex-col gap-1 mt-3">
-                    <span class="text-lg uppercase block">Pickrate weight</span>
-                    <p class="text-sm text-neutral-500 font-body mb-1">
+                    <span class="block text-[13px] font-medium">
+                        Pickrate weight
+                    </span>
+                    <p class="text-neutral-500 font-body mb-1 text-[13px]">
                         A pick almost nobody makes in a role wins with the few
                         who chose it on purpose. This keeps only part of its
                         champion advantage for you: half of it at 1%, 2% or 4%
@@ -238,8 +244,10 @@ export default function SettingsDialog() {
                 </div>
 
                 <div class="flex flex-col gap-1 mt-3">
-                    <span class="text-lg uppercase block">Term weights</span>
-                    <p class="text-sm text-neutral-500 font-body mb-1">
+                    <span class="block text-[13px] font-medium">
+                        Term weights
+                    </span>
+                    <p class="text-neutral-500 font-body mb-1 text-[13px]">
                         Each kind of effect is summed as if its terms were
                         independent, which overstates it when they overlap.
                         Lower a block to damp it. Run the backtest to fit these
@@ -249,7 +257,7 @@ export default function SettingsDialog() {
                     <For each={weightBlocks}>
                         {(block) => (
                             <div class="flex items-center gap-2 mt-1">
-                                <span class="text-base uppercase text-neutral-400 w-28">
+                                <span class="text-neutral-400 w-28 text-[13px]">
                                     {block.label}
                                 </span>
                                 <ButtonGroup
@@ -273,9 +281,9 @@ export default function SettingsDialog() {
 
             <PersonalStatsSettings />
             <div>
-                <h3 class="text-3xl uppercase">UI</h3>
+                <h3 class="text-[16px] font-semibold">UI</h3>
                 <div class="flex space-x-8 items-center justify-between mt-2">
-                    <span class="text-lg uppercase">
+                    <span class="text-[13px] font-medium">
                         Place favourites at top of suggestions
                     </span>
                     <Switch
@@ -291,7 +299,7 @@ export default function SettingsDialog() {
 
                 <Show when={isDesktop}>
                     <div class="flex flex-col gap-1 mt-2">
-                        <span class="text-lg uppercase">
+                        <span class="text-[13px] font-medium">
                             Place banned champion suggestions at
                         </span>
                         <ButtonGroup
@@ -306,7 +314,7 @@ export default function SettingsDialog() {
                         />
                     </div>
                     <div class="flex flex-col gap-1 mt-2">
-                        <span class="text-lg uppercase">
+                        <span class="text-[13px] font-medium">
                             Place unowned champion suggestions at
                         </span>
                         <ButtonGroup
@@ -336,7 +344,7 @@ export default function SettingsDialog() {
                 </Show>
 
                 <div class="flex space-x-8 items-center justify-between mt-2">
-                    <span class="text-lg uppercase">
+                    <span class="text-[13px] font-medium">
                         Show advanced winrates
                     </span>
                     <Switch
@@ -353,9 +361,9 @@ export default function SettingsDialog() {
 
             <Show when={isDesktop}>
                 <div>
-                    <h3 class="text-3xl uppercase">League Client</h3>
+                    <h3 class="text-[16px] font-semibold">League Client</h3>
                     <div class="flex space-x-16 items-center justify-between mt-2">
-                        <span class="text-lg uppercase">
+                        <span class="text-[13px] font-medium">
                             Disable league client integration
                         </span>
                         <Switch
@@ -372,9 +380,11 @@ export default function SettingsDialog() {
             </Show>
 
             <div>
-                <h3 class="text-3xl uppercase">Misc</h3>
+                <h3 class="text-[16px] font-semibold">Misc</h3>
                 <div class="flex flex-col gap-1 mt-2">
-                    <span class="text-lg uppercase">Favourite builds site</span>
+                    <span class="text-[13px] font-medium">
+                        Favourite builds site
+                    </span>
                     <ButtonGroup
                         options={statsSiteOptions}
                         selected={config.defaultStatsSite}

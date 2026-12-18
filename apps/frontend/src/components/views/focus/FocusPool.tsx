@@ -30,8 +30,8 @@ export function FocusPool() {
                         }
                     />
                     <div class="flex flex-col">
-                        <span class="text-sm uppercase">Suivre mon pick</span>
-                        <span class="text-xs text-neutral-400">
+                        <span class="text-[13px]">Suivre mon pick</span>
+                        <span class="text-neutral-400 text-[12px]">
                             En champion select, dans le rôle que la partie te
                             donne
                         </span>
@@ -40,7 +40,7 @@ export function FocusPool() {
             </Show>
             <Show when={otherFocuses().length}>
                 <div class="flex items-center gap-3">
-                    <span class="text-sm uppercase text-neutral-400">
+                    <span class="text-neutral-400 text-[13px]">
                         Tes autres focus
                     </span>
                     <div class="flex gap-2">

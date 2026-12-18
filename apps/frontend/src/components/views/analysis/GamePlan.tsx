@@ -99,7 +99,7 @@ export function GamePlan() {
     return (
         <Show when={bot() || jungle() || damage() || duoFocus()}>
             <section class="mb-10 flex flex-col gap-4 rounded-lg border border-neutral-800 bg-surface p-5">
-                <h3 class="text-3xl uppercase">Plan de jeu</h3>
+                <h3 class="text-[16px] font-semibold">Plan de jeu</h3>
 
                 <Show when={bot()}>
                     {(b) => (
@@ -190,7 +190,7 @@ export function GamePlan() {
                 </Show>
 
                 <Show when={bot()}>
-                    <p class="text-xs text-neutral-400">
+                    <p class="text-neutral-400 text-[12px]">
                         Les conseils de lane viennent de tes guides ADC, pas du
                         dataset.
                     </p>
@@ -211,7 +211,7 @@ function jungleText(earlyGap: number) {
 function PlanLine(props: { label: string; children: JSX.Element }) {
     return (
         <div class="grid grid-cols-[7rem_1fr] gap-4 border-t border-neutral-800 pt-3">
-            <span class="pt-0.5 text-xs uppercase tracking-wide text-neutral-400">
+            <span class="pt-0.5 text-neutral-400 text-[12px]">
                 {props.label}
             </span>
             <div class="flex flex-col gap-1 text-neutral-200">

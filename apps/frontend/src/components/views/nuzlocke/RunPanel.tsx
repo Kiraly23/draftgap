@@ -159,7 +159,7 @@ export function RunPanel(props: {
         <div class="flex flex-col gap-8 font-body">
             <Show when={props.state.wiped}>
                 <div class="rounded-md border border-red-500/50 bg-red-500/10 p-4">
-                    <div class="text-3xl uppercase font-semibold text-red-400">
+                    <div class="text-red-400 text-[16px] font-semibold">
                         Wipe
                     </div>
                     <p class="text-neutral-300 mt-1">
@@ -197,7 +197,7 @@ export function RunPanel(props: {
             </section>
 
             <Show when={!props.state.wiped}>
-                <p class="text-neutral-500 text-sm -mt-4">
+                <p class="text-neutral-500 -mt-4 text-[13px]">
                     {Math.round(odds() * 100)} % de chances d'atteindre{" "}
                     {target()} champions avant le wipe, au winrate de la run
                     ramené vers 50 %, sans compter les rappels.
@@ -248,7 +248,7 @@ export function RunPanel(props: {
                             <div>
                                 <Button
                                     variant="secondary"
-                                    class="text-base"
+                                    class="text-[13px]"
                                     onClick={() => c().undoLastAction()}
                                 >
                                     Annuler la dernière action manuelle
@@ -260,7 +260,7 @@ export function RunPanel(props: {
             </Show>
 
             <section class="flex flex-col gap-3">
-                <h3 class="uppercase text-lg font-semibold">
+                <h3 class="font-semibold text-[14px]">
                     Box · {props.state.box.length}
                 </h3>
                 <Show
@@ -271,7 +271,7 @@ export function RunPanel(props: {
                         {(group) => (
                             <div class="flex flex-col gap-2">
                                 <Show when={group.role !== undefined}>
-                                    <div class="flex items-center gap-2 text-neutral-400 uppercase text-sm">
+                                    <div class="flex items-center gap-2 text-neutral-400 text-[13px]">
                                         <RoleIcon
                                             role={group.role!}
                                             class="h-5"
@@ -293,7 +293,7 @@ export function RunPanel(props: {
 
             <Show when={props.state.graveyard.length}>
                 <section class="flex flex-col gap-3">
-                    <h3 class="uppercase text-lg font-semibold">
+                    <h3 class="font-semibold text-[14px]">
                         Cimetière · {props.state.graveyard.length}
                     </h3>
                     <div class="grid gap-3 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
@@ -305,7 +305,7 @@ export function RunPanel(props: {
             </Show>
 
             <section class="flex flex-col gap-2">
-                <h3 class="uppercase text-lg font-semibold">Journal</h3>
+                <h3 class="font-semibold text-[14px]">Journal</h3>
                 <Show
                     when={props.state.journal.length}
                     fallback={
@@ -340,19 +340,17 @@ function Stat(props: {
 }) {
     return (
         <div class="flex flex-col">
-            <span class="text-xs uppercase text-neutral-500">
-                {props.label}
-            </span>
+            <span class="text-neutral-500 text-[12px]">{props.label}</span>
             <span
                 class={cn(
-                    "text-2xl font-semibold",
+                    "text-[20px] font-semibold tabular-nums",
                     props.highlight && "text-sky-400",
                 )}
             >
                 {props.value}
             </span>
             <Show when={props.hint}>
-                <span class="text-xs text-neutral-500">{props.hint}</span>
+                <span class="text-neutral-500 text-[12px]">{props.hint}</span>
             </Show>
         </div>
     );
@@ -405,7 +403,7 @@ function ChampionCard(props: {
                         when={editing()}
                         fallback={
                             <button
-                                class="uppercase text-left truncate hover:text-sky-300 disabled:hover:text-inherit"
+                                class="text-left truncate hover:text-sky-300 disabled:hover:text-inherit"
                                 title={
                                     props.onRename
                                         ? "Cliquer pour donner un surnom"
@@ -422,7 +420,7 @@ function ChampionCard(props: {
                             ref={(el) => setTimeout(() => el.focus())}
                             value={props.nickname ?? ""}
                             placeholder={props.name}
-                            class="bg-neutral-900 border border-neutral-700 rounded-sm px-1 text-sm min-w-0"
+                            class="bg-neutral-900 border border-neutral-700 rounded-sm px-1 min-w-0 text-[13px]"
                             onKeyDown={(e) => {
                                 if (e.key === "Enter") e.currentTarget.blur();
                                 if (e.key === "Escape") setEditing(false);
@@ -434,13 +432,13 @@ function ChampionCard(props: {
                         />
                     </Show>
                 </div>
-                <span class="text-xs text-neutral-500 truncate">
+                <span class="text-neutral-500 truncate text-[12px]">
                     <Show when={props.nickname}>{props.name} · </Show>
                     {props.champion.wins}V {props.champion.losses}D ·{" "}
                     {ORIGIN_LABEL[props.champion.origin]}
                 </span>
                 <Show when={props.dead}>
-                    <span class="text-xs text-red-400/80 truncate">
+                    <span class="text-red-400/80 truncate text-[12px]">
                         Mort
                         {props.killedBy ? ` contre ${props.killedBy}` : ""}
                         {props.champion.diedAt
@@ -449,14 +447,14 @@ function ChampionCard(props: {
                     </span>
                 </Show>
                 <Show when={props.unowned}>
-                    <span class="text-xs text-yellow-500">Pas possédé</span>
+                    <span class="text-yellow-500 text-[12px]">Pas possédé</span>
                 </Show>
             </div>
             <Show when={props.action}>
                 {(action) => (
                     <Button
                         variant={action().primary ? "primary" : "secondary"}
-                        class="text-sm px-2"
+                        class="px-2 text-[13px]"
                         onClick={() => action().onClick()}
                     >
                         {action().label}
@@ -513,7 +511,7 @@ function CapturePicker(props: {
             }}
         >
             <label class="flex flex-col gap-1">
-                <span class="text-sm uppercase text-neutral-400">
+                <span class="text-neutral-400 text-[13px]">
                     {props.free
                         ? "Capture libre : le champion de ton choix"
                         : "Ajouter un champion à la main"}
@@ -555,7 +553,7 @@ function CapturePicker(props: {
             <Button
                 type="submit"
                 variant={props.free ? "primary" : "secondary"}
-                class="text-base"
+                class="text-[13px]"
                 disabled={!selected()}
             >
                 Capturer
@@ -590,7 +588,7 @@ function JournalLine(props: {
 
     return (
         <div class="flex items-baseline gap-3 py-1 border-b border-neutral-800">
-            <span class="text-neutral-500 text-sm w-32 shrink-0">
+            <span class="text-neutral-500 w-32 shrink-0 text-[13px]">
                 {formatMoment(props.entry.at)}
             </span>
             <span class="flex-1">
@@ -751,7 +749,7 @@ function JournalLine(props: {
                 }
             >
                 <button
-                    class="text-xs uppercase text-neutral-500 hover:text-neutral-200"
+                    class="text-neutral-500 hover:text-neutral-200 text-[12px]"
                     title={
                         props.entry.kind === "ignored"
                             ? "Compter cette partie dans la run"
