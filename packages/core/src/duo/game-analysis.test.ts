@@ -3,9 +3,12 @@ import { LcuGame, LcuTimeline, LcuTimelineEvent } from "../focus/lcu-games";
 import { Role } from "../models/Role";
 import {
     DuoGameAnalysis,
+    Takeaway,
+    Tone,
     analyzeDuoGame,
     baselineOf,
     gameTakeaways,
+    headlineTakeaway,
 } from "./game-analysis";
 
 /*
@@ -203,8 +206,16 @@ describe("analyzeDuoGame", () => {
                     buildingType: "TOWER_BUILDING",
                     teamId: 100,
                 },
+                // Logged with no killer: nobody's
+                {
+                    type: "ELITE_MONSTER_KILL",
+                    timestamp: 950_000,
+                    killerId: 0,
+                    monsterType: "RIFTHERALD",
+                },
             ],
         });
+        expect(a.objectives.heralds).toEqual({ ours: 0, theirs: 0 });
         expect(a.objectives.dragons).toEqual({ ours: 1, theirs: 0 });
         expect(a.objectives.barons).toEqual({ ours: 0, theirs: 1 });
         expect(a.objectives.towers).toEqual({ ours: 1, theirs: 1 });
@@ -236,6 +247,55 @@ describe("analyzeDuoGame", () => {
         expect(a.me.opponentKey).toBe("109");
         expect(a.me.at10).toBeUndefined();
         expect(a.goldDiff).toEqual([]);
+    });
+});
+
+describe("headlineTakeaway", () => {
+    const lane = (tone: Tone): Takeaway => ({
+        kind: "lane",
+        tone,
+        lead: tone === "good" ? 800 : -800,
+        minute: 15,
+    });
+    const swing: Takeaway = {
+        kind: "swing",
+        tone: "bad",
+        from: 19,
+        to: 22,
+        gold: 5740,
+        deaths: 6,
+        lost: ["tower"],
+    };
+    const ganks: Takeaway = { kind: "ganks", tone: "good", ours: 3, theirs: 2 };
+
+    it("tells how a loss slipped away rather than the lane it won", () => {
+        expect(headlineTakeaway([lane("good"), ganks, swing], false)).toBe(
+            swing,
+        );
+    });
+
+    it("puts a thrown lead before the stretch where it went", () => {
+        const thrown: Takeaway = { kind: "throw", tone: "bad", lead: 3000 };
+        expect(headlineTakeaway([swing, thrown], false)).toBe(thrown);
+    });
+
+    it("tells how a win was taken", () => {
+        const comeback: Takeaway = {
+            kind: "comeback",
+            tone: "good",
+            deficit: 2500,
+        };
+        expect(headlineTakeaway([lane("bad"), comeback], true)).toBe(
+            comeback,
+        );
+        expect(headlineTakeaway([lane("good"), ganks], true)!.kind).toBe(
+            "lane",
+        );
+    });
+
+    it("falls back to the first takeaway when none points the result's way", () => {
+        expect(headlineTakeaway([lane("good")], false)!.kind).toBe("lane");
+        expect(headlineTakeaway([], true)).toBeUndefined();
     });
 });
 

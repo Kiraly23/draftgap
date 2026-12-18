@@ -60,6 +60,10 @@ const DPM_CACHE_PREFIX = "draftgap-dpm-";
 
 /** A patch still in progress gains games all day; a finished one never changes. */
 const DPM_CACHE_MS = 12 * 60 * 60 * 1000;
+/** After dpm.lol refused or failed, how long before it is asked again. */
+const DPM_RETRY_MS = 60 * 60 * 1000;
+// This session's failures, by cache key: not kept, a restart tries again
+const dpmFailedAt = new Map<string, number>();
 
 /**
  * At this many lane games the champion's common matchups clear the 200 games
@@ -273,9 +277,32 @@ export function createFocusContext() {
      * current one: the last game on another champion is still in the history
      * when the focus has already followed the next pick.
      */
-    async function syncGames() {
+    // One sync at a time; one asked for during it runs right after, so the
+    // game just played is not left out until the next
+    let running: Promise<void> | undefined;
+    let again = false;
+    function syncGames() {
+        if (running) {
+            again = true;
+            return running;
+        }
+        running = (async () => {
+            try {
+                for (let round = 0; round < 3; round++) {
+                    again = false;
+                    await syncOnce();
+                    if (!again) break;
+                }
+            } finally {
+                running = undefined;
+            }
+        })();
+        return running;
+    }
+
+    async function syncOnce() {
         const pool = focusPool();
-        if (!pool.length || !isDesktop || syncing()) return;
+        if (!pool.length || !isDesktop) return;
 
         setSyncing(true);
         setSyncError(undefined);
@@ -324,6 +351,9 @@ export function createFocusContext() {
                 }
             }
 
+            // The new games show now: reading old ones again takes a while
+            setGameLog({ ...log });
+
             const stale = Object.values(log)
                 .filter(
                     (game) =>
@@ -336,7 +366,9 @@ export function createFocusContext() {
                 const entry =
                     fetched.get(previous.gameId) ??
                     (await fetchGame(previous.gameId).catch(() => undefined));
-                if (!entry) {
+                // Without its timeline a game reads no better than before:
+                // left for another session rather than marked as read
+                if (!entry?.timeline) {
                     unreadable.add(previous.gameId);
                     continue;
                 }
@@ -407,6 +439,13 @@ export function createFocusContext() {
             let benchmark: LaneBenchmark | undefined;
             if (cached && Date.now() - cached.fetchedAt < DPM_CACHE_MS) {
                 benchmark = cached.benchmark ?? undefined;
+            } else if (
+                Date.now() - (dpmFailedAt.get(cacheKey) ?? 0) <
+                DPM_RETRY_MS
+            ) {
+                // Refused a moment ago: asking again on every focus change
+                // only adds two failing requests
+                continue;
             } else {
                 try {
                     const build = await getDpmBuild(
@@ -425,7 +464,9 @@ export function createFocusContext() {
                         benchmark: benchmark ?? null,
                     });
                 } catch {
-                    // Offline or refused: try the other patch, cache nothing
+                    // Offline or refused: try the other patch, and this one
+                    // again in a while
+                    dpmFailedAt.set(cacheKey, Date.now());
                     continue;
                 }
             }
@@ -576,9 +617,9 @@ export function createFocusContext() {
                         focus: entry,
                         isCurrent,
                         wins: games.filter((g) => g.win).length,
-                        mastery: isCurrent
-                            ? mastery()!
-                            : masteryOf(entry, games, undefined),
+                        // All against the opponent, the current one too: rows
+                        // are compared, and the benchmark exists for one only
+                        mastery: masteryOf(entry, games, undefined),
                     },
                 ];
             })

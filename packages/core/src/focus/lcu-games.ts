@@ -349,7 +349,14 @@ export function reparseFocusGame(
 
     const parsed = focusGameOf(game, timeline, me, previous);
     // The champion read back is only trusted where it agrees on the lane
-    return parsed?.opponentKey === previous.opponentKey ? parsed : undefined;
+    if (!parsed || parsed.opponentKey !== previous.opponentKey) return undefined;
+    // A timeline the client failed to give back must not erase the lane read
+    // from it before
+    return {
+        ...parsed,
+        at15: parsed.at15 ?? previous.at15,
+        early: parsed.early ?? previous.early,
+    };
 }
 
 function focusGameOf(

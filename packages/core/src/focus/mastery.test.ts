@@ -183,6 +183,43 @@ describe("computeFocusMastery", () => {
         expect(mastery.level!.share).toBeGreaterThan(0.5);
     });
 
+    it("does not measure other champions against this one's benchmark", () => {
+        const others = Array.from({ length: 10 }, (_, i) => ({
+            ...game(100 + i, "garen", { gold: 0, xp: 0, cs: 0 }),
+            championKey: "other",
+        }));
+        const own = [
+            game(1, "irelia", { gold: 0, xp: 0, cs: 16 }),
+            game(2, "irelia", { gold: 0, xp: 0, cs: 16 }),
+        ];
+
+        const mastery = computeFocusMastery(own, shares, benchmark, {
+            metric: "cs",
+            roleGames: [...others, ...own],
+        });
+
+        // Ahead of the overall +6 by 10 in both games, and nothing else to go
+        // by than the benchmark's average player
+        expect(mastery.level!.prior).toEqual({ margin: 0, games: 0 });
+        expect(mastery.level!.margin).toBeCloseTo(20 / (2 + PRIOR_GAMES), 5);
+        expect(mastery.level!.share).toBeGreaterThan(0.5);
+    });
+
+    it("leaves the same champion out of the other champions", () => {
+        // Played before the focus started: same champion, same role
+        const before = Array.from({ length: 4 }, (_, i) =>
+            game(100 + i, "garen", { gold: 0, xp: 0, cs: 10 }),
+        );
+        const own = [game(1, "darius", { gold: 0, xp: 0, cs: 0 })];
+
+        const mastery = computeFocusMastery(own, shares, undefined, {
+            metric: "cs",
+            roleGames: [...before, ...own],
+        });
+
+        expect(mastery.level!.prior.games).toBe(0);
+    });
+
     it("lets the champion's own games take over as they come", () => {
         const others = Array.from({ length: 10 }, (_, i) => ({
             ...game(100 + i, "garen", { gold: 0, xp: 0, cs: 10 }),

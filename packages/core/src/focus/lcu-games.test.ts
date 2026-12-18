@@ -338,6 +338,19 @@ describe("reparseFocusGame", () => {
             ),
         ).toBeUndefined();
     });
+    it("keeps the lane read before when the client gives no timeline", () => {
+        const early = { deaths: 2, takedowns: 1 };
+
+        const parsed = reparseFocusGame(
+            { ...previous, early },
+            createGame(),
+            undefined,
+        )!;
+
+        expect(parsed.opponentKey).toBe("122");
+        expect(parsed.at15).toEqual(previous.at15);
+        expect(parsed.early).toEqual(early);
+    });
 });
 
 describe("parseFocusGame in the bottom lane", () => {

@@ -40,8 +40,13 @@ export function chanceClass(share: number) {
  */
 function EstimateBar(props: { margin: number; spread: number }) {
     // Wide enough for the band, and never so narrow that noise looks large
+    // Never 0: identical games give no spread, and the dot would be lost
     const scale = () =>
-        Math.max(Math.abs(props.margin) + 2 * props.spread, 4 * props.spread);
+        Math.max(
+            Math.abs(props.margin) + 2 * props.spread,
+            4 * props.spread,
+            1e-9,
+        );
     const at = (value: number) =>
         50 + 50 * Math.max(-1, Math.min(1, value / scale()));
     const tone = () =>
@@ -68,7 +73,7 @@ function EstimateBar(props: { margin: number; spread: number }) {
                     style={{ left: `${at(props.margin)}%` }}
                 />
             </div>
-            <div class="flex justify-between text-[10px] uppercase text-neutral-500">
+            <div class="flex justify-between text-xs uppercase text-neutral-400">
                 <span>derrière</span>
                 <span>égalité</span>
                 <span>devant</span>
@@ -93,7 +98,7 @@ function MissingList(props: {
                             championKey={missing.championKey}
                             size={36}
                         />
-                        <span class="text-xs text-neutral-500">
+                        <span class="text-xs text-neutral-400">
                             {percent(missing.share)}
                         </span>
                     </div>
@@ -125,7 +130,7 @@ function Component(props: {
                     style={{ width: `${(props.share ?? 0) * 100}%` }}
                 />
             </div>
-            <span class="text-sm text-neutral-500">{props.detail}</span>
+            <span class="text-sm text-neutral-400">{props.detail}</span>
             {props.children}
         </div>
     );
@@ -201,7 +206,7 @@ export function FocusMasterySection() {
                             <span class="text-6xl font-semibold">
                                 {percent(m().rate)}
                             </span>
-                            <span class="text-neutral-500">
+                            <span class="text-neutral-400">
                                 moyenne de{" "}
                                 {m().level ? "trois" : "deux"} composantes
                             </span>
@@ -247,7 +252,7 @@ export function FocusMasterySection() {
                                                         level().metric
                                                     ],
                                                 )}{" "}
-                                                <span class="text-neutral-500">
+                                                <span class="text-neutral-400">
                                                     ±
                                                     {level().spread.toFixed(
                                                         METRIC_DIGITS[
@@ -262,7 +267,7 @@ export function FocusMasterySection() {
                                                 </span>
                                             </span>
                                         </div>
-                                        <span class="text-xs text-neutral-500">
+                                        <span class="text-xs text-neutral-400">
                                             {levelSources(level())}
                                         </span>
                                     </Component>
@@ -277,13 +282,13 @@ export function FocusMasterySection() {
                                             </span>
                                             <span class="text-lg">
                                                 {deaths().perGame.toFixed(1)}
-                                                <span class="text-sm text-neutral-500">
+                                                <span class="text-sm text-neutral-400">
                                                     {" "}
                                                     par partie
                                                 </span>
                                             </span>
                                         </div>
-                                        <span class="text-xs text-neutral-500">
+                                        <span class="text-xs text-neutral-400">
                                             {`${focusName()} : ${deaths().rawPerGame.toFixed(1)} sur ${deaths().games} partie${deaths().games > 1 ? "s" : ""}`}
                                             <Show when={deaths().prior}>
                                                 {(prior) =>
@@ -312,7 +317,7 @@ export function FocusMasterySection() {
                             >
                                 <Show when={m().coverage.missing.length}>
                                     <Show when={m().coverage.laneMates}>
-                                        <span class="text-sm text-neutral-500">
+                                        <span class="text-sm text-neutral-400">
                                             ADC
                                         </span>
                                     </Show>
@@ -324,7 +329,7 @@ export function FocusMasterySection() {
                                 <Show
                                     when={m().coverage.laneMates?.missing.length}
                                 >
-                                    <span class="text-sm text-neutral-500">
+                                    <span class="text-sm text-neutral-400">
                                         Supports
                                     </span>
                                     <MissingList
@@ -354,7 +359,7 @@ export function FocusMasterySection() {
                         <For each={focusGames().slice(0, 10)}>
                             {(game) => (
                                 <div class="flex items-center gap-3">
-                                    <span class="text-sm text-neutral-500 w-12">
+                                    <span class="text-sm text-neutral-400 w-12">
                                         {new Date(game.playedAt).toLocaleDateString(
                                             "fr-FR",
                                             { day: "2-digit", month: "2-digit" },
@@ -368,7 +373,7 @@ export function FocusMasterySection() {
                                     <Show
                                         when={game.opponentKey}
                                         fallback={
-                                            <span class="text-neutral-600">
+                                            <span class="text-neutral-400">
                                                 adversaire inconnu
                                             </span>
                                         }
@@ -388,7 +393,7 @@ export function FocusMasterySection() {
                                     <Show when={game.laneMateKey}>
                                         {(support) => (
                                             <span
-                                                class="flex items-center gap-1 text-neutral-500"
+                                                class="flex items-center gap-1 text-neutral-400"
                                                 title={name(support())}
                                             >
                                                 +
@@ -403,7 +408,7 @@ export function FocusMasterySection() {
                                         <Show when={game.early}>
                                             {(early) => (
                                                 <span
-                                                    class="text-neutral-500"
+                                                    class="text-neutral-400"
                                                     title="Morts avant 15 minutes"
                                                 >
                                                     {early().deaths} mort
@@ -446,7 +451,7 @@ export function FocusMasterySection() {
                     >
                         {syncing() ? "Synchro…" : "Synchroniser"}
                     </Button>
-                    <span class="text-sm text-neutral-500">
+                    <span class="text-sm text-neutral-400">
                         <Show
                             when={lastSync()}
                             fallback="Se synchronise seul en champion select."

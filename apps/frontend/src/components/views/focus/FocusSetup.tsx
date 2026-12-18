@@ -151,7 +151,7 @@ export function FocusSetup() {
                     />
                 </label>
             </div>
-            <p class="text-sm text-neutral-500 -mt-3">
+            <p class="text-sm text-neutral-400 -mt-3">
                 65 parties, c'est à peu près la maîtrise 10 en gagnant une
                 partie sur deux.
             </p>

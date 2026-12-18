@@ -41,7 +41,7 @@ export default function FocusView() {
                                     <RoleIcon role={focus().role} class="h-7" />
                                 </span>
                             </div>
-                            <span class="text-neutral-500">
+                            <span class="text-neutral-400">
                                 Focus depuis le{" "}
                                 {new Date(focus().startedAt).toLocaleDateString(
                                     "fr-FR",

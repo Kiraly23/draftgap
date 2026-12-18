@@ -44,7 +44,7 @@ export function FocusBlock(props: { title: string; children: JSXElement }) {
 }
 
 export function Muted(props: { children: JSXElement }) {
-    return <p class="text-neutral-500">{props.children}</p>;
+    return <p class="text-neutral-400">{props.children}</p>;
 }
 
 export function useChampionName() {
@@ -104,7 +104,7 @@ function LaneBlock(props: { analysis: FocusAnalysis }) {
                                     <span class="uppercase">
                                         {name(lane().otherChampionKey)}
                                     </span>
-                                    <span class="text-sm text-neutral-500">
+                                    <span class="text-sm text-neutral-400">
                                         {formatGames(lane().games)} parties
                                     </span>
                                 </div>
@@ -142,7 +142,7 @@ function LaneBlock(props: { analysis: FocusAnalysis }) {
                                             {" · "}niveau 2 en premier{" "}
                                             {Math.round(m().firstToLevel2!)}%
                                         </Show>
-                                        <span class="text-neutral-600">
+                                        <span class="text-neutral-400">
                                             {" "}
                                             ({formatGames(m().games)} parties,
                                             dpm.lol)
@@ -172,7 +172,7 @@ function LaneMember(props: {
             <ChampionIcon championKey={props.championKey} size={32} />
             <div class="flex flex-col">
                 <span class="uppercase">{name(props.championKey)}</span>
-                <span class="text-xs text-neutral-500">{props.label}</span>
+                <span class="text-xs text-neutral-400">{props.label}</span>
             </div>
             <span class={`ml-auto ${directionClass(props.tone)}`}>
                 {props.value}
@@ -198,7 +198,7 @@ function DuoLaneBlock(props: { analysis: FocusAnalysis; duo: FocusDuoLane }) {
                     >
                         {(props.duo.winrate * 100).toFixed(1)}%
                     </span>
-                    <span class="text-sm text-neutral-500">
+                    <span class="text-sm text-neutral-400">
                         {props.duo.known < 4
                             ? `sur ${props.duo.known} joueurs connus de la lane, sur 4`
                             : "les quatre joueurs de la lane"}
@@ -344,7 +344,7 @@ export function BotLanePlanAdvice(props: {
                         <Show
                             when={p().you}
                             fallback={
-                                <li class="text-neutral-500">
+                                <li class="text-neutral-400">
                                     {name(props.you)} n'est pas classé par tes
                                     guides.
                                 </li>
@@ -384,7 +384,7 @@ export function BotLanePlanAdvice(props: {
                         2:40–3:10 le plus souvent, 1:55–2:25 s'il est rapide,
                         puis vers 4:10.
                     </p>
-                    <p class="text-xs text-neutral-600">
+                    <p class="text-xs text-neutral-400">
                         D'après tes guides ADC : des repères de coach, pas des
                         mesures du dataset.
                     </p>
@@ -424,7 +424,7 @@ function PairingList(props: {
                                         class="h-5 opacity-60"
                                     />
                                 </span>
-                                <span class="text-xs text-neutral-600">
+                                <span class="text-xs text-neutral-400">
                                     {formatGames(item.games)}
                                 </span>
                                 <span
@@ -455,7 +455,7 @@ function TimingBlock(props: { timing: FocusTiming }) {
                 <For each={props.timing.lead}>
                     {(lead, i) => (
                         <div class="flex flex-col items-center">
-                            <span class="text-neutral-500">
+                            <span class="text-neutral-400">
                                 {GAME_LENGTH_BUCKETS[i()]}
                             </span>
                             <span class={directionClass(lead, 0.2)}>

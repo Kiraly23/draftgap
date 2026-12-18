@@ -270,9 +270,14 @@ export function computeFocusMastery(
         laneMates,
     };
 
+    // The rest of the pool in the role: other champions only, so that what is
+    // shown as "your other champions" is that
     const own = new Set(games.map((g) => g.gameId));
     const others = roleGames.filter(
-        (g) => !own.has(g.gameId) && g.role === games[0]?.role,
+        (g) =>
+            !own.has(g.gameId) &&
+            g.role === games[0]?.role &&
+            g.championKey !== games[0]?.championKey,
     );
     const level = laneLevel(games, others, benchmark, metric);
     const deaths = earlyDeaths(games, others);
@@ -351,14 +356,22 @@ function laneLevel(
 ): FocusMastery["level"] {
     const own = laneMargins(games, benchmark, metric);
     if (own.length === 0) return undefined;
-    const rest = laneMargins(others, benchmark, metric);
+    // A benchmark is the focus champion's: the other champions' games cannot
+    // be measured against it, so they only set the prior against the
+    // opponent, and with a benchmark the prior is its average player
+    const rest = benchmark ? [] : laneMargins(others, undefined, metric);
 
     // The other champions' mean is itself pulled toward the reference, so a
     // role played twice does not set the bar for everything after
     const prior = rest.length ? shrunkMean(rest, 0) : 0;
     const margin = shrunkMean(own, prior);
 
-    const all = [...own, ...rest];
+    // How much one game varies does not depend on the reference: it is read
+    // from every game of the role, against the opponent
+    const all = [
+        ...laneMargins(games, undefined, metric),
+        ...laneMargins(others, undefined, metric),
+    ];
     let gameSpread = DEFAULT_GAME_SPREAD[metric];
     if (all.length >= MIN_SPREAD_GAMES) {
         const mean = sum(all) / all.length;

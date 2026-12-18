@@ -307,7 +307,9 @@ export function analyzeDuoGame(
         let kind: ObjectiveKind | undefined;
         let ours: boolean;
         if (e.type === "ELITE_MONSTER_KILL") {
-            kind = OBJECTIVES[e.monsterType ?? ""];
+            // No killer, no team: the client logs a Herald that way, and it
+            // belongs to neither side
+            kind = e.killerId ? OBJECTIVES[e.monsterType ?? ""] : undefined;
             ours = isAlly(e.killerId);
         } else if (e.type === "BUILDING_KILL") {
             kind =
@@ -559,4 +561,35 @@ export function gameTakeaways(
     }
 
     return out;
+}
+
+/**
+ * The takeaway that explains the result best, for a game seen at a glance in
+ * a list: how a loss slipped away, or how a win was taken. The order follows
+ * the story of a game: a lead thrown or a deficit overturned says the most,
+ * then the stretch where it turned, then the lane, then the rest. Only one
+ * that points the way of the result is picked, when there is one.
+ */
+export function headlineTakeaway(
+    takeaways: Takeaway[],
+    win: boolean,
+): Takeaway | undefined {
+    const order: Takeaway["kind"][] = win
+        ? ["comeback", "lane", "ganks", "dragons", "laneDeaths", "versus"]
+        : [
+              "throw",
+              "swing",
+              "lane",
+              "laneDeaths",
+              "dryDeaths",
+              "ganks",
+              "dragons",
+              "versus",
+          ];
+    const tone: Tone = win ? "good" : "bad";
+    for (const kind of order) {
+        const found = takeaways.find((t) => t.kind === kind && t.tone === tone);
+        if (found) return found;
+    }
+    return takeaways[0];
 }

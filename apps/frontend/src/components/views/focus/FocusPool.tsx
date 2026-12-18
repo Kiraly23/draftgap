@@ -31,7 +31,7 @@ export function FocusPool() {
                     />
                     <div class="flex flex-col">
                         <span class="text-sm uppercase">Suivre mon pick</span>
-                        <span class="text-xs text-neutral-500">
+                        <span class="text-xs text-neutral-400">
                             En champion select, dans le rôle que la partie te
                             donne
                         </span>

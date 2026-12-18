@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 import { displayNameByRole } from "@draftgap/core/src/models/Role";
+import { laneMetricFor } from "@draftgap/core/src/focus/mastery";
 import { useFocus } from "../../../contexts/FocusContext";
 import { ChampionIcon } from "../../icons/ChampionIcon";
 import { FocusBlock, useChampionName } from "./FocusGameSection";
@@ -16,9 +17,10 @@ export function FocusPoolTable() {
     const name = useChampionName();
 
     const role = () => poolMastery()[0]?.focus.role;
-    const metric = () =>
-        poolMastery().find((row) => row.mastery.level)?.mastery.level?.metric ??
-        "cs";
+    const metric = () => {
+        const current = role();
+        return current !== undefined ? laneMetricFor(current) : "cs";
+    };
 
     return (
         <Show when={poolMastery().length > 1}>
@@ -27,7 +29,7 @@ export function FocusPoolTable() {
             >
                 <div class="overflow-x-auto font-body">
                     <table class="w-full text-left">
-                        <thead class="text-xs uppercase text-neutral-500">
+                        <thead class="text-xs uppercase text-neutral-400">
                             <tr>
                                 <th class="py-2 pr-4 font-normal">Champion</th>
                                 <th class="py-2 pr-4 font-normal text-right">
@@ -66,7 +68,25 @@ export function FocusPoolTable() {
                                         }
                                     >
                                         <td class="py-1.5 pr-4">
-                                            <div class="flex items-center gap-2">
+                                            {/* The row is clicked with the
+                                                mouse; this reaches it with
+                                                the keyboard */}
+                                            <button
+                                                type="button"
+                                                aria-current={
+                                                    row.isCurrent
+                                                        ? "true"
+                                                        : undefined
+                                                }
+                                                class="flex items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-white"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    switchFocus(
+                                                        row.focus.championKey,
+                                                        row.focus.role,
+                                                    );
+                                                }}
+                                            >
                                                 <ChampionIcon
                                                     championKey={
                                                         row.focus.championKey
@@ -78,11 +98,11 @@ export function FocusPoolTable() {
                                                         row.focus.championKey,
                                                     )}
                                                 </span>
-                                            </div>
+                                            </button>
                                         </td>
                                         <td class="py-1.5 pr-4 text-right whitespace-nowrap">
                                             {row.mastery.volume.games}
-                                            <span class="text-neutral-500">
+                                            <span class="text-neutral-400">
                                                 {" "}
                                                 · {row.wins}V{" "}
                                                 {row.mastery.volume.games -
@@ -94,7 +114,7 @@ export function FocusPoolTable() {
                                             <Show
                                                 when={row.mastery.level}
                                                 fallback={
-                                                    <span class="text-neutral-600">
+                                                    <span class="text-neutral-400">
                                                         —
                                                     </span>
                                                 }
@@ -116,7 +136,7 @@ export function FocusPoolTable() {
                                                                 ],
                                                             )}
                                                         </span>
-                                                        <span class="text-neutral-500">
+                                                        <span class="text-neutral-400">
                                                             {" "}
                                                             ±
                                                             {level().spread.toFixed(
@@ -161,7 +181,7 @@ export function FocusPoolTable() {
                         </tbody>
                     </table>
                 </div>
-                <span class="text-xs text-neutral-500">
+                <span class="text-xs text-neutral-400">
                     Avec peu de parties, un champion est estimé d'après tes
                     autres champions du rôle, puis ses propres parties prennent
                     le dessus. Clique une ligne pour en faire ton focus.
