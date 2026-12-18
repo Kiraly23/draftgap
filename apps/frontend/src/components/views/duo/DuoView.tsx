@@ -49,6 +49,7 @@ import { formatMoment } from "../nuzlocke/format";
 import { cn } from "../../../utils/style";
 import { DuoSetup } from "./DuoSetup";
 import { Synergy } from "./DuoSynergy";
+import { Trends } from "./DuoTrends";
 import { GameAnalysis, GameHeadline } from "./DuoGameAnalysis";
 import duoEmblem from "../../../assets/duo-emblem.png";
 import {
@@ -116,6 +117,7 @@ export default function DuoView() {
                     <LpChart />
                 </div>
                 <Journal />
+                <Trends />
                 <Forecast />
                 <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <Weeks />
@@ -134,6 +136,7 @@ export default function DuoView() {
 const SECTIONS = [
     { id: "duo-session", label: "Session" },
     { id: "duo-journal", label: "Journal" },
+    { id: "duo-trends", label: "Tendances" },
     { id: "duo-forecast", label: "Prévision" },
     { id: "duo-weeks", label: "Semaines" },
     { id: "duo-pools", label: "Pools" },
