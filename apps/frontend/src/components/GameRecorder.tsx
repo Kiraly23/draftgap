@@ -84,7 +84,9 @@ export function GameRecorder() {
         if (!game) return;
         if (!game.obs) {
             try {
-                await invoke("stop_recording");
+                // The final file, once its parts are joined
+                const path = await invoke<string | null>("stop_recording");
+                if (path) saveRecordedGame(game.gameId, path);
             } catch (error) {
                 fail(error);
             }
