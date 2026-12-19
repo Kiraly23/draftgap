@@ -45,9 +45,12 @@ const reportError = (context: string, error: unknown) => {
         "Une erreur est survenue. Si l'app ne répond plus, recharge-la (Ctrl+R).",
     );
 };
-window.addEventListener("error", (event) =>
-    reportError("window", event.error ?? event.message),
-);
+window.addEventListener("error", (event) => {
+    // The browser's own notice that a layout took two passes: harmless, and
+    // nothing the user can act on
+    if (String(event.message).startsWith("ResizeObserver loop")) return;
+    reportError("window", event.error ?? event.message);
+});
 window.addEventListener("unhandledrejection", (event) =>
     reportError("promise", event.reason),
 );

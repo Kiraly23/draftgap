@@ -22,8 +22,11 @@ export type SuggestionReasonLine = {
  */
 export function suggestionReasons(
     reasons: SuggestionReasonLine[],
+    /** Quieter lines under the terms: tier, sample size, uncertainty. */
+    notes: string[] = [],
 ): JSX.Element {
-    if (reasons.length === 0) return <span>Pas de détail</span>;
+    if (reasons.length === 0 && notes.length === 0)
+        return <span>Pas de détail</span>;
 
     return (
         <div class="flex flex-col gap-0.5 text-left">
@@ -45,6 +48,14 @@ export function suggestionReasons(
                     </span>
                 </div>
             ))}
+            {notes.length > 0 && (
+                <div class="mt-1.5 pt-1.5 border-t border-line flex flex-col gap-0.5 text-ink-3">
+                    {/* eslint-disable-next-line solid/prefer-for */}
+                    {notes.map((note) => (
+                        <span class="whitespace-nowrap">{note}</span>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }

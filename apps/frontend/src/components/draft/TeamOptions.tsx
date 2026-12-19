@@ -28,13 +28,15 @@ export function TeamOptions(props: Props) {
                 <DropdownMenuTrigger
                     class={cn(
                         buttonVariants({ variant: "transparent" }),
-                        "px-1 py-2",
+                        "px-1 py-2 opacity-0 group-hover/team:opacity-100 focus-visible:opacity-100 data-expanded:opacity-100 transition-opacity",
                     )}
                 >
                     <Icon path={ellipsisVertical} class="h-7" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
-                    <DropdownMenuLabel>{props.team} team</DropdownMenuLabel>
+                    <DropdownMenuLabel>
+                        {props.team === "ally" ? "Alliés" : "Adversaires"}
+                    </DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
                         <DropdownMenuItem

@@ -1917,12 +1917,12 @@ function PoolColumn(props: {
                 {(c) => (
                     <div class="flex items-center gap-3">
                         <Icon championKey={c.championKey} size={36} />
-                        <span class="w-28 truncate text-[13px]">
+                        <span class="w-24 shrink-0 truncate text-[13px]">
                             {props.name(c.championKey)}
                         </span>
                         <div
-                            class="relative h-6 flex-1 overflow-hidden rounded bg-neutral-800/60"
-                            title={`${percent(c.winrate, 1)} attendus sur ${count(c.games)} parties ce patch (${percent(c.wins / c.games, 1)} bruts)`}
+                            class="relative h-6 min-w-16 flex-1 overflow-hidden rounded bg-neutral-800/60"
+                            title={`${percent(c.winrate, 1)} attendus (± ${points(1.96 * c.error)}) sur ${count(c.games)} parties ce patch, ${percent(c.wins / c.games, 1)} bruts`}
                         >
                             <div
                                 class="absolute inset-y-0 left-0 rounded"
@@ -1933,11 +1933,8 @@ function PoolColumn(props: {
                                     background: `${props.color}99`,
                                 }}
                             />
-                            <span class="absolute inset-y-0 left-2 flex items-center font-semibold text-[13px]">
+                            <span class="absolute inset-y-0 left-2 flex items-center whitespace-nowrap font-semibold text-[13px] tabular-nums">
                                 {percent(c.winrate, 1)}
-                                <span class="ml-1 font-normal text-neutral-300">
-                                    ± {points(1.96 * c.error)}
-                                </span>
                             </span>
                         </div>
                         <span class="w-14 text-right text-neutral-400 text-[12px]">

@@ -59,7 +59,12 @@ export const BuildsView = () => {
         );
         if (index >= 0 && allyTeam[index]?.championKey) {
             setBuildPick({ team: "ally", index });
+            return;
         }
+        // Outside champion select, the first ally picked rather than an
+        // empty page
+        const first = allyTeam.findIndex((p) => p.championKey !== undefined);
+        if (first >= 0) setBuildPick({ team: "ally", index: first });
     });
 
     return (
@@ -73,7 +78,7 @@ export const BuildsView = () => {
                     when={buildPick()}
                     fallback={
                         <div class="text-neutral-400 text-center grid place-items-center h-full text-[14px]">
-                            Select a champion to view their build
+                            Prends un champion dans la draft pour voir son build
                         </div>
                     }
                 >

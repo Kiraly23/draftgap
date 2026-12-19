@@ -13,9 +13,12 @@ import { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { Table } from "../common/Table";
 import ChampionCell from "../common/ChampionCell";
 import { DuoPairHint } from "./DuoPairHint";
+import { BanSuggestions } from "./BanSuggestions";
+import { PickOrderHint } from "./PickOrderHint";
 import { RoleCell } from "../common/RoleCell";
 import {
     batch,
+    createEffect,
     createMemo,
     createSignal,
     Match,
@@ -53,7 +56,7 @@ import {
     thinnestPairingSample,
 } from "@draftgap/core/src/draft/explain";
 import { ratingToTier } from "@draftgap/core/src/draft/tier";
-import { formatRating, getRatingClass } from "../../utils/rating";
+import { formatRating } from "../../utils/rating";
 import { tooltip } from "../../directives/tooltip";
 import { useNuzlocke } from "../../contexts/NuzlockeContext";
 import { useDuo } from "../../contexts/DuoContext";
@@ -68,7 +71,7 @@ function formatGames(games: number) {
 }
 
 export default function DraftTable() {
-    const { dataset, dataset30Days } = useDataset();
+    const { dataset } = useDataset();
     const { selection, pickChampion, select, bans, ownedChampions } =
         useDraft();
     const {
@@ -360,7 +363,11 @@ export default function DraftTable() {
         });
     };
 
+    // Past a handful, a mark on most rows singles nothing out: the count in
+    // the line above says it
+    const MAX_MARKED_TIES = 8;
     const isTiedWithBest = (suggestion: Suggestion) =>
+        tiedWithBest().size <= MAX_MARKED_TIES &&
         tiedWithBest().has(`${suggestion.championKey}:${suggestion.role}`);
 
     const [analysisPick, _setAnalysisPick] = createSignal<{
@@ -413,6 +420,48 @@ export default function DraftTable() {
             setShowAnalysisPick(true);
         });
     }
+
+    /**
+     * What the table no longer shows in columns, under the winrate's terms:
+     * the champion's tier, how many games back the estimate, its margin.
+     */
+    // The bans, the pick order and the reason behind the pick stay one click
+    // away: the line above the table names the pick and nothing else
+    const [showAdvice, setShowAdvice] = createSignal(
+        localStorage.getItem("draftgap-advice-open") === "1",
+    );
+    createEffect(() =>
+        localStorage.setItem("draftgap-advice-open", showAdvice() ? "1" : "0"),
+    );
+
+    const notesFor = (suggestion: Suggestion) => {
+        const notes: string[] = [];
+        const rating = championTerm(suggestion)?.rating;
+        if (rating !== undefined && Number.isFinite(rating))
+            notes.push(
+                `Tier ${ratingToTier(rating)} : ${formatRating(rating)} % pour le champion seul`,
+            );
+        const patchGames =
+            dataset()!.championData[suggestion.championKey]?.statsByRole[
+                suggestion.role
+            ]?.games ?? 0;
+        const pairing = thinnestPairingSample(suggestion);
+        notes.push(
+            `${formatGames(patchGames)} parties sur ce patch${
+                pairing
+                    ? `, ${formatGames(pairing.games)} pour l'appariement le plus mince`
+                    : ""
+            }`,
+        );
+        if (patchGames < 500)
+            notes.push("Patch récent : l'estimation s'appuie sur 30 jours");
+        const stdError = suggestion.draftResult.winrateStdError;
+        if (stdError !== undefined)
+            notes.push(
+                `Marge d'erreur ± ${(stdError * 100).toFixed(1).replace(".", ",")} pt`,
+            );
+        return notes;
+    };
 
     const columns: () => ColumnDef<Suggestion>[] = () => [
         {
@@ -503,89 +552,7 @@ export default function DraftTable() {
                 ),
         },
         {
-            header: "Tier",
-            // The champion on its own, which is exactly the term the winrate is
-            // built from — so the two columns can never disagree.
-            accessorFn: (suggestion) =>
-                championTerm(suggestion)?.rating ?? Number.NEGATIVE_INFINITY,
-            cell: (info) => {
-                const rating = info.getValue<number>();
-
-                return (
-                    <Show
-                        when={Number.isFinite(rating)}
-                        fallback={
-                            <div class="flex justify-end text-neutral-500">
-                                –
-                            </div>
-                        }
-                    >
-                        <div
-                            class={`flex justify-end ${getRatingClass(rating)}`}
-                            // @ts-ignore
-                            use:tooltip={{
-                                content: `${formatRating(rating)}% pour le champion seul dans ce role, patch courant melange avec ses 30 jours. Ne bouge pas avec la draft : c'est la colonne Winrate qui s'en charge, et l'ecart entre les deux dit si le pick est porte par la draft ou par le champion.`,
-                            }}
-                        >
-                            {ratingToTier(rating)}
-                        </div>
-                    </Show>
-                );
-            },
-        },
-        {
-            header: "Parties",
-            accessorFn: (suggestion) =>
-                dataset()!.championData[suggestion.championKey]?.statsByRole[
-                    suggestion.role
-                ]?.games ?? 0,
-            cell: (info) => {
-                const suggestion = info.row.original;
-                const patchGames = info.getValue<number>();
-                const historyGames =
-                    dataset30Days()?.championData[suggestion.championKey]
-                        ?.statsByRole[suggestion.role]?.games ?? 0;
-
-                // Once champions are picked the estimate turns on the pairings,
-                // which are far sparser than the champion's own total
-                const pairing = thinnestPairingSample(suggestion);
-                const support = pairing?.games ?? historyGames;
-
-                return (
-                    <div
-                        class="flex justify-end items-baseline gap-1"
-                        // @ts-ignore
-                        use:tooltip={{
-                            content: (
-                                <span>
-                                    {Math.round(patchGames)} parties sur ce
-                                    patch pour le winrate du champion.{" "}
-                                    {pairing
-                                        ? `Le plus mince des ${pairing.pairings} appariements avec la draft actuelle en compte ${Math.round(pairing.games)}.`
-                                        : `${Math.round(historyGames)} sur 30 jours ; les appariements apparaitront quand des champions seront pick.`}
-                                </span>
-                            ),
-                        }}
-                    >
-                        <span
-                            classList={{
-                                // A fresh patch has barely any games yet, which
-                                // is why the estimate leans on the longer window
-                                "text-yellow-500": patchGames < 500,
-                                "text-neutral-400": patchGames >= 500,
-                            }}
-                        >
-                            {formatGames(patchGames)}
-                        </span>
-                        <span class="text-ink-3 text-[0.85em]">
-                            / {formatGames(support)}
-                        </span>
-                    </div>
-                );
-            },
-        },
-        {
-            header: "Matchup lane",
+            header: "Matchup",
             accessorFn: (suggestion) => {
                 const match =
                     suggestion.draftResult.matchupRating.matchupResults.find(
@@ -679,17 +646,11 @@ export default function DraftTable() {
                     use:tooltip={{
                         content: suggestionReasons(
                             reasonLinesFor(info.row.original),
+                            notesFor(info.row.original),
                         ),
                     }}
                 >
-                    <RatingText
-                        rating={info.getValue<number>()}
-                        stdError={
-                            config.showUncertainty
-                                ? info.row.original.draftResult.winrateStdError
-                                : undefined
-                        }
-                    />
+                    <RatingText rating={info.getValue<number>()} />
                 </div>
             ),
         },
@@ -710,7 +671,7 @@ export default function DraftTable() {
                 >
                     <Icon
                         path={informationCircle}
-                        class="w-4 h-4 opacity-40 hover:opacity-80 transition duration-150 ease-in-out"
+                        class="w-4 h-4 opacity-0 group-hover/row:opacity-40 hover:opacity-80! transition duration-150 ease-in-out"
                     />
                 </button>
             ),
@@ -833,54 +794,96 @@ export default function DraftTable() {
                     </div>
                 )}
             </Show>
-            <Show when={recommendedPick()}>
-                {(pick) => (
-                    <div class="mx-3 my-2 px-3 py-2 rounded-md border border-line bg-surface text-[13px] flex items-center gap-x-2 flex-wrap">
-                        <span class="text-ink-3">À prendre</span>
-                        <span class="font-semibold text-ink">
-                            {championName(
-                                dataset()!.championData[
-                                    pick().suggestion.championKey
-                                ],
-                                config,
-                            )}{" "}
-                            {displayNameByRole[pick().suggestion.role]}
-                        </span>
-                        <span class="text-ink-2">
-                            <Switch>
-                                <Match when={pick().reason === "favourite"}>
-                                    le plus solide parmi tes favoris
-                                </Match>
-                                <Match when={pick().reason === "familiar"}>
-                                    {pick().contenderCount} suggestions à
-                                    égalité, c'est celle que tu connais le mieux
-                                </Match>
-                                <Match when={pick().reason === "learn"}>
-                                    {pick().contenderCount} suggestions à
-                                    égalité —{" "}
-                                    {pick().masteryPoints
-                                        ? "c'est la moins jouée de ton pool"
-                                        : "tu ne l'as jamais jouée"}
-                                    , autant l'apprendre
-                                </Match>
-                                <Match when={pick().contenderCount > 1}>
-                                    {pick().contenderCount} suggestions à
-                                    égalité, celle-ci tient sur les données les
-                                    plus solides
-                                </Match>
-                                <Match when={true}>
-                                    nettement devant les autres
-                                </Match>
-                            </Switch>
-                        </span>
-                        <Show when={pick().contenderCount > 1}>
-                            <span class="text-ink-3">
-                                · marquées d'un trait à gauche
-                            </span>
+            <div class="mx-3 my-2 rounded-md border border-line bg-surface text-[13px]">
+                <div class="px-3 py-2 flex items-center gap-x-2">
+                    <Show
+                        when={recommendedPick()}
+                        fallback={<span class="text-ink-3">Conseils</span>}
+                    >
+                        {(pick) => (
+                            <>
+                                <span class="text-ink-3">À prendre</span>
+                                <span class="font-semibold text-ink">
+                                    {championName(
+                                        dataset()!.championData[
+                                            pick().suggestion.championKey
+                                        ],
+                                        config,
+                                    )}{" "}
+                                    {displayNameByRole[pick().suggestion.role]}
+                                </span>
+                                <Show when={pick().contenderCount > 1}>
+                                    <span class="text-ink-3">
+                                        · {pick().contenderCount} à égalité
+                                    </span>
+                                </Show>
+                            </>
+                        )}
+                    </Show>
+                    <button
+                        class="ml-auto text-ink-3 hover:text-ink transition-colors"
+                        aria-expanded={showAdvice()}
+                        onClick={() => setShowAdvice(!showAdvice())}
+                    >
+                        {showAdvice() ? "Masquer" : "Détails"}
+                    </button>
+                </div>
+                <Show when={showAdvice()}>
+                    <div class="px-3 pb-3 pt-1 border-t border-line flex flex-col gap-2">
+                        <Show when={recommendedPick()}>
+                            {(pick) => (
+                                <p class="text-ink-2 pt-1">
+                                    <Switch>
+                                        <Match
+                                            when={pick().reason === "favourite"}
+                                        >
+                                            le plus solide parmi tes favoris
+                                        </Match>
+                                        <Match
+                                            when={pick().reason === "familiar"}
+                                        >
+                                            {pick().contenderCount} suggestions
+                                            à égalité, c'est celle que tu
+                                            connais le mieux
+                                        </Match>
+                                        <Match when={pick().reason === "learn"}>
+                                            {pick().contenderCount} suggestions
+                                            à égalité —{" "}
+                                            {pick().masteryPoints
+                                                ? "c'est la moins jouée de ton pool"
+                                                : "tu ne l'as jamais jouée"}
+                                            , autant l'apprendre
+                                        </Match>
+                                        <Match when={pick().contenderCount > 1}>
+                                            {pick().contenderCount} suggestions
+                                            à égalité, celle-ci tient sur les
+                                            données les plus solides
+                                        </Match>
+                                        <Match when={true}>
+                                            nettement devant les autres
+                                        </Match>
+                                    </Switch>
+                                    <Show
+                                        when={
+                                            pick().contenderCount > 1 &&
+                                            tiedWithBest().size <=
+                                                MAX_MARKED_TIES
+                                        }
+                                    >
+                                        <span class="text-ink-3">
+                                            {" "}
+                                            · les suggestions à égalité sont
+                                            marquées d'un trait à gauche
+                                        </span>
+                                    </Show>
+                                </p>
+                            )}
                         </Show>
+                        <BanSuggestions />
+                        <PickOrderHint />
                     </div>
-                )}
-            </Show>
+                </Show>
+            </div>
             <Table
                 table={table}
                 onClickRow={pick}

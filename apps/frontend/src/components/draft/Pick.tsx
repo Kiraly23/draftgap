@@ -124,7 +124,7 @@ export function Pick(props: Props) {
 
     return (
         <div
-            class="flex-1 relative border-t border-line hover:bg-raised transition-colors duration-150 ease-in-out"
+            class="group/pick flex-1 relative border-t border-line hover:bg-raised transition-colors duration-150 ease-in-out"
             classList={{
                 "bg-raised! shadow-[inset_2px_0_0_var(--color-ink)]":
                     isSelected(),

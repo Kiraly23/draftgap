@@ -28,7 +28,7 @@ export function TeamSidebar(props: IProps) {
             : opponentDraftResult()?.totalRating;
 
     return (
-        <div class="bg-surface flex flex-col h-full relative">
+        <div class="group/team bg-surface flex flex-col h-full relative">
             <DamageDistributionBar team={props.team} />
             <div class="flex-1 flex justify-center items-center bg-bg">
                 <span

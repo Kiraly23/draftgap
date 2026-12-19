@@ -56,7 +56,7 @@ export function PickOptions(props: { team: Team; index: number }) {
                 <DropdownMenuTrigger
                     class={cn(
                         buttonVariants({ variant: "transparent" }),
-                        "px-1 py-2",
+                        "px-1 py-2 opacity-0 group-hover/pick:opacity-100 focus-visible:opacity-100 data-expanded:opacity-100 transition-opacity",
                     )}
                 >
                     <Icon path={ellipsisVertical} class="h-7" />

@@ -11,8 +11,6 @@ import {
     Switch,
 } from "solid-js";
 import DraftTable from "./components/draft/DraftTable";
-import { BanSuggestions } from "./components/draft/BanSuggestions";
-import { PickOrderHint } from "./components/draft/PickOrderHint";
 import { SupportPairing } from "./components/draft/SupportPairing";
 import { RoleFilter } from "./components/draft/RoleFilter";
 import { Search } from "./components/draft/Search";
@@ -44,7 +42,6 @@ import { AnalyzeHoverToggle } from "./components/draft/AnalyzeHoverToggle";
 import { useMedia } from "./hooks/useMedia";
 import { buttonVariants } from "./components/common/Button";
 import { cn } from "./utils/style";
-import { LanguageDropdownMenu } from "./components/LanguageMenu";
 import FocusView from "./components/views/focus/FocusView";
 import NuzlockeView from "./components/views/nuzlocke/NuzlockeView";
 import LiveGameView from "./components/views/live/LiveGameView";
@@ -229,8 +226,6 @@ const App: Component = () => {
                                                 <FilterMenu />
                                                 <AnalyzeHoverToggle />
                                             </div>
-                                            <BanSuggestions />
-                                            <PickOrderHint />
                                             <SupportPairing />
                                             <DraftTable />
                                         </div>
@@ -325,10 +320,6 @@ const App: Component = () => {
                     <Show when={isDesktop}>
                         <DatasetSyncButton />
                     </Show>
-                    <div class="text-[11px] leading-tight text-ink-3 hidden md:flex flex-col text-right tabular-nums">
-                        <span>Patch {dataset()?.version ?? ""}</span>
-                        <span>Mis à jour {timeAgo()}</span>
-                    </div>
                     <Dialog
                         open={showDownloadModal()}
                         onOpenChange={setShowDownloadModal}
@@ -339,7 +330,6 @@ const App: Component = () => {
                         setShowDownloadModal={setShowDownloadModal}
                     />
                     <div class="flex gap-1">
-                        <LanguageDropdownMenu />
                         <Dialog
                             open={showSettings()}
                             onOpenChange={setShowSettings}
@@ -359,6 +349,7 @@ const App: Component = () => {
                         <OptionsDropdownMenu
                             setShowSettings={setShowSettings}
                             setShowFAQ={setShowFAQ}
+                            dataLabel={`Patch ${dataset()?.version ?? ""} · mis à jour ${timeAgo()}`}
                         />
                     </div>
                 </div>
