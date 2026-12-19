@@ -258,6 +258,263 @@ async fn get_lcu_response_within(
     Ok(json)
 }
 
+/// The game being recorded by the built-in recorder: FFmpeg, and its file.
+#[derive(Default)]
+struct RecorderState {
+    current: std::sync::Mutex<Option<(std::process::Child, PathBuf)>>,
+}
+
+/// The FFmpeg shipped next to the app (a Tauri sidecar).
+fn ffmpeg_path() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = exe
+        .parent()
+        .ok_or("No app folder")?
+        .join("ffmpeg.exe");
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err("FFmpeg est introuvable à côté de l'app.".into())
+    }
+}
+
+/// Encoders to try, best first: the graphics card's, then the processor's.
+/// Each gets the screen as Direct3D frames from ddagrab.
+const ENCODERS: [&[&str]; 3] = [
+    &["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "28"],
+    &["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "26", "-qp_p", "28"],
+    &[
+        "-vf", "hwdownload,format=bgra,format=yuv420p",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+    ],
+];
+
+/// Starts recording the main screen into `folder` for a game: video only,
+/// 30 images a second, in an MP4 that stays readable even if the app dies
+/// mid-game. Returns the file's path.
+#[tauri::command]
+async fn start_recording(
+    app: tauri::AppHandle,
+    recorder: tauri::State<'_, RecorderState>,
+    folder: String,
+    game_id: u64,
+) -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    use tauri::Manager;
+
+    if recorder.current.lock().unwrap().is_some() {
+        return Err("Un enregistrement est déjà en cours.".into());
+    }
+    let dir = PathBuf::from(&folder);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Dossier {folder} : {e}"))?;
+    app.asset_protocol_scope()
+        .allow_directory(&dir, true)
+        .map_err(|e| e.to_string())?;
+    let ffmpeg = ffmpeg_path()?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = dir.join(format!("DraftGap {game_id} {stamp}.mp4"));
+
+    for encoder in ENCODERS {
+        let mut child = Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "ddagrab=framerate=30"])
+            .args(encoder)
+            .args(["-movflags", "+frag_keyframe+empty_moov+default_base_moof"])
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .spawn()
+            .map_err(|e| format!("FFmpeg n'a pas démarré : {e}"))?;
+        // An encoder the card lacks makes FFmpeg quit at once
+        tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(2)))
+            .await
+            .ok();
+        match child.try_wait() {
+            Ok(None) => {
+                *recorder.current.lock().unwrap() = Some((child, path.clone()));
+                return Ok(path.to_string_lossy().into_owned());
+            }
+            _ => continue,
+        }
+    }
+    Err("Aucun encodeur vidéo n'a marché sur ce PC.".into())
+}
+
+/// Stops the recording, letting FFmpeg finish the file. Returns its path,
+/// or nothing when no recording was running.
+#[tauri::command]
+async fn stop_recording(recorder: tauri::State<'_, RecorderState>) -> Result<Option<String>, String> {
+    let Some((mut child, path)) = recorder.current.lock().unwrap().take() else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Write;
+        // "q" asks FFmpeg to stop cleanly; kill it if it does not
+        if let Some(stdin) = child.stdin.as_mut() {
+            let _ = stdin.write_all(b"q");
+            let _ = stdin.flush();
+        }
+        for _ in 0..100 {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoFile {
+    path: String,
+    modified_ms: u64,
+    size_bytes: u64,
+}
+
+const VIDEO_EXTENSIONS: [&str; 3] = ["mp4", "mkv", "webm"];
+
+fn collect_videos(dir: &Path, depth: u32, out: &mut Vec<VideoFile>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_dir() {
+            if depth > 0 {
+                collect_videos(&path, depth - 1, out);
+            }
+            continue;
+        }
+        let is_video = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+        if !is_video {
+            continue;
+        }
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        out.push(VideoFile {
+            path: path.to_string_lossy().into_owned(),
+            modified_ms,
+            size_bytes: meta.len(),
+        });
+    }
+}
+
+/// The game recordings in the folders chosen in the settings (yours, and a
+/// partner's synced one), a few levels deep. Opens those folders, and only
+/// those, to the video player.
+#[tauri::command]
+async fn list_videos(app: tauri::AppHandle, folders: Vec<String>) -> Result<Vec<VideoFile>, String> {
+    use tauri::Manager;
+    let mut out = Vec::new();
+    for folder in folders {
+        let dir = PathBuf::from(&folder);
+        if !dir.is_dir() {
+            continue;
+        }
+        app.asset_protocol_scope()
+            .allow_directory(&dir, true)
+            .map_err(|e| format!("Could not open {folder}: {e}"))?;
+        let found = tauri::async_runtime::spawn_blocking(move || {
+            let mut files = Vec::new();
+            collect_videos(&dir, 3, &mut files);
+            files
+        })
+        .await
+        .map_err(|e| format!("Could not read {folder}: {e}"))?;
+        out.extend(found);
+    }
+    Ok(out)
+}
+
+/// Where the app may write in the client: its own rune page, the spells of
+/// the player's pick, and item sets. Nothing else can be changed from here.
+const LCU_WRITABLE: [&str; 3] = [
+    "lol-perks/v1/pages",
+    "lol-champ-select/v1/session/my-selection",
+    "lol-item-sets/v1/item-sets/",
+];
+
+/// Writes to the client for the build import: POST, PUT, PATCH or DELETE on
+/// one of the paths above. Returns the client's answer, `null` when empty.
+#[tauri::command]
+async fn lcu_write(
+    state: tauri::State<'_, AppState>,
+    method: String,
+    path: String,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    if !LCU_WRITABLE.iter().any(|p| path.starts_with(p)) || path.contains("..") {
+        return Err(format!("Writing to {path} is not allowed"));
+    }
+    let method = match method.as_str() {
+        "POST" => reqwest::Method::POST,
+        "PUT" => reqwest::Method::PUT,
+        "PATCH" => reqwest::Method::PATCH,
+        "DELETE" => reqwest::Method::DELETE,
+        _ => return Err(format!("Method {method} is not allowed")),
+    };
+    let lcu_data = lcu_credentials(&state).await?;
+    let mut request = state
+        .client
+        .request(method, format!("https://127.0.0.1:{}/{}", lcu_data.port, path))
+        .basic_auth(&lcu_data.username, Some(&lcu_data.password))
+        .timeout(LCU_TIMEOUT);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let res = request.send().await.map_err(|e| {
+        if e.is_timeout() {
+            format!("The client did not answer {path} in time")
+        } else {
+            format!("Could not reach the client: {e}")
+        }
+    })?;
+    let status = res.status();
+    let text = res
+        .text()
+        .await
+        .map_err(|e| format!("Could not read response body: {e}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "LCU returned {status}: {}",
+            text.chars().take(300).collect::<String>()
+        ));
+    }
+    if text.trim().is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(&text).map_err(|e| format!("Could not parse json: {e}"))
+}
+
+/// Reads any client path needed by the build import (rune pages, item sets).
+#[tauri::command]
+async fn lcu_read(state: tauri::State<'_, AppState>, path: String) -> Result<Value, String> {
+    if !(LCU_WRITABLE.iter().any(|p| path.starts_with(p)) || path == "lol-perks/v1/inventory")
+        || path.contains("..")
+    {
+        return Err(format!("Reading {path} is not allowed"));
+    }
+    get_lcu_response(&state, &path).await
+}
+
 #[tauri::command]
 async fn get_champ_select_session(
     state: tauri::State<'_, AppState>,
@@ -665,6 +922,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
+        .manage(RecorderState::default())
         .invoke_handler(tauri::generate_handler![
             get_champ_select_session,
             get_gameflow_session,
@@ -681,7 +939,12 @@ fn main() {
             get_dpm_build,
             get_lolalytics_build,
             append_log,
-            sync_dataset
+            sync_dataset,
+            lcu_write,
+            lcu_read,
+            list_videos,
+            start_recording,
+            stop_recording
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

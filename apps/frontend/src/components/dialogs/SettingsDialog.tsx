@@ -80,6 +80,12 @@ export default function SettingsDialog() {
         { key: "matchup" as const, label: "Matchups" },
     ];
 
+    const recorderOptions = [
+        { value: "off", label: "Non" },
+        { value: "builtin", label: "DraftGap" },
+        { value: "obs", label: "OBS" },
+    ] as const;
+
     const statsSiteOptions = [
         {
             value: "lolalytics",
@@ -98,7 +104,7 @@ export default function SettingsDialog() {
     return (
         <DialogContent>
             <DialogHeader>
-                <DialogTitle>Settings</DialogTitle>
+                <DialogTitle>Réglages</DialogTitle>
             </DialogHeader>
             <div>
                 <h3 class="text-[16px] font-semibold">Draft</h3>
@@ -156,7 +162,7 @@ export default function SettingsDialog() {
             </div>
 
             <div>
-                <h3 class="text-[16px] font-semibold">Accuracy</h3>
+                <h3 class="text-[16px] font-semibold">Précision</h3>
 
                 <div class="flex space-x-8 items-center justify-between mt-2">
                     <div>
@@ -361,7 +367,7 @@ export default function SettingsDialog() {
 
             <Show when={isDesktop}>
                 <div>
-                    <h3 class="text-[16px] font-semibold">League Client</h3>
+                    <h3 class="text-[16px] font-semibold">Client LoL</h3>
                     <div class="flex space-x-16 items-center justify-between mt-2">
                         <span class="text-[13px] font-medium">
                             Disable league client integration
@@ -379,8 +385,116 @@ export default function SettingsDialog() {
                 </div>
             </Show>
 
+            <Show when={isDesktop}>
+                <div>
+                    <h3 class="text-[16px] font-semibold">
+                        Enregistrements de parties
+                    </h3>
+                    <p class="text-[12px] text-ink-3 mt-1">
+                        Les dossiers où Outplayed (ou un autre outil) range tes
+                        parties, pour revoir une mort depuis l'analyse d'une
+                        partie. Celui de ton duo peut être un dossier Google
+                        Drive partagé.
+                    </p>
+                    <div class="flex flex-col gap-1 mt-2">
+                        <span class="text-[13px] font-medium">
+                            Enregistrer chaque partie
+                        </span>
+                        <ButtonGroup
+                            options={recorderOptions}
+                            selected={config.recorder ?? "off"}
+                            size="sm"
+                            onChange={(value: "off" | "builtin" | "obs") =>
+                                setConfig({
+                                    recorder:
+                                        value === "off" ? undefined : value,
+                                })
+                            }
+                        />
+                    </div>
+                    <Show when={config.recorder === "builtin"}>
+                        <p class="text-[12px] text-ink-3 mt-1">
+                            DraftGap filme ton écran principal pendant chaque
+                            partie, sans le son, dans « Tes vidéos ». Compte 1 à
+                            2 Go par partie.
+                        </p>
+                    </Show>
+                    <Show when={config.recorder === "obs"}>
+                        <p class="text-[12px] text-ink-3 mt-1">
+                            Dans OBS : Outils › Paramètres du serveur WebSocket,
+                            active le serveur. Le port et le mot de passe sont
+                            sur la même fenêtre.
+                        </p>
+                        <div class="flex gap-2 mt-2">
+                            <label class="flex flex-col gap-1 w-24">
+                                <span class="text-[13px] font-medium">
+                                    Port
+                                </span>
+                                <input
+                                    class="rounded-md border border-line bg-surface px-2 py-1 text-[13px]"
+                                    inputmode="numeric"
+                                    placeholder="4455"
+                                    value={config.obsPort ?? ""}
+                                    onChange={(e) =>
+                                        setConfig({
+                                            obsPort:
+                                                Number(e.currentTarget.value) ||
+                                                undefined,
+                                        })
+                                    }
+                                />
+                            </label>
+                            <label class="flex flex-1 flex-col gap-1">
+                                <span class="text-[13px] font-medium">
+                                    Mot de passe du serveur
+                                </span>
+                                <input
+                                    type="password"
+                                    class="rounded-md border border-line bg-surface px-2 py-1 text-[13px]"
+                                    value={config.obsPassword ?? ""}
+                                    onChange={(e) =>
+                                        setConfig({
+                                            obsPassword: e.currentTarget.value,
+                                        })
+                                    }
+                                />
+                            </label>
+                        </div>
+                    </Show>
+                    <label class="flex flex-col gap-1 mt-2">
+                        <span class="text-[13px] font-medium">Tes vidéos</span>
+                        <input
+                            class="rounded-md border border-line bg-surface px-2 py-1 text-[13px]"
+                            placeholder={"D:\\Outplayed"}
+                            value={config.videoFolder ?? ""}
+                            onChange={(e) =>
+                                setConfig({
+                                    videoFolder: e.currentTarget.value.trim(),
+                                })
+                            }
+                        />
+                    </label>
+                    <label class="flex flex-col gap-1 mt-2">
+                        <span class="text-[13px] font-medium">
+                            Vidéos de ton duo
+                        </span>
+                        <input
+                            class="rounded-md border border-line bg-surface px-2 py-1 text-[13px]"
+                            placeholder={"G:\\Mon Drive\\Duo\\JustSleeping"}
+                            value={config.duoVideoFolder ?? ""}
+                            onChange={(e) =>
+                                setConfig({
+                                    duoVideoFolder:
+                                        e.currentTarget.value.trim(),
+                                })
+                            }
+                        />
+                    </label>
+                </div>
+            </Show>
+
             <div>
-                <h3 class="text-[16px] font-semibold">Misc</h3>
+                <h3 class="text-[16px] font-semibold">Divers</h3>
                 <div class="flex flex-col gap-1 mt-2">
                     <span class="text-[13px] font-medium">
                         Favourite builds site

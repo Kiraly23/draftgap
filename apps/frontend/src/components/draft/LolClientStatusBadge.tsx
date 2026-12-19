@@ -29,20 +29,20 @@ export const LolClientStatusBadge: Component<Props> = (props) => {
                     theme="primary"
                     class="hidden md:block hover:opacity-70 transition"
                 >
-                    Sync with league client
+                    Synchroniser avec le client
                 </Badge>
             </Match>
             <Match when={clientState() === ClientState.Disabled}>
-                <Badge theme="secondary">Disabled</Badge>
+                <Badge theme="secondary">Désactivé</Badge>
             </Match>
             <Match when={clientState() === ClientState.MainMenu}>
-                <Badge theme="primary">Connected</Badge>
+                <Badge theme="primary">Connecté</Badge>
             </Match>
             <Match when={clientState() === ClientState.InChampSelect}>
-                <Badge theme="primary">Champ Select</Badge>
+                <Badge theme="primary">Sélection</Badge>
             </Match>
             <Match when={clientState() === ClientState.InGame}>
-                <Badge theme="primary">In Game</Badge>
+                <Badge theme="primary">En partie</Badge>
             </Match>
             <Match when={clientState() === ClientState.NotFound}>
                 <Dialog>

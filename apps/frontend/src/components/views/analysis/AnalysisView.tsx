@@ -121,7 +121,7 @@ export default function AnalysisView() {
                             // @ts-ignore
                             use:tooltip={{
                                 content: (
-                                    <>Base winrates of individual champions</>
+                                    <>Winrate de base de chaque champion</>
                                 ),
                             }}
                         >
@@ -143,7 +143,7 @@ export default function AnalysisView() {
                             // @ts-ignore
                             use:tooltip={{
                                 content: (
-                                    <>Base winrates of individual champions</>
+                                    <>Winrate de base de chaque champion</>
                                 ),
                             }}
                         >

@@ -128,3 +128,17 @@ export async function getDpmBuild(
         patch,
     })) as DpmBuild | null;
 }
+
+/** Reads a client path the build import needs (rune pages, item sets). */
+export async function lcuRead<T>(path: string): Promise<T | null> {
+    return (await invoke("lcu_read", { path })) as T | null;
+}
+
+/** Writes to the client for the build import; see `lcu_write` for what is allowed. */
+export async function lcuWrite<T = unknown>(
+    method: "POST" | "PUT" | "PATCH" | "DELETE",
+    path: string,
+    body?: unknown,
+): Promise<T | null> {
+    return (await invoke("lcu_write", { method, path, body })) as T | null;
+}

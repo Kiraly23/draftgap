@@ -11,6 +11,7 @@ import { useBuild } from "../../../contexts/BuildContext";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { tooltip } from "../../../directives/tooltip";
 import { ratingPoints } from "./ChoiceDelta";
+import { ImportBuildButton } from "./ImportBuildButton";
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions
 tooltip;
 
@@ -393,6 +394,8 @@ export const RecommendedBuild: Component = () => {
                             </ul>
                         </Show>
                     </div>
+
+                    <ImportBuildButton />
                 </Panel>
             )}
         </Show>

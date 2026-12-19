@@ -62,7 +62,7 @@ export const Toast: Component<Props> = (props) => {
                             class="rounded-md inline-flex text-ink-3 hover:text-ink-2 transition ease-out duration-150"
                             onClick={() => toast.dismiss(props.t.id)}
                         >
-                            <span class="sr-only">Close</span>
+                            <span class="sr-only">Fermer</span>
                             <svg
                                 class="h-5 w-5"
                                 viewBox="0 0 20 20"

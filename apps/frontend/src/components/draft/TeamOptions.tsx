@@ -41,7 +41,7 @@ export function TeamOptions(props: Props) {
                             onSelect={() => resetTeam(props.team)}
                         >
                             <DropdownMenuIcon path={trash} />
-                            <span>Reset team</span>
+                            <span>Vider l'équipe</span>
                         </DropdownMenuItem>
                     </DropdownMenuGroup>
                 </DropdownMenuContent>

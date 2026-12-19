@@ -16,7 +16,7 @@ export const WinrateDecompositionDialog: Component<Props> = (props) => {
     return (
         <DialogContent class="max-w-3xl">
             <DialogHeader>
-                <DialogTitle>Winrate Decomposition</DialogTitle>
+                <DialogTitle>Décomposition du winrate</DialogTitle>
             </DialogHeader>
             <div
                 class={`grid overflow-hidden rounded-lg bg-primary grid-cols-2 sm:grid-cols-3`}
@@ -24,7 +24,7 @@ export const WinrateDecompositionDialog: Component<Props> = (props) => {
                 <SummaryCard
                     class="py-2!"
                     icon={presentationChartLine}
-                    title="Draftgap winrate"
+                    title="Winrate DraftGap"
                     rating={props.data.rating}
                     tooltip={
                         <>
@@ -37,7 +37,7 @@ export const WinrateDecompositionDialog: Component<Props> = (props) => {
                 <SummaryCard
                     class="py-2!"
                     icon={presentationChartLine}
-                    title="Observed winrate"
+                    title="Winrate observé"
                     rating={winrateToRating(props.data.wins / props.data.games)}
                     tooltip={
                         <>
@@ -49,7 +49,7 @@ export const WinrateDecompositionDialog: Component<Props> = (props) => {
                 <SummaryCard
                     class="py-2!"
                     icon={hashtag}
-                    title="Observed games"
+                    title="Parties observées"
                     number={Math.ceil(props.data.games)}
                     tooltip={
                         <>Number of games in the sample from the dataset.</>

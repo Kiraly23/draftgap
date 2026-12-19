@@ -1,4 +1,12 @@
-import { For, Match, Show, Switch, createMemo, onMount } from "solid-js";
+import {
+    For,
+    Match,
+    Show,
+    Switch,
+    createMemo,
+    createSignal,
+    onMount,
+} from "solid-js";
 import { displayNameByRole } from "@draftgap/core/src/models/Role";
 import { DuoGame } from "@draftgap/core/src/duo/duo";
 import {
@@ -23,6 +31,9 @@ import { LoadingIcon } from "../../icons/LoadingIcon";
 import { useChampionName } from "../focus/FocusGameSection";
 import { cn } from "../../../utils/style";
 import { Icon } from "./parts";
+import { ClipPlayer, useRecording } from "./GameClip";
+import { VideoFile } from "@draftgap/core/src/duo/recordings";
+import { useUser } from "../../../contexts/UserContext";
 import {
     ME_COLOR,
     ME_RING,
@@ -54,7 +65,7 @@ export function GameAnalysis(props: { game: DuoGame }) {
             }
         >
             <Match when={analysis()}>
-                {(a) => <AnalysisPanel analysis={a()} />}
+                {(a) => <AnalysisPanel analysis={a()} game={props.game} />}
             </Match>
             <Match when={duo.analyzing().has(props.game.gameId)}>
                 <p class="flex items-center gap-2 text-neutral-400 text-[13px]">
@@ -106,8 +117,18 @@ export function GameHeadline(props: { game: DuoGame }) {
     );
 }
 
-function AnalysisPanel(props: { analysis: DuoGameAnalysis }) {
+function AnalysisPanel(props: { analysis: DuoGameAnalysis; game: DuoGame }) {
     const duo = useDuo();
+    const { config } = useUser();
+    const myRecording = useRecording(
+        () => config.videoFolder,
+        () => props.game,
+        true,
+    );
+    const duoRecording = useRecording(
+        () => config.duoVideoFolder,
+        () => props.game,
+    );
     const name = useChampionName();
     const partnerName = () =>
         duo.setup()?.partner.name.split("#")[0] ?? "ton duo";
@@ -155,6 +176,8 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis }) {
                     color={ME_COLOR}
                     ring={ME_RING}
                     read={props.analysis.me}
+                    recording={myRecording()}
+                    gameDuration={props.analysis.duration}
                     baseline={
                         baseline().games >= MIN_BASELINE_GAMES
                             ? baseline()
@@ -166,6 +189,8 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis }) {
                     color={PARTNER_COLOR}
                     ring={PARTNER_RING}
                     read={props.analysis.partner}
+                    recording={duoRecording()}
+                    gameDuration={props.analysis.duration}
                 />
             </div>
 
@@ -541,9 +566,13 @@ function PlayerPanel(props: {
     ring: string;
     read: PlayerRead;
     baseline?: ReturnType<typeof baselineOf>;
+    /** This player's recording of the game, to replay a death. */
+    recording?: VideoFile;
+    gameDuration: number;
 }) {
     const name = useChampionName();
     const r = () => props.read;
+    const [clipAt, setClipAt] = createSignal<number>();
 
     return (
         <div class="flex flex-col gap-3 rounded-lg bg-black/30 p-4">
@@ -625,19 +654,28 @@ function PlayerPanel(props: {
                     <div class="flex flex-wrap gap-1.5">
                         <For each={r().deathReads}>
                             {(d) => (
-                                <span
+                                <button
+                                    type="button"
+                                    disabled={!props.recording}
+                                    onClick={() => setClipAt(d.at)}
                                     class={cn(
-                                        "flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px]",
+                                        "flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] disabled:cursor-default enabled:hover:brightness-125",
                                         d.traded
                                             ? "border-neutral-700 text-neutral-400"
                                             : "border-red-900 bg-red-950/40 text-red-200",
                                     )}
                                     title={
-                                        d.traded
+                                        (d.traded
                                             ? "Ton équipe a pris un kill dans les 15 s"
-                                            : "Aucun kill de ton équipe dans les 15 s"
+                                            : "Aucun kill de ton équipe dans les 15 s") +
+                                        (props.recording
+                                            ? " · clique pour revoir"
+                                            : "")
                                     }
                                 >
+                                    <Show when={props.recording}>
+                                        <span aria-hidden>▶</span>
+                                    </Show>
                                     <span class="tabular-nums">
                                         {clockOf(d.at)}
                                     </span>
@@ -658,10 +696,18 @@ function PlayerPanel(props: {
                                             gank
                                         </span>
                                     </Show>
-                                </span>
+                                </button>
                             )}
                         </For>
                     </div>
+                    <Show when={props.recording && clipAt() !== undefined}>
+                        <ClipPlayer
+                            recording={props.recording!}
+                            at={clipAt()!}
+                            gameDuration={props.gameDuration}
+                            onClose={() => setClipAt(undefined)}
+                        />
+                    </Show>
                 </div>
             </Show>
         </div>

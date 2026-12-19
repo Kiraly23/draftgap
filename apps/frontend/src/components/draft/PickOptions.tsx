@@ -81,7 +81,7 @@ export function PickOptions(props: { team: Team; index: number }) {
                             }
                         >
                             <DropdownMenuIcon path={trash} />
-                            <span>Reset</span>
+                            <span>Retirer</span>
                             <DropdownMenuShortcut>R</DropdownMenuShortcut>
                         </DropdownMenuItem>
                         <DropdownMenuItem disabled={!champion()} asChild>
@@ -119,7 +119,7 @@ export function PickOptions(props: { team: Team; index: number }) {
                             }
                         >
                             <DropdownMenuIcon path={presentationChartLine} />
-                            <span>Analysis</span>
+                            <span>Analyse</span>
                             <DropdownMenuShortcut>F</DropdownMenuShortcut>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />

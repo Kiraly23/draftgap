@@ -38,7 +38,7 @@ export const createErrorToast = (message: string) => {
             <Toast
                 t={t}
                 icon={exclamationCircle}
-                title="Error"
+                title="Erreur"
                 content={message}
             />
         ),

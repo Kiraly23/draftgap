@@ -25,6 +25,7 @@ import { ClientState, useLolClient } from "./contexts/LolClientContext";
 import { Badge } from "./components/common/Badge";
 import { FilterMenu } from "./components/draft/FilterMenu";
 import { formatDistance } from "date-fns";
+import { fr } from "date-fns/locale";
 import { ViewTabs } from "./components/common/ViewTabs";
 import { BuildsView } from "./components/views/builds/BuildsView";
 import { useDraftView } from "./contexts/DraftViewContext";
@@ -105,6 +106,7 @@ const App: Component = () => {
         dataset()
             ? formatDistance(new Date(dataset()!.date), new Date(), {
                   addSuffix: true,
+                  locale: fr,
               })
             : "";
 
@@ -157,7 +159,7 @@ const App: Component = () => {
                                             value: "draft",
                                         },
                                         {
-                                            label: "Draft Analysis",
+                                            label: "Analyse",
                                             value: "analysis",
                                         },
                                         {
@@ -325,7 +327,7 @@ const App: Component = () => {
                     </Show>
                     <div class="text-[11px] leading-tight text-ink-3 hidden md:flex flex-col text-right tabular-nums">
                         <span>Patch {dataset()?.version ?? ""}</span>
-                        <span>Last updated {timeAgo()}</span>
+                        <span>Mis à jour {timeAgo()}</span>
                     </div>
                     <Dialog
                         open={showDownloadModal()}

@@ -34,7 +34,7 @@ export function TeamSelector() {
                             ).length === 5
                         }
                     >
-                        {team}
+                        {team === "ally" ? "Alliés" : "Adversaires"}
                     </button>
                 )}
             </For>

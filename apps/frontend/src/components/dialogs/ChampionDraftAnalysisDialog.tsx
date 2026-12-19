@@ -59,7 +59,7 @@ export function ChampionDraftAnalysisDialog(props: Props) {
                 <div class="flex flex-col justify-center">
                     <DialogTitle>{name()}</DialogTitle>
                     <span class="text-neutral-300 mb-[16px] text-[15px] font-semibold">
-                        {props.team === "ally" ? "Ally" : "Opponent"}{" "}
+                        {props.team === "ally" ? "Allié" : "Adversaire"}{" "}
                         {displayNameByRole[role()!]}
                     </span>
                 </div>

@@ -67,7 +67,7 @@ export function Search() {
                     ref={inputEl}
                     id="draftTableSearch"
                     class="text-[13px] py-1.5 block w-full rounded-md border border-line pl-9 bg-surface placeholder:text-ink-3 text-ink focus:border-neutral-600"
-                    placeholder="Search"
+                    placeholder="Rechercher"
                     value={search()}
                     onInput={onInput}
                 />

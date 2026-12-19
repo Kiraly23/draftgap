@@ -225,7 +225,9 @@ export default function DraftTable() {
     const tiedWithBest = createMemo(() => {
         const tied = new Set<string>();
         const suggestions = comparedSuggestions();
-        if (!config.showUncertainty || suggestions.length === 0) return tied;
+        // A fact about the data, computed even with the ± hidden: without
+        // it every suggestion would count as tied with the best
+        if (suggestions.length === 0) return tied;
 
         const best = suggestions.reduce((a, b) =>
             b.draftResult.winrate > a.draftResult.winrate ? b : a,
@@ -473,7 +475,7 @@ export default function DraftTable() {
             enableSorting: false,
         },
         {
-            header: "Role",
+            header: "Rôle",
             accessorFn: (suggestion) => suggestion.role,
             cell: (info) => <RoleCell role={info.getValue<Role>()} />,
             meta: {
@@ -532,7 +534,7 @@ export default function DraftTable() {
             },
         },
         {
-            header: "Games",
+            header: "Parties",
             accessorFn: (suggestion) =>
                 dataset()!.championData[suggestion.championKey]?.statsByRole[
                     suggestion.role
@@ -583,7 +585,7 @@ export default function DraftTable() {
             },
         },
         {
-            header: "Lane Matchup",
+            header: "Matchup lane",
             accessorFn: (suggestion) => {
                 const match =
                     suggestion.draftResult.matchupRating.matchupResults.find(
@@ -643,7 +645,7 @@ export default function DraftTable() {
         ...(config.anticipateEnemyPicks
             ? ([
                   {
-                      header: "After Answer",
+                      header: "Après réponse",
                       accessorFn: (suggestion) =>
                           suggestion.anticipatedWinrate ?? null,
                       cell: (info) => (
@@ -871,6 +873,11 @@ export default function DraftTable() {
                                 </Match>
                             </Switch>
                         </span>
+                        <Show when={pick().contenderCount > 1}>
+                            <span class="text-ink-3">
+                                · marquées d'un trait à gauche
+                            </span>
+                        </Show>
                     </div>
                 )}
             </Show>
@@ -883,9 +890,9 @@ export default function DraftTable() {
                             !ownsChampion(r.original.championKey)) &&
                             "opacity-30",
                         isTiedWithBest(r.original) &&
-                            "shadow-[inset_2px_0_0_var(--color-ink-3)]",
+                            "shadow-[inset_3px_0_0_var(--color-ink-2)]",
                         isRecommended(r.original) &&
-                            "bg-raised shadow-[inset_2px_0_0_var(--color-ink)]",
+                            "bg-raised shadow-[inset_3px_0_0_var(--color-ink)]",
                     )
                 }
                 id="draft-table"

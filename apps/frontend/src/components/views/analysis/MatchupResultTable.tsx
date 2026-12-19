@@ -56,7 +56,7 @@ export function MatchupResultTable(
             sortDescFirst: false,
         },
         {
-            header: "Ally",
+            header: "Allié",
             accessorFn: (result) => result.championKeyA,
             cell: (info) => (
                 <ChampionCell
@@ -107,7 +107,7 @@ export function MatchupResultTable(
             },
         },
         {
-            header: () => <div class="text-center w-full">Winner</div>,
+            header: () => <div class="text-center w-full">Gagnant</div>,
             id: "winner",
             accessorFn: (result) => result.rating > 0,
             cell: (info) => <WinnerCell winner={info.getValue<boolean>()} />,
@@ -127,7 +127,7 @@ export function MatchupResultTable(
             sortDescFirst: false,
         },
         {
-            header: "Opponent",
+            header: "Adversaire",
             accessorFn: (result) => result.championKeyB,
             cell: (info) => (
                 <ChampionCell

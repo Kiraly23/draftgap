@@ -119,7 +119,7 @@ export const BuildMatchupTable = (
             sortDescFirst: false,
         },
         {
-            header: "Ally",
+            header: "Allié",
             accessorFn: () => partialBuildDataset()!.championKey,
             cell: (info) => (
                 <ChampionCell championKey={info.getValue<string>()} hideName />
@@ -165,7 +165,7 @@ export const BuildMatchupTable = (
             },
         },
         {
-            header: "Opponent",
+            header: "Adversaire",
             id: "opponentChampionKey",
             accessorFn: (result) => result.championKey,
             cell: (info) => (

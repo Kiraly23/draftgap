@@ -45,7 +45,7 @@ export const OptionsDropdownMenu: Component<Props> = (props) => {
                         onSelect={() => props.setShowSettings(true)}
                     >
                         <DropdownMenuIcon path={cog_6Tooth} />
-                        <span>Settings</span>
+                        <span>Réglages</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => props.setShowFAQ(true)}>
                         <DropdownMenuIcon path={questionMarkCircle} />
@@ -78,7 +78,7 @@ export const OptionsDropdownMenu: Component<Props> = (props) => {
                             class="flex items-center"
                         >
                             <DropdownMenuIcon path={heart} />
-                            <span>Donate</span>
+                            <span>Faire un don</span>
                         </a>
                     </DropdownMenuItem>
                 </DropdownMenuGroup>

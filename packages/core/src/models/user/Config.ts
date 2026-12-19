@@ -33,6 +33,23 @@ type DraftTablePlacement =
     (typeof DraftTablePlacement)[keyof typeof DraftTablePlacement];
 
 export type DraftGapConfig = {
+    // GAME RECORDINGS
+    /** Where your games are recorded (Outplayed or the like); empty for none. */
+    videoFolder?: string;
+    /** Your duo partner's recordings, a folder synced between you; empty for none. */
+    duoVideoFolder?: string;
+    /** Seconds the recording tool keeps after the game ends, to time clips. */
+    videoTailSeconds?: number;
+    /**
+     * What records each game: the recorder built into the app (FFmpeg, into
+     * `videoFolder`), OBS through its WebSocket server, or nothing.
+     */
+    recorder?: "builtin" | "obs";
+    /** The port of OBS's WebSocket server; 4455 when unset. */
+    obsPort?: number;
+    /** The password of OBS's WebSocket server, if it asks for one. */
+    obsPassword?: string;
+
     // DRAFT ANALYSIS
     ignoreChampionWinrates: boolean;
     riskLevel: RiskLevel;

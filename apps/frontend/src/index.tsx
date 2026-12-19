@@ -1,5 +1,7 @@
 /* @refresh reload */
 import { render } from "solid-js/web";
+import { createErrorToast } from "./utils/toast";
+import { GameRecorder } from "./components/GameRecorder";
 import { ErrorBoundary } from "solid-js";
 
 import "@fontsource-variable/inter";
@@ -32,11 +34,22 @@ setupAnalytics();
 
 // Failures outside any component — a rejected promise in the client polling,
 // say — would otherwise only ever reach a console nobody has open
+// ...and are shown, at most once a minute, so a failure is not silent
+let lastErrorToastAt = 0;
+const reportError = (context: string, error: unknown) => {
+    logError(context, error);
+    const now = Date.now();
+    if (now - lastErrorToastAt < 60_000) return;
+    lastErrorToastAt = now;
+    createErrorToast(
+        "Une erreur est survenue. Si l'app ne répond plus, recharge-la (Ctrl+R).",
+    );
+};
 window.addEventListener("error", (event) =>
-    logError("window", event.error ?? event.message),
+    reportError("window", event.error ?? event.message),
 );
 window.addEventListener("unhandledrejection", (event) =>
-    logError("promise", event.reason),
+    reportError("promise", event.reason),
 );
 
 const queryClient = new QueryClient();
@@ -51,6 +64,7 @@ const ClientViews = () => (
             <DuoProvider>
                 <DraftRecordsProvider>
                     <App />
+                    <GameRecorder />
                 </DraftRecordsProvider>
             </DuoProvider>
         </NuzlockeProvider>

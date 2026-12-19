@@ -1,5 +1,14 @@
 import { Placement } from "@popperjs/core";
-import { Accessor, JSX, createRoot, onCleanup, onMount } from "solid-js";
+import {
+    Accessor,
+    JSX,
+    catchError,
+    createRoot,
+    getOwner,
+    onCleanup,
+    onMount,
+} from "solid-js";
+import { logError } from "../utils/log";
 import { useTooltip } from "../contexts/TooltipContext";
 
 type HelpPopoverParams = {
@@ -20,6 +29,7 @@ export function tooltip(
         setPopoverVisible,
     } = useTooltip();
 
+    const owner = getOwner();
     let timeout: NodeJS.Timeout | undefined;
     // The content is built on hover, outside the component: give it a root
     // so its computations stop once hidden instead of running on stale data
@@ -28,10 +38,18 @@ export function tooltip(
     // Hover, or keyboard focus for what can take it
     const onHover = () => {
         disposeContent?.();
-        const { content, placement, delay } = createRoot((dispose) => {
+        // Under the element's owner, so its context reaches the content; an
+        // error in it closes the tooltip instead of escaping every boundary
+        // (built from an event, it has none) and freezing the app
+        const params = createRoot((dispose) => {
             disposeContent = dispose;
-            return accessor();
-        });
+            return catchError(accessor, (error) => {
+                logError("tooltip", error);
+                setPopoverVisible(false);
+            });
+        }, owner);
+        if (!params) return;
+        const { content, placement, delay } = params;
 
         timeout = setTimeout(() => {
             setPopoverContent(content);
