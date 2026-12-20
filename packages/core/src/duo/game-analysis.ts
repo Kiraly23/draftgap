@@ -19,7 +19,7 @@ import {
  */
 
 /** Raised when the reading changes, so stored analyses are read again. */
-export const GAME_ANALYSIS_VERSION = 3;
+export const GAME_ANALYSIS_VERSION = 4;
 
 /** The lane phase ends around 14 minutes, when the turret plates fall. */
 export const LANE_END_SECONDS = 14 * 60;

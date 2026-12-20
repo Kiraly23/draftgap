@@ -114,4 +114,19 @@ describe("scoreLobby", () => {
             expect(s.score).toBeLessThanOrEqual(100);
         }
     });
+    it("tells each part's own figure and place", () => {
+        const players = lobby(
+            Object.fromEntries(
+                Array.from({ length: 10 }, (_, i) => [
+                    i + 1,
+                    { killParticipation: i / 10, laneLead: 500 },
+                ]),
+            ),
+        );
+        const parts = scoreLobby(players, 100).get(10)!.parts;
+        const kp = parts.find((p) => p.id === "participation")!;
+        expect(kp.stat).toBe(0.9);
+        expect(kp.place).toBe(1);
+        expect(parts.find((p) => p.id === "lane")!.stat).toBe(500);
+    });
 });

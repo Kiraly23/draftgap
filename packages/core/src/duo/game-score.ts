@@ -47,6 +47,15 @@ export type ScorePart = {
     /** 0 (worst) to 1 (best). */
     value: number;
     weight: number;
+    /**
+     * The player's own figure: a share (0 to 1), a ratio, per minute, the
+     * lane lead in gold plus XP, or a count. Absent when it is not known.
+     */
+    stat?: number;
+    /** Place among the ten on that stat, 1 the best; for ranked stats. */
+    place?: number;
+    /** The opposite number's figure, for what is set against it alone. */
+    versus?: number;
 };
 
 export type GameScore = {
@@ -157,6 +166,51 @@ export function scoreLobby(
         }
     };
 
+    /** Place among the lobby, 1 the highest; ties share the better one. */
+    const placeOf = (value: number, all: number[]) =>
+        1 + all.filter((v) => v > value).length;
+    const detailOf = (
+        p: LobbyPlayer,
+        id: ScorePartId,
+    ): Pick<ScorePart, "stat" | "place" | "versus"> => {
+        switch (id) {
+            case "participation":
+                return {
+                    stat: p.killParticipation,
+                    place: placeOf(p.killParticipation, columns.participation),
+                };
+            case "kda":
+                return { stat: p.kda, place: placeOf(p.kda, columns.kda) };
+            case "damage":
+                return {
+                    stat: p.damageShare,
+                    place: placeOf(p.damageShare, columns.damage),
+                };
+            case "farm":
+                return {
+                    stat: p.csPerMinute,
+                    place: placeOf(p.csPerMinute, columns.farm),
+                };
+            case "vision":
+                return {
+                    stat: p.visionPerMinute,
+                    place: placeOf(p.visionPerMinute, columns.vision),
+                };
+            case "lane":
+                return { stat: p.laneLead };
+            case "epic":
+                return {
+                    stat: p.epicMonsters,
+                    versus: opposite(p)?.epicMonsters ?? 0,
+                };
+            case "early":
+                return {
+                    stat: p.earlyKills,
+                    versus: opposite(p)?.earlyKills ?? 0,
+                };
+        }
+    };
+
     const raw = players.map((p) => {
         const weights = WEIGHTS[p.role ?? Role.Middle];
         const parts = (Object.keys(weights) as ScorePartId[]).map(
@@ -164,6 +218,7 @@ export function scoreLobby(
                 id,
                 value: valueOf(p, id),
                 weight: weights[id]!,
+                ...detailOf(p, id),
             }),
         );
         const sum = parts.reduce((s, part) => s + part.value * part.weight, 0);
