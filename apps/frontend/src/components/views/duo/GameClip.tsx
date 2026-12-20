@@ -11,11 +11,14 @@ import { useMedia } from "../../../hooks/useMedia";
 import { logError } from "../../../utils/log";
 import { recordedGames } from "../../../utils/obs";
 
-/** A folder read once per session: recordings appear between games, not within. */
+/**
+ * A folder's videos, read once and kept: the app stays open between games,
+ * so a recording missing from it makes the caller read the folder again.
+ */
 const listings = new Map<string, Promise<VideoFile[]>>();
 
-function listFolder(folder: string) {
-    let listing = listings.get(folder);
+function listFolder(folder: string, fresh = false) {
+    let listing = fresh ? undefined : listings.get(folder);
     if (!listing) {
         listing = invoke<VideoFile[]>("list_videos", {
             folders: [folder],
@@ -35,7 +38,7 @@ function listFolder(folder: string) {
  */
 export function useRecording(
     folder: () => string | undefined,
-    game: () => DuoGame,
+    game: () => Pick<DuoGame, "gameId" | "playedAt" | "duration">,
     /** Your own recordings: the file OBS wrote for this game comes first. */
     own = false,
 ) {
@@ -47,12 +50,18 @@ export function useRecording(
             if (recorded) {
                 // Listing its folder also opens it to the player
                 const dir = recorded.replace(/[\\/][^\\/]*$/, "");
-                const files = await listFolder(dir);
-                const file = files.find((f) => f.path === recorded);
+                const find = (files: VideoFile[]) =>
+                    files.find((f) => f.path === recorded);
+                const file =
+                    find(await listFolder(dir)) ??
+                    find(await listFolder(dir, true));
                 if (file) return file;
             }
             if (!folder) return undefined;
-            return findRecording(await listFolder(folder), game);
+            return (
+                findRecording(await listFolder(folder), game) ??
+                findRecording(await listFolder(folder, true), game)
+            );
         },
     );
     return recording;
