@@ -1,11 +1,14 @@
-import { createMemo, JSX, Show } from "solid-js";
+import { createMemo, For, JSX, Show } from "solid-js";
 import {
     BOT_LANE_GAP,
     botLaneOf,
     damageMixOf,
     JUNGLE_EARLY_GAP,
+    JungleLane,
     jungleOf,
+    lanesForJungler,
 } from "@draftgap/core/src/draft/game-plan";
+import { useDraftFilters } from "../../../contexts/DraftFiltersContext";
 import { DuoGameAnalysis } from "@draftgap/core/src/duo/game-analysis";
 import {
     avoidedSide,
@@ -47,6 +50,10 @@ export function GamePlan() {
         useExtraDraftAnalysis();
     const duo = useDuo();
     const name = useChampionName();
+    const { myRole: roleInDraft } = useDraftFilters();
+    // Your position in champion select first, else the duo's usual one
+    const myRole = () => roleInDraft(duo.setup()?.myRole);
+    const isJungler = () => myRole() === Role.Jungle;
 
     const ready = () =>
         dataset() !== undefined && dataset30Days() !== undefined;
@@ -74,6 +81,16 @@ export function GamePlan() {
             enemy,
         );
     });
+    const lanes = createMemo(() =>
+        ready() && isJungler()
+            ? lanesForJungler(
+                  dataset30Days()!,
+                  allyTeamComp(),
+                  opponentTeamComp(),
+                  draftAnalysisConfig(),
+              )
+            : [],
+    );
     const damage = createMemo(() =>
         ready() && opponentTeamComp().size >= MIN_CHAMPIONS
             ? damageMixOf(dataset()!, opponentTeamComp())
@@ -88,7 +105,8 @@ export function GamePlan() {
         return focusTrend(duoTrends(read));
     });
     const partnerName = () =>
-        duo.setup()?.partner.name.split("#")[0] ?? "Ton jungle";
+        duo.setup()?.partner.name.split("#")[0] ??
+        (isJungler() ? "Ton ADC" : "Ton jungle");
 
     const pair = (map: Map<Role, string>) =>
         [map.get(Role.Bottom), map.get(Role.Support)]
@@ -97,9 +115,34 @@ export function GamePlan() {
             .join(" + ");
 
     return (
-        <Show when={bot() || jungle() || damage() || duoFocus()}>
+        <Show
+            when={bot() || jungle() || lanes().length || damage() || duoFocus()}
+        >
             <section class="mb-10 flex flex-col gap-4 rounded-lg border border-neutral-800 bg-surface p-5">
                 <h3 class="text-[16px] font-semibold">Plan de jeu</h3>
+
+                <Show when={lanes().length > 0}>
+                    <PlanLine label="Où jouer">
+                        <For each={lanes()}>
+                            {(l) => (
+                                <p>
+                                    <strong>{LANE_NAME[l.lane]}</strong>{" "}
+                                    <span
+                                        classList={{
+                                            "text-winrate-good":
+                                                l.lean === "winning",
+                                            "text-winrate-shiggo":
+                                                l.lean === "losing",
+                                        }}
+                                    >
+                                        {signed(l.points)}
+                                    </span>{" "}
+                                    : {LEAN_ADVICE[l.lean]}
+                                </p>
+                            )}
+                        </For>
+                    </PlanLine>
+                </Show>
 
                 <Show when={bot()}>
                     {(b) => (
@@ -117,14 +160,20 @@ export function GamePlan() {
                                       : "contre vous"}
                                 .
                             </p>
-                            <Show when={b().plan?.you && b().plan?.enemy}>
+                            <Show
+                                when={
+                                    !isJungler() &&
+                                    b().plan?.you &&
+                                    b().plan?.enemy
+                                }
+                            >
                                 <p>
                                     {ARCHETYPE_NAME[b().plan!.you!]} contre{" "}
                                     {ARCHETYPE_NAME[b().plan!.enemy!]} —{" "}
                                     {EDGE_ADVICE[b().plan!.edge!]}
                                 </p>
                             </Show>
-                            <Show when={b().plan?.enemySupport}>
+                            <Show when={!isJungler() && b().plan?.enemySupport}>
                                 {(style) => (
                                     <p>{ENEMY_SUPPORT_THREAT[style()]}</p>
                                 )}
@@ -189,16 +238,35 @@ export function GamePlan() {
                     }}
                 </Show>
 
-                <Show when={bot()}>
+                <Show when={bot() && !isJungler()}>
                     <p class="text-neutral-400 text-[12px]">
                         Les conseils de lane viennent de tes guides ADC, pas du
                         dataset.
+                    </p>
+                </Show>
+                <Show when={lanes().length > 0}>
+                    <p class="text-neutral-400 text-[12px]">
+                        Où jouer : le matchup de chaque lane selon le dataset.
+                        Un écart sous 1,6 pt ou dans la marge d'erreur compte
+                        comme égal.
                     </p>
                 </Show>
             </section>
         </Show>
     );
 }
+
+export const LANE_NAME: Record<JungleLane["lane"], string> = {
+    top: "Top",
+    middle: "Mid",
+    bot: "Bot",
+};
+
+export const LEAN_ADVICE: Record<JungleLane["lean"], string> = {
+    winning: "lane gagnante, joue de ce côté : ganks, plaques et objectifs.",
+    losing: "lane perdante, couvre-la contre leurs ganks plutôt que de la ganker.",
+    even: "égale, suis les vagues et les sorts d'invocateur.",
+};
 
 function jungleText(earlyGap: number) {
     if (Math.abs(earlyGap) < JUNGLE_EARLY_GAP)

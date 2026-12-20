@@ -11,6 +11,8 @@ import {
     botLaneOf,
     damageMixOf,
     jungleOf,
+    LANE_LEAN,
+    lanesForJungler,
     LOPSIDED_DAMAGE,
     TEMPO_SHIFT,
     TEMPO_SHIFT_STRONG,
@@ -515,5 +517,61 @@ describe("jungleOf", () => {
         expect(Number.isFinite(read.ratingStdError)).toBe(true);
         expect(read.games).toBe(0);
         expect(read.earlyGap).toBe(0);
+    });
+});
+
+describe("lanesForJungler", () => {
+    const lanes = () =>
+        dataset({
+            "1": [{ role: Role.Top }],
+            "2": [{ role: Role.Middle }],
+            "3": [{ role: Role.Bottom }],
+            "4": [{ role: Role.Support }],
+            "5": [{ role: Role.Top }],
+            "6": [{ role: Role.Middle }],
+            "7": [{ role: Role.Bottom }],
+            "8": [{ role: Role.Support }],
+        });
+    const team = new Map<Role, string>([
+        [Role.Top, "1"],
+        [Role.Middle, "2"],
+        [Role.Bottom, "3"],
+        [Role.Support, "4"],
+    ]);
+    const enemy = new Map<Role, string>([
+        [Role.Top, "5"],
+        [Role.Middle, "6"],
+        [Role.Bottom, "7"],
+        [Role.Support, "8"],
+    ]);
+
+    it("says which lanes win, which lose, and puts the winners first", () => {
+        const data = lanes();
+        matchup(data, [Role.Top, "1"], [Role.Top, "5"], 20000, 0.56);
+        matchup(data, [Role.Middle, "2"], [Role.Middle, "6"], 20000, 0.44);
+        const read = lanesForJungler(data, team, enemy, config);
+        expect(read.map((l) => l.lane)).toEqual(["top", "bot", "middle"]);
+        expect(read[0].lean).toBe("winning");
+        expect(read[2].lean).toBe("losing");
+        expect(read[1].lean).toBe("even");
+    });
+
+    it("calls a small or uncertain gap even", () => {
+        const data = lanes();
+        // Beyond the threshold, but on too few games to tell
+        matchup(data, [Role.Top, "1"], [Role.Top, "5"], 60, 0.6);
+        const read = lanesForJungler(data, team, enemy, config);
+        const top = read.find((l) => l.lane === "top")!;
+        expect(Math.abs(top.points)).toBeGreaterThan(0);
+        expect(top.lean).toBe("even");
+        expect(LANE_LEAN).toBeGreaterThan(0);
+    });
+
+    it("leaves out a lane until both sides have picked it", () => {
+        const data = lanes();
+        const partial = new Map(enemy);
+        partial.delete(Role.Middle);
+        const read = lanesForJungler(data, team, partial, config);
+        expect(read.map((l) => l.lane).sort()).toEqual(["bot", "top"]);
     });
 });

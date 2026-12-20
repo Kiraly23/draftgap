@@ -148,12 +148,25 @@ export function supportPairing(
     partnerRole: Role,
     enemy: Map<Role, string>,
     config: AnalyzeDraftConfig,
-    options: { among?: string[]; unavailable?: Iterable<string> } = {},
+    options: {
+        among?: string[];
+        unavailable?: Iterable<string>;
+        /**
+         * The candidates' role, when not the other half of the bottom lane:
+         * the jungle for a marksman, or the reverse.
+         */
+        role?: Role;
+    } = {},
 ): SupportPairing | undefined {
-    const role = partnerRole === Role.Support ? Role.Bottom : Role.Support;
-    if (partnerRole !== Role.Support && partnerRole !== Role.Bottom) {
-        return undefined;
-    }
+    const role =
+        options.role ??
+        (partnerRole === Role.Support ? Role.Bottom : Role.Support);
+    const pair = [role, partnerRole].sort().join();
+    const known = [
+        [Role.Bottom, Role.Support].sort().join(),
+        [Role.Jungle, Role.Bottom].sort().join(),
+    ];
+    if (!known.includes(pair)) return undefined;
     if (!fullDataset.championData[partnerKey]?.statsByRole[partnerRole]) {
         return undefined;
     }
@@ -176,7 +189,10 @@ export function supportPairing(
             (fullDataset.championData[key]?.statsByRole[role]?.games ?? 0) > 0,
     );
 
-    const opponents = [Role.Bottom, Role.Support].flatMap((enemyRole) => {
+    // The candidate's own lane: the bottom two-against-two, or the jungler
+    const laneRoles =
+        role === Role.Jungle ? [Role.Jungle] : [Role.Bottom, Role.Support];
+    const opponents = laneRoles.flatMap((enemyRole) => {
         const key = enemy.get(enemyRole);
         return key && fullDataset.championData[key]
             ? [{ role: enemyRole, key }]

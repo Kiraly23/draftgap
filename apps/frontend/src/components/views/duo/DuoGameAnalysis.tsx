@@ -7,7 +7,7 @@ import {
     createSignal,
     onMount,
 } from "solid-js";
-import { displayNameByRole } from "@draftgap/core/src/models/Role";
+import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
 import { DuoGame } from "@draftgap/core/src/duo/duo";
 import {
     DuoGameAnalysis,
@@ -176,6 +176,7 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis; game: DuoGame }) {
                     color={ME_COLOR}
                     ring={ME_RING}
                     read={props.analysis.me}
+                    jungleGanks={props.analysis.jungleGanks}
                     recording={myRecording()}
                     gameDuration={props.analysis.duration}
                     baseline={
@@ -189,6 +190,7 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis; game: DuoGame }) {
                     color={PARTNER_COLOR}
                     ring={PARTNER_RING}
                     read={props.analysis.partner}
+                    jungleGanks={props.analysis.jungleGanks}
                     recording={duoRecording()}
                     gameDuration={props.analysis.duration}
                 />
@@ -569,9 +571,12 @@ function PlayerPanel(props: {
     /** This player's recording of the game, to replay a death. */
     recording?: VideoFile;
     gameDuration: number;
+    /** Lane-phase kills the team's jungler took part in, lane by lane. */
+    jungleGanks?: DuoGameAnalysis["jungleGanks"];
 }) {
     const name = useChampionName();
     const r = () => props.read;
+    const jungler = () => r().role === Role.Jungle;
     const [clipAt, setClipAt] = createSignal<number>();
 
     return (
@@ -646,6 +651,22 @@ function PlayerPanel(props: {
                     value={decimal(r().visionPerMinute, 2)}
                 />
                 <Stat label="Pinks" value={String(r().controlWards)} />
+                <Show when={jungler() && r().objectivesTaken !== undefined}>
+                    <Stat
+                        label="Objectifs"
+                        value={String(r().objectivesTaken)}
+                        note="drakes, grubs, Héraut, Nashor"
+                    />
+                </Show>
+                <Show when={jungler() && props.jungleGanks}>
+                    {(g) => (
+                        <Stat
+                            label="Kills avant 14 min"
+                            value={`${g().top} · ${g().middle} · ${g().bot}`}
+                            note="top · mid · bot"
+                        />
+                    )}
+                </Show>
             </div>
 
             <Show when={r().deathReads.length}>

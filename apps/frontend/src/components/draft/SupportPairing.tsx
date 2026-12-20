@@ -62,10 +62,15 @@ export function SupportPairing() {
     const enemyComp = () => opponentWeightedComps().at(0)?.comp ?? new Map();
 
     const myRole = () => roleInDraft(duo.setup()?.myRole);
+    // The marksman pairs with the support; the support and the jungler
+    // with the marksman
     const partnerRole = () =>
         myRole() === Role.Bottom ? Role.Support : Role.Bottom;
     const inBotLane = () =>
-        myRole() === Role.Bottom || myRole() === Role.Support;
+        myRole() === Role.Bottom ||
+        myRole() === Role.Support ||
+        myRole() === Role.Jungle;
+    const jungler = () => myRole() === Role.Jungle;
     const locked = (championKey: string) =>
         allyTeam.some((p) => p.championKey === championKey);
 
@@ -135,7 +140,11 @@ export function SupportPairing() {
                 forMe ? partnerRole() : myRole(),
                 enemyComp(),
                 draftAnalysisConfig(),
-                { among: fromPool ? pool() : undefined, unavailable },
+                {
+                    among: fromPool ? pool() : undefined,
+                    unavailable,
+                    role: forMe ? myRole() : partnerRole(),
+                },
             );
         // Your pool first; all of it taken, the plausible picks
         const fromPool = forMe && pool().length > 0;
@@ -189,7 +198,8 @@ export function SupportPairing() {
     // Read twice by the render, the condition and the text
     const plan = createMemo(() => {
         const p = pairing();
-        if (!p) return undefined;
+        // The lane plan is the marksman's, from the ADC guides
+        if (!p || jungler()) return undefined;
         const adc =
             p.role === Role.Bottom
                 ? p.matters
@@ -202,8 +212,8 @@ export function SupportPairing() {
     const title = () => {
         const p = pairing()!;
         return p.forMe
-            ? `Avec ton ${p.partnerRole === Role.Support ? "support" : "ADC"} (${name(p.partnerKey)})`
-            : `${p.role === Role.Support ? "Support" : "ADC"} à proposer pour ${name(p.partnerKey)}`;
+            ? `Avec ton ${ROLE_WORD[p.partnerRole]} (${name(p.partnerKey)})`
+            : `${ROLE_TITLE[p.role]} à proposer pour ${name(p.partnerKey)}`;
     };
 
     return (
@@ -224,7 +234,17 @@ export function SupportPairing() {
                         }
                     >
                         <For each={shown()}>
-                            {(c) => <PairChip candidate={c} name={name} />}
+                            {(c) => (
+                                <PairChip
+                                    candidate={c}
+                                    name={name}
+                                    versus={
+                                        p().role === Role.Jungle
+                                            ? "leur jungler"
+                                            : "leur bot lane"
+                                    }
+                                />
+                            )}
                         </For>
                         <Show when={shown().length > 1 && tiedTop()}>
                             <span>à égalité</span>
@@ -248,7 +268,9 @@ export function SupportPairing() {
                                     winrates, sur 30 jours, ramené vers zéro
                                     quand elle a peu joué ensemble.
                                     {p().versusLane
-                                        ? " S'y ajoutent les matchups de chacun contre la bot lane adverse déjà connue."
+                                        ? p().role === Role.Jungle
+                                            ? " S'y ajoute le matchup de chacun contre leur jungler déjà connu."
+                                            : " S'y ajoutent les matchups de chacun contre la bot lane adverse déjà connue."
                                         : ""}{" "}
                                     {p().fromPool
                                         ? `Parmi ton pool ${displayNameByRole[p().role]} (parties en duo, focus, favoris).`
@@ -260,16 +282,10 @@ export function SupportPairing() {
                                         .replace(".", ",")}{" "}
                                     erreurs-types : le meilleur de plusieurs
                                     paires bruitées paraît toujours meilleur
-                                    qu'il n'est. Mesuré sur le patch 16.24 : la
-                                    force propre varie deux fois plus d'un ADC à
-                                    l'autre que la synergie (1,4 pt contre 0,8
-                                    pt d'écart-type) ; la synergie seule
-                                    désignait un autre n°1 pour 26 supports sur
-                                    31, 1,3 pt moins bon en moyenne. Quelques
-                                    paires sortent du lot (Yuumi avec Lucian ou
-                                    Tristana, Braum avec Yunara, Nautilus avec
-                                    Samira). Le plan de lane vient des guides
-                                    ADC, pas des données.
+                                    qu'il n'est.{" "}
+                                    {jungler()
+                                        ? "Le jungler et l'ADC ne partagent pas de lane : la synergie compte moins que la force de chacun."
+                                        : "Mesuré sur le patch 16.24 : la force propre varie deux fois plus d'un ADC à l'autre que la synergie (1,4 pt contre 0,8 pt d'écart-type) ; la synergie seule désignait un autre n°1 pour 26 supports sur 31, 1,3 pt moins bon en moyenne. Le plan de lane vient des guides ADC, pas des données."}
                                 </span>
                             ),
                         }}
@@ -282,9 +298,22 @@ export function SupportPairing() {
     );
 }
 
+const ROLE_WORD: Partial<Record<Role, string>> = {
+    [Role.Jungle]: "jungler",
+    [Role.Bottom]: "ADC",
+    [Role.Support]: "support",
+};
+const ROLE_TITLE: Partial<Record<Role, string>> = {
+    [Role.Jungle]: "Jungler",
+    [Role.Bottom]: "ADC",
+    [Role.Support]: "Support",
+};
+
 function PairChip(props: {
     candidate: PairingCandidate;
     name: (championKey: string) => string;
+    /** What the lane matchup was against. */
+    versus: string;
 }) {
     const c = () => props.candidate;
     return (
@@ -299,7 +328,7 @@ function PairChip(props: {
                         {Math.round(c().games).toLocaleString("fr-FR")} parties
                         ensemble
                         {c().lane !== undefined
-                            ? `, ${points(c().lane!)} contre leur bot lane`
+                            ? `, ${points(c().lane!)} contre ${props.versus}`
                             : ""}
                         , à ±{points(c().ratingStdError).slice(1)} près.
                     </span>

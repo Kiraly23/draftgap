@@ -18,7 +18,7 @@ import {
  */
 
 /** Raised when the reading changes, so stored analyses are read again. */
-export const GAME_ANALYSIS_VERSION = 1;
+export const GAME_ANALYSIS_VERSION = 2;
 
 /** The lane phase ends around 14 minutes, when the turret plates fall. */
 export const LANE_END_SECONDS = 14 * 60;
@@ -72,10 +72,18 @@ export type PlayerRead = {
     visionPerMinute: number;
     controlWards: number;
     deathReads: DeathRead[];
+    /** Epic monsters (dragons, grubs, Herald, Baron, Atakhan) last-hit. */
+    objectivesTaken?: number;
 };
 
 export type ObjectiveKind =
-    "dragon" | "grubs" | "herald" | "baron" | "atakhan" | "tower" | "inhibitor";
+    | "dragon"
+    | "grubs"
+    | "herald"
+    | "baron"
+    | "atakhan"
+    | "tower"
+    | "inhibitor";
 
 export type GameMoment =
     | { kind: ObjectiveKind; at: number; ours: boolean }
@@ -96,6 +104,11 @@ export type DuoGameAnalysis = {
     gankKills: number;
     /** Lane-phase kills on your bot lane the enemy jungler took part in. */
     gankedKills: number;
+    /**
+     * Lane-phase kills on each enemy lane your jungler took part in: where
+     * the jungle played, and where it paid.
+     */
+    jungleGanks?: { top: number; middle: number; bot: number };
     objectives: Record<
         "dragons" | "grubs" | "heralds" | "barons" | "towers",
         Tally
@@ -268,6 +281,12 @@ export function analyzeDuoGame(
             visionPerMinute: (p.stats?.visionScore ?? 0) / minutes,
             controlWards: p.stats?.visionWardsBoughtInGame ?? 0,
             deathReads,
+            objectivesTaken: events.filter(
+                (e) =>
+                    e.type === "ELITE_MONSTER_KILL" &&
+                    e.killerId === id &&
+                    OBJECTIVES[e.monsterType ?? ""] !== undefined,
+            ).length,
         };
     }
 
@@ -280,6 +299,19 @@ export function analyzeDuoGame(
             inBot(e.victimId) &&
             involved(e, allyJungler),
     ).length;
+    const gankedIn = (roles: Role[]) =>
+        kills.filter(
+            (e) =>
+                lane(e) &&
+                !isAlly(e.victimId) &&
+                roles.includes(positions.get(e.victimId ?? -1) as Role) &&
+                involved(e, allyJungler),
+        ).length;
+    const jungleGanks = {
+        top: gankedIn([Role.Top]),
+        middle: gankedIn([Role.Middle]),
+        bot: gankedIn(botRoles),
+    };
     const gankedKills = kills.filter(
         (e) =>
             lane(e) &&
@@ -356,6 +388,7 @@ export function analyzeDuoGame(
         ).length,
         gankKills,
         gankedKills,
+        jungleGanks,
         objectives,
         goldDiff,
         moments,

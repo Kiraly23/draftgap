@@ -1960,13 +1960,31 @@ const clock = (s: number) =>
 const at = (s: number) =>
     width((s - GANK_SCALE.from) / (GANK_SCALE.to - GANK_SCALE.from));
 
+// The same plan, told to whichever of the two reads it
+const ADC_RULES = [
+    "Avant chaque fenêtre, garde la vague de notre côté ou au milieu, jamais sous leur tour.",
+    "Ton jungler annonce son arrivée en vocal : « bot dans 20 s ».",
+    "Un kill en bot se convertit tout de suite : plaques ou dragon.",
+    "Lane perdue : il joue l'autre côté, toi tu farmes et attends tes objets.",
+];
+const JUNGLER_RULES = [
+    "Avant chaque fenêtre, demande à ton ADC de garder la vague de votre côté ou au milieu.",
+    "Annonce ton arrivée en vocal : « bot dans 20 s ».",
+    "Un kill en bot se convertit tout de suite : plaques ou dragon.",
+    "Lane bot perdue : joue l'autre côté, ton ADC farme et attend ses objets.",
+];
+
 function GamePlan() {
     const duo = useDuo();
+    const jungler = () => duo.setup()?.myRole === Role.Jungle;
     const ticks = Array.from({ length: 8 }, (_, i) => GANK_SCALE.from + i * 30);
 
     return (
         <div class="grid grid-cols-1 gap-8 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-            <Section anchor="duo-plan" title="Fenêtres de gank bot">
+            <Section
+                anchor="duo-plan"
+                title={jungler() ? "Quand venir bot" : "Fenêtres de gank bot"}
+            >
                 <div class="flex flex-col gap-3">
                     <div class="relative ml-44 h-5 text-neutral-400 text-[12px]">
                         <For each={ticks}>
@@ -1989,7 +2007,9 @@ function GamePlan() {
                                         "text-neutral-400": !w.main,
                                     })}
                                 >
-                                    {w.label}
+                                    {jungler() && w.label.startsWith("Si son")
+                                        ? w.label.replace("Si son", "Si ton")
+                                        : w.label}
                                 </span>
                                 <div class="relative h-8 flex-1 border-l border-neutral-800">
                                     <For each={ticks}>
@@ -2045,22 +2065,9 @@ function GamePlan() {
                     </For>
                 </div>
                 <ol class="flex list-decimal flex-col gap-1 pl-5 text-neutral-300">
-                    <li>
-                        Avant chaque fenêtre, la vague reste de notre côté ou au
-                        milieu, jamais sous la tour adverse.
-                    </li>
-                    <li>
-                        Le jungler annonce son arrivée en vocal : « bot dans 20
-                        s ».
-                    </li>
-                    <li>
-                        Un kill en bot se convertit tout de suite : plaques ou
-                        dragon.
-                    </li>
-                    <li>
-                        Lane perdue : il joue l'autre côté, l'ADC farme et
-                        attend ses objets.
-                    </li>
+                    <For each={jungler() ? JUNGLER_RULES : ADC_RULES}>
+                        {(rule) => <li>{rule}</li>}
+                    </For>
                 </ol>
                 <p class="text-neutral-400 text-[12px]">
                     Repères tirés des guides ADC de DraftGap : ce sont des

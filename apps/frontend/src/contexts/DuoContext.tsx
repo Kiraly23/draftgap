@@ -295,10 +295,10 @@ export function createDuoContext() {
     // Games already searched for the preset's partner, not read again
     const searched = new Set<number>();
 
-    /** The preset's partner: in the friend list, or in the last games. */
-    async function findPresetPartner() {
+    /** The other half of the preset: in the friend list, or in the last games. */
+    async function findPresetPartner(riotId: string) {
         try {
-            const friend = findFriend(await getFriends(), RUSH_PRESET.partner);
+            const friend = findFriend(await getFriends(), riotId);
             if (friend) return friend;
         } catch (e) {
             logError("duo-friends", e);
@@ -308,31 +308,46 @@ export function createDuoContext() {
             if (!g.gameId || searched.has(g.gameId)) continue;
             searched.add(g.gameId);
             const game = await getMatch(g.gameId);
-            const found = game && findPlayer(game, RUSH_PRESET.partner);
+            const found = game && findPlayer(game, riotId);
             if (found) return found;
         }
         return undefined;
     }
 
     /**
-     * On the preset's account, sets the duo up by itself, unless it already
-     * is on this account (the preset's, or one chosen on the setup screen).
-     * Returns whether it did: the new duo then syncs on its own.
+     * On either of the preset's accounts, sets the duo up by itself, from
+     * that player's side: the partner's app gets the roles the other way
+     * round. Not when it already is set up on this account (by the preset,
+     * or on the setup screen). Returns whether it did: the new duo then
+     * syncs on its own.
      */
     async function applyPreset() {
         try {
             const account = await myAccount();
-            if (!sameRiotId(account.name, RUSH_PRESET.me)) return false;
+            const side = sameRiotId(account.name, RUSH_PRESET.me)
+                ? {
+                      partner: RUSH_PRESET.partner,
+                      myRole: RUSH_PRESET.myRole,
+                      partnerRole: RUSH_PRESET.partnerRole,
+                  }
+                : sameRiotId(account.name, RUSH_PRESET.partner)
+                  ? {
+                        partner: RUSH_PRESET.me,
+                        myRole: RUSH_PRESET.partnerRole,
+                        partnerRole: RUSH_PRESET.myRole,
+                    }
+                  : undefined;
+            if (!side) return false;
             const current = setup();
             if (current?.me?.puuid === account.puuid) return false;
-            const partner = await findPresetPartner();
+            const partner = await findPresetPartner(side.partner);
             setPresetMissing(!partner);
             if (!partner) return false;
             const samePartner = current?.partner.puuid === partner.puuid;
             await start({
                 partner,
-                myRole: RUSH_PRESET.myRole,
-                partnerRole: RUSH_PRESET.partnerRole,
+                myRole: side.myRole,
+                partnerRole: side.partnerRole,
                 since: samePartner ? current!.since : defaultSince(),
             });
             return true;

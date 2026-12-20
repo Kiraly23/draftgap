@@ -16,6 +16,9 @@ import {
     nuzlockeStake,
 } from "@draftgap/core/src/nuzlocke/nuzlocke";
 import { useLolClient } from "../../../contexts/LolClientContext";
+import { useDraftAnalysis } from "../../../contexts/DraftAnalysisContext";
+import { lanesForJungler } from "@draftgap/core/src/draft/game-plan";
+import { LANE_NAME, LEAN_ADVICE } from "../analysis/GamePlan";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { useNuzlocke } from "../../../contexts/NuzlockeContext";
 import { ChampionIcon } from "../../icons/ChampionIcon";
@@ -100,6 +103,18 @@ function LiveGamePanel(props: { game: LiveGame }) {
         return stats && stats.games >= MIN_MATCHUP_GAMES ? stats : undefined;
     };
     const damage = () => damageShares(data(), enemies().comp);
+    const { draftAnalysisConfig } = useDraftAnalysis();
+    // For the jungler: the lanes to play around, by their matchups
+    const lanes = createMemo(() =>
+        myRole() === Role.Jungle
+            ? lanesForJungler(
+                  data(),
+                  allies().comp,
+                  enemies().comp,
+                  draftAnalysisConfig(),
+              )
+            : [],
+    );
 
     return (
         <div class="max-w-3xl flex flex-col gap-8 font-body">
@@ -190,6 +205,33 @@ function LiveGamePanel(props: { game: LiveGame }) {
                     </Show>
                 </Show>
             </FocusBlock>
+
+            <Show when={lanes().length > 0}>
+                <FocusBlock title="Où jouer">
+                    <For each={lanes()}>
+                        {(l) => (
+                            <p class="text-[13px] text-neutral-200">
+                                <strong>{LANE_NAME[l.lane]}</strong>{" "}
+                                <span
+                                    classList={{
+                                        "text-winrate-good":
+                                            l.lean === "winning",
+                                        "text-winrate-shiggo":
+                                            l.lean === "losing",
+                                    }}
+                                >
+                                    {l.points >= 0 ? "+" : "−"}
+                                    {Math.abs(l.points)
+                                        .toFixed(1)
+                                        .replace(".", ",")}{" "}
+                                    pt
+                                </span>{" "}
+                                : {LEAN_ADVICE[l.lean]}
+                            </p>
+                        )}
+                    </For>
+                </FocusBlock>
+            </Show>
 
             <Show when={myRole() === Role.Bottom}>
                 <BotLanePlanAdvice

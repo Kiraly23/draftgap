@@ -176,6 +176,47 @@ describe("analyzeDuoGame", () => {
         expect(a.killsTogether).toBe(2);
     });
 
+    it("counts your jungler's lane-phase kills by lane", () => {
+        const a = analyze({
+            events: [
+                kill(200, 2, 6), // top, the jungler on his own
+                kill(260, 1, 6, [2]), // top again
+                kill(300, 3, 8, [2]), // mid
+                kill(330, 4, 9), // bot, without him
+                kill(400, 2, 7), // their jungler, not a lane
+                kill(900, 2, 8), // after the lane
+            ],
+        });
+        expect(a.jungleGanks).toEqual({ top: 2, middle: 1, bot: 0 });
+    });
+
+    it("credits an objective to the one who took it", () => {
+        const a = analyze({
+            events: [
+                {
+                    type: "ELITE_MONSTER_KILL",
+                    timestamp: 400_000,
+                    killerId: 2,
+                    monsterType: "DRAGON",
+                },
+                {
+                    type: "ELITE_MONSTER_KILL",
+                    timestamp: 500_000,
+                    killerId: 4,
+                    monsterType: "HORDE",
+                },
+                {
+                    type: "ELITE_MONSTER_KILL",
+                    timestamp: 600_000,
+                    killerId: 7,
+                    monsterType: "DRAGON",
+                },
+            ],
+        });
+        expect(a.partner.objectivesTaken).toBe(1);
+        expect(a.me.objectivesTaken).toBe(1);
+    });
+
     it("gives each objective to the team that took it", () => {
         const a = analyze({
             events: [
@@ -285,9 +326,7 @@ describe("headlineTakeaway", () => {
             tone: "good",
             deficit: 2500,
         };
-        expect(headlineTakeaway([lane("bad"), comeback], true)).toBe(
-            comeback,
-        );
+        expect(headlineTakeaway([lane("bad"), comeback], true)).toBe(comeback);
         expect(headlineTakeaway([lane("good"), ganks], true)!.kind).toBe(
             "lane",
         );

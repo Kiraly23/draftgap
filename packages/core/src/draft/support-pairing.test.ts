@@ -299,3 +299,63 @@ describe("supportPairing", () => {
         ).toBeUndefined();
     });
 });
+
+describe("supportPairing between jungle and marksman", () => {
+    const jgl = (games = 100_000): Line[] => [
+        { role: Role.Jungle, games, winrate: 0.5 },
+    ];
+
+    it("ranks marksmen by their synergy with the jungler", () => {
+        const data = dataset({ J: jgl(), A: adc(), B: adc() });
+        synergy(data, [Role.Bottom, "A"], [Role.Jungle, "J"], 40_000, 0.47);
+        synergy(data, [Role.Bottom, "B"], [Role.Jungle, "J"], 40_000, 0.53);
+        const result = supportPairing(
+            data,
+            data,
+            "J",
+            Role.Jungle,
+            new Map(),
+            config,
+            { role: Role.Bottom },
+        )!;
+        expect(result.role).toBe(Role.Bottom);
+        expect(result.candidates.map((c) => c.championKey)).toEqual(["B", "A"]);
+    });
+
+    it("counts a jungler's matchup against their jungler only", () => {
+        const data = dataset({
+            A: adc(),
+            J: jgl(),
+            K: jgl(),
+            EJ: jgl(),
+            EB: adc(),
+        });
+        matchup(data, [Role.Jungle, "J"], [Role.Jungle, "EJ"], 40_000, 0.45);
+        matchup(data, [Role.Jungle, "K"], [Role.Bottom, "EB"], 40_000, 0.3);
+        const result = supportPairing(
+            data,
+            data,
+            "A",
+            Role.Bottom,
+            new Map([
+                [Role.Jungle, "EJ"],
+                [Role.Bottom, "EB"],
+            ]),
+            config,
+            { role: Role.Jungle, unavailable: ["EJ"] },
+        )!;
+        expect(result.versusLane).toBe(true);
+        // K's matchup against their marksman is not a lane: K ranks first
+        expect(result.candidates.map((c) => c.championKey)).toEqual(["K", "J"]);
+        expect(result.candidates[1].lane).toBeLessThan(0);
+    });
+
+    it("refuses a pair that is not a duo the app knows", () => {
+        const data = dataset({ J: jgl(), A: adc() });
+        expect(
+            supportPairing(data, data, "J", Role.Jungle, new Map(), config, {
+                role: Role.Middle,
+            }),
+        ).toBeUndefined();
+    });
+});

@@ -23,6 +23,14 @@ export function DuoSetup(props: { onDone?: () => void }) {
     const duo = useDuo();
     const { isDesktop } = useMedia();
     const current = duo.setup();
+    // On the partner's account the preset reads the other way round
+    const onPartnerAccount = () =>
+        !!duo.account() && sameRiotId(duo.account()!.name, duo.preset.partner);
+    const onPresetAccount = () =>
+        !!duo.account() &&
+        (sameRiotId(duo.account()!.name, duo.preset.me) || onPartnerAccount());
+    const presetOther = () =>
+        onPartnerAccount() ? duo.preset.me : duo.preset.partner;
 
     const [allies, setAllies] = createSignal<Ally[]>();
     const [searching, setSearching] = createSignal(false);
@@ -31,10 +39,12 @@ export function DuoSetup(props: { onDone?: () => void }) {
         current?.partner,
     );
     const [myRole, setMyRole] = createSignal<Role>(
-        current?.myRole ?? Role.Bottom,
+        current?.myRole ??
+            (onPartnerAccount() ? duo.preset.partnerRole : duo.preset.myRole),
     );
     const [partnerRole, setPartnerRole] = createSignal<Role>(
-        current?.partnerRole ?? Role.Jungle,
+        current?.partnerRole ??
+            (onPartnerAccount() ? duo.preset.myRole : duo.preset.partnerRole),
     );
     const [since, setSince] = createSignal(current?.since ?? defaultSince());
 
@@ -46,7 +56,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
             setAllies(found);
             if (!partner()) {
                 setPartner(
-                    found.find((a) => sameRiotId(a.name, duo.preset.partner)) ??
+                    found.find((a) => sameRiotId(a.name, presetOther())) ??
                         found[0],
                 );
             }
@@ -111,25 +121,21 @@ export function DuoSetup(props: { onDone?: () => void }) {
                             {displayNameByRole[duo.preset.myRole]} et{" "}
                             <strong>{duo.preset.partner}</strong> en{" "}
                             {displayNameByRole[duo.preset.partnerRole]} : il se
-                            met en place tout seul quand tu es connecté sur{" "}
-                            {duo.preset.me}, sans passer par cet écran.
+                            met en place tout seul sur l'un ou l'autre compte,
+                            chacun de son côté, sans passer par cet écran.
                         </p>
-                        <Show
-                            when={
-                                duo.account() &&
-                                !sameRiotId(duo.account()!.name, duo.preset.me)
-                            }
-                        >
+                        <Show when={duo.account() && !onPresetAccount()}>
                             <p class="text-amber-300 text-[13px]">
                                 Tu es connecté sur {duo.account()!.name} : passe
-                                sur {duo.preset.me} pour lancer le suivi.
+                                sur {duo.preset.me} ou {duo.preset.partner} pour
+                                lancer le suivi.
                             </p>
                         </Show>
                         <Show when={duo.presetMissing()}>
                             <p class="text-amber-300 text-[13px]">
-                                {duo.preset.partner} n'est ni dans ta liste
-                                d'amis ni dans tes 20 dernières parties :
-                                ajoute-le en ami, ou jouez une partie ensemble.
+                                {presetOther()} n'est ni dans ta liste d'amis ni
+                                dans tes 20 dernières parties : ajoute-le en
+                                ami, ou jouez une partie ensemble.
                             </p>
                         </Show>
                         <p class="text-neutral-400 text-[13px]">

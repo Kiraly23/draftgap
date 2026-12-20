@@ -225,3 +225,53 @@ export function jungleOf(
         )?.rating ?? 0;
     return { ...lane, earlyGap: points(early(ally) - early(foe)) };
 }
+
+/**
+ * A lane gap past which a jungler plays around it, in winrate points: the
+ * bottom lane's median gap, applied to every lane. Smaller, or not beyond
+ * its own uncertainty, the lane is played on its waves rather than its
+ * matchup.
+ */
+export const LANE_LEAN = BOT_LANE_GAP;
+
+export type JungleLane = {
+    lane: "top" | "middle" | "bot";
+    /** The lane's matchup to your side, in winrate points. */
+    points: number;
+    lean: "winning" | "losing" | "even";
+};
+
+/**
+ * Where a jungler plays: each lane both sides have picked, by its matchup,
+ * winners first. A winning lane is where ganks and objectives pay; a losing
+ * one is covered rather than ganked.
+ */
+export function lanesForJungler(
+    fullDataset: Dataset,
+    team: Map<Role, string>,
+    enemy: Map<Role, string>,
+    config: AnalyzeDraftConfig,
+): JungleLane[] {
+    const lanes: [JungleLane["lane"], Role[]][] = [
+        ["top", [Role.Top]],
+        ["middle", [Role.Middle]],
+        ["bot", [Role.Bottom, Role.Support]],
+    ];
+    const result: JungleLane[] = [];
+    for (const [lane, roles] of lanes) {
+        if (!team.has(roles[0]) || !enemy.has(roles[0])) continue;
+        const read = laneMatchup(fullDataset, team, enemy, roles, config);
+        if (!read) continue;
+        const value = points(read.rating);
+        const margin = Math.abs(
+            points(read.rating + read.ratingStdError) - value,
+        );
+        const clear = Math.abs(value) >= LANE_LEAN && Math.abs(value) > margin;
+        result.push({
+            lane,
+            points: value,
+            lean: !clear ? "even" : value > 0 ? "winning" : "losing",
+        });
+    }
+    return result.sort((a, b) => b.points - a.points);
+}
