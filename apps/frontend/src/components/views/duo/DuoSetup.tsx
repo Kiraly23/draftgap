@@ -2,6 +2,7 @@ import { createSignal, For, onMount, Show } from "solid-js";
 import { Role, displayNameByRole } from "@draftgap/core/src/models/Role";
 import { Ally, DuoPlayer, sameRiotId } from "@draftgap/core/src/duo/duo";
 import { defaultSince, useDuo } from "../../../contexts/DuoContext";
+import { isPresetPartner } from "../../../contexts/duoPreset";
 import { useMedia } from "../../../hooks/useMedia";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
 import { LoadingIcon } from "../../icons/LoadingIcon";
@@ -25,7 +26,7 @@ export function DuoSetup(props: { onDone?: () => void }) {
     const current = duo.setup();
     // On the partner's account the preset reads the other way round
     const onPartnerAccount = () =>
-        !!duo.account() && sameRiotId(duo.account()!.name, duo.preset.partner);
+        !!duo.account() && isPresetPartner(duo.account()!.name);
     const onPresetAccount = () =>
         !!duo.account() &&
         (sameRiotId(duo.account()!.name, duo.preset.me) || onPartnerAccount());

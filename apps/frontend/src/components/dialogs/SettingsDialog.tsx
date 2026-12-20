@@ -480,7 +480,7 @@ export default function SettingsDialog() {
                         </span>
                         <input
                             class="rounded-md border border-line bg-surface px-2 py-1 text-[13px]"
-                            placeholder={"G:\\Mon Drive\\Duo\\JustSleeping"}
+                            placeholder={"G:\\Mon Drive\\Duo\\G Smite trop tôt"}
                             value={config.duoVideoFolder ?? ""}
                             onChange={(e) =>
                                 setConfig({

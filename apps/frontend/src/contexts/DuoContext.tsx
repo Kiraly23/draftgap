@@ -40,7 +40,7 @@ import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
 import { LolSummonerSummoner } from "../types/Lcu";
-import { RUSH_PRESET } from "./duoPreset";
+import { isPresetPartner, RUSH_PRESET } from "./duoPreset";
 import {
     getCurrentSummoner,
     getFriends,
@@ -315,6 +315,34 @@ export function createDuoContext() {
     }
 
     /**
+     * A Riot ID can change while the puuid stays: the duo set up under the
+     * old names keeps working, and takes the new ones for display.
+     */
+    async function refreshNames(
+        current: DuoSetup,
+        account: DuoPlayer,
+        partnerName: string,
+    ) {
+        const me =
+            current.me && current.me.name !== account.name
+                ? { ...current.me, name: account.name }
+                : current.me;
+        let partner = current.partner;
+        if (!sameRiotId(partner.name, partnerName)) {
+            const found = await findPresetPartner(partnerName);
+            if (found?.puuid === partner.puuid) {
+                partner = { ...partner, name: found.name };
+            }
+        }
+        if (me === current.me && partner === current.partner) return;
+        setStored((s) =>
+            s.setup?.me?.puuid === current.me?.puuid
+                ? { ...s, setup: { ...s.setup!, me, partner } }
+                : s,
+        );
+    }
+
+    /**
      * On either of the preset's accounts, sets the duo up by itself, from
      * that player's side: the partner's app gets the roles the other way
      * round. Not when it already is set up on this account (by the preset,
@@ -330,7 +358,7 @@ export function createDuoContext() {
                       myRole: RUSH_PRESET.myRole,
                       partnerRole: RUSH_PRESET.partnerRole,
                   }
-                : sameRiotId(account.name, RUSH_PRESET.partner)
+                : isPresetPartner(account.name)
                   ? {
                         partner: RUSH_PRESET.me,
                         myRole: RUSH_PRESET.partnerRole,
@@ -339,7 +367,10 @@ export function createDuoContext() {
                   : undefined;
             if (!side) return false;
             const current = setup();
-            if (current?.me?.puuid === account.puuid) return false;
+            if (current?.me?.puuid === account.puuid) {
+                await refreshNames(current, account, side.partner);
+                return false;
+            }
             const partner = await findPresetPartner(side.partner);
             setPresetMissing(!partner);
             if (!partner) return false;
