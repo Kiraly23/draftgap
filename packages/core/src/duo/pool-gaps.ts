@@ -156,7 +156,8 @@ export function poolGaps(
     const strengths = new Map<string, ChampionStrength>();
     const strengthOf = (key: string) => {
         if (!strengths.has(key)) {
-            const s = championStrength(data, role, key);
+            // Raw: the share kept is applied below, yours keeping all
+            const s = championStrength(data, role, key, { own: true });
             if (s && s.games > 0) strengths.set(key, s);
         }
         return strengths.get(key);

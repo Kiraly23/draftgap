@@ -1,7 +1,7 @@
 import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
 import { LcuGame, MIN_GAME_SECONDS } from "../focus/lcu-games";
-import { rolePickrates } from "../draft/pickrate";
+import { rolePickrates, transferableShare } from "../draft/pickrate";
 import { analyzeChampion, analyzeDuo } from "../draft/analysis";
 import { ratingToWinrate } from "../rating/ratings";
 import { ratingErrorToWinrateError } from "../rating/uncertainty";
@@ -700,6 +700,13 @@ export type PoolData = {
     /** The last 30 days: the champions' prior, and the pairs (the patch has none). */
     month: Dataset;
     priors: PriorGames;
+    /**
+     * The draft analysis' `pickrateHalf`: a champion that is not one of
+     * yours keeps only the part of its edge that carries over to someone who
+     * is not one of its specialists, as in the draft table. Absent or zero,
+     * every champion keeps all of it.
+     */
+    pickrateHalf?: number;
 };
 
 export type ChampionStrength = {
@@ -713,6 +720,11 @@ export type ChampionStrength = {
     error: number;
     rating: number;
     ratingError: number;
+    /**
+     * The share of its edge kept (see `PoolData.pickrateHalf`): 1 for one of
+     * yours, for a champion that loses, or without the setting.
+     */
+    kept: number;
 };
 
 const pickratesByDataset = new WeakMap<
@@ -728,11 +740,15 @@ function pickrateOf(dataset: Dataset) {
     return pickrate;
 }
 
-/** A champion in a role, rated as the draft analysis rates it. */
+/**
+ * A champion in a role, rated as the draft analysis rates it: a rare pick's
+ * edge cut to the share that carries over, unless it is `own`.
+ */
 export function championStrength(
     data: PoolData,
     role: Role,
     championKey: string,
+    options: { own?: boolean } = {},
 ): ChampionStrength | undefined {
     if (!data.patch.championData[championKey]?.statsByRole[role]) {
         return undefined;
@@ -744,30 +760,45 @@ export function championStrength(
         championKey,
         data.priors.champion,
     );
-    const winrate = ratingToWinrate(result.rating);
+    const pickrate = pickrateOf(data.patch)(championKey, role);
+    const kept =
+        options.own || result.rating <= 0
+            ? 1
+            : transferableShare(pickrate, data.pickrateHalf ?? 0);
+    const rating = result.rating * kept;
+    const ratingError = result.ratingStdError * kept;
+    const winrate = ratingToWinrate(rating);
     return {
         championKey,
         games: result.games,
         wins: result.wins,
-        pickrate: pickrateOf(data.patch)(championKey, role),
+        pickrate,
         winrate,
-        error: ratingErrorToWinrateError(result.ratingStdError, winrate),
-        rating: result.rating,
-        ratingError: result.ratingStdError,
+        error: ratingErrorToWinrateError(ratingError, winrate),
+        rating,
+        ratingError,
+        kept,
     };
 }
 
-/** The best winrates among the champions commonly played in a role. */
+/**
+ * The best winrates among the champions commonly played in a role, `own`
+ * ones keeping all of their edge.
+ */
 export function bestInRole(
     data: PoolData,
     role: Role,
     minPickrate: number,
     limit: number,
+    own: Iterable<string> = [],
 ): ChampionStrength[] {
     const pickrate = pickrateOf(data.patch);
+    const yours = new Set(own);
     return Object.keys(data.patch.championData)
         .filter((key) => pickrate(key, role) >= minPickrate)
-        .map((key) => championStrength(data, role, key))
+        .map((key) =>
+            championStrength(data, role, key, { own: yours.has(key) }),
+        )
         .filter((c): c is ChampionStrength => c !== undefined && c.games > 0)
         .sort((a, b) => b.winrate - a.winrate)
         .slice(0, limit);
@@ -863,16 +894,20 @@ function outlookOf(
     };
 }
 
-/** Two champions as a pair: what each brings and what they add together. */
+/**
+ * Two champions as a pair: what each brings and what they add together.
+ * Both are taken as yours unless told otherwise.
+ */
 export function pairOutlook(
     data: PoolData,
     mine: string,
     myRole: Role,
     theirs: string,
     theirRole: Role,
+    own = { mine: true, theirs: true },
 ): PairOutlook | undefined {
-    const a = championStrength(data, myRole, mine);
-    const b = championStrength(data, theirRole, theirs);
+    const a = championStrength(data, myRole, mine, { own: own.mine });
+    const b = championStrength(data, theirRole, theirs, { own: own.theirs });
     if (!a || !b) return undefined;
     return outlookOf(a, b, pairSynergy(data, mine, myRole, theirs, theirRole));
 }
@@ -889,10 +924,16 @@ export function pairOutlooks(
     options: {
         minPickrate: number;
         among?: { mine?: string[]; theirs?: string[] };
+        /** Champions each of you plays: they keep all of their edge. */
+        own?: { mine?: string[]; theirs?: string[] };
     },
 ): PairOutlook[] {
     const pickrate = pickrateOf(data.patch);
-    const side = (role: Role, given: string[] | undefined) =>
+    const side = (
+        role: Role,
+        given: string[] | undefined,
+        own: string[] = [],
+    ) =>
         [
             ...new Set(
                 given ??
@@ -901,10 +942,12 @@ export function pairOutlooks(
                     ),
             ),
         ]
-            .map((key) => championStrength(data, role, key))
+            .map((key) =>
+                championStrength(data, role, key, { own: own.includes(key) }),
+            )
             .filter((c): c is ChampionStrength => c !== undefined);
-    const mine = side(myRole, options.among?.mine);
-    const theirs = side(theirRole, options.among?.theirs);
+    const mine = side(myRole, options.among?.mine, options.own?.mine);
+    const theirs = side(theirRole, options.among?.theirs, options.own?.theirs);
 
     const pairs: PairOutlook[] = [];
     for (const a of mine) {

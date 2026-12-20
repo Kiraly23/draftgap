@@ -124,7 +124,10 @@ export function Synergy() {
                             deux champions, ramenée vers zéro selon ses parties
                             ensemble. À {count(data().priors.duo)} parties
                             ensemble, la moitié de l'écart mesuré compte ; à
-                            quelques centaines, presque rien.
+                            quelques centaines, presque rien. Un champion que
+                            vous ne jouez pas et que peu de joueurs prennent ne
+                            garde qu'une part de son avance, comme dans la Draft
+                            : son winrate est surtout celui de ses spécialistes.
                         </p>
                     </>
                 )}
@@ -135,8 +138,15 @@ export function Synergy() {
 
 // The grid: every pair of your two pools
 
+/** What each of you plays: those keep all of their edge. */
+const playedOf = (me: Side, partner: Side) => ({
+    mine: [...me.played.keys()],
+    theirs: [...partner.played.keys()],
+});
+
 function SynergyGrid(props: { data: PoolData; me: Side; partner: Side }) {
     const name = useChampionName();
+    const played = () => playedOf(props.me, props.partner);
     const [mode, setMode] = createSignal<"pair" | "synergy">("pair");
 
     const pool = (side: Side) =>
@@ -148,6 +158,7 @@ function SynergyGrid(props: { data: PoolData; me: Side; partner: Side }) {
                     side.role,
                     side.poolPickrate,
                     GRID_SIZE,
+                    side.played.keys(),
                 ).map((c) => c.championKey),
             ]),
         ].slice(0, GRID_SIZE);
@@ -159,6 +170,7 @@ function SynergyGrid(props: { data: PoolData; me: Side; partner: Side }) {
                 pairOutlooks(props.data, props.me.role, props.partner.role, {
                     minPickrate: 1,
                     among: { mine: rows(), theirs: cols() },
+                    own: played(),
                 }).map((o) => [pairKey(o), o]),
             ),
     );
@@ -399,6 +411,7 @@ function GridCell(props: { outlook: PairOutlook; mode: "pair" | "synergy" }) {
 
 function PairFinder(props: { data: PoolData; me: Side; partner: Side }) {
     const name = useChampionName();
+    const played = () => playedOf(props.me, props.partner);
     // Whose champion is locked: the other picks
     const [locked, setLocked] = createSignal<"partner" | "me">("partner");
     const [choice, setChoice] = createSignal<string>();
@@ -441,6 +454,7 @@ function PairFinder(props: { data: PoolData; me: Side; partner: Side }) {
         return pairOutlooks(props.data, props.me.role, props.partner.role, {
             minPickrate: COMMON_PICKRATE,
             among,
+            own: played(),
         }).map((outlook, i) => ({
             outlook,
             rank: i + 1,
@@ -552,7 +566,10 @@ function PairFinder(props: { data: PoolData; me: Side; partner: Side }) {
                 <p class="text-neutral-400 text-[12px]">
                     Classé par winrate de la paire : la force du champion et la
                     synergie, ensemble. Parmi les champions joués à plus de{" "}
-                    {percent(COMMON_PICKRATE, 1)} au poste ce patch.
+                    {percent(COMMON_PICKRATE, 1)} au poste ce patch. « Seul » :
+                    un pick rare que tu ne joues pas n'y garde qu'une part de
+                    son avance, celle qui vaut pour un joueur qui n'en est pas
+                    le spécialiste.
                 </p>
             </Show>
         </div>

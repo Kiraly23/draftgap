@@ -131,10 +131,13 @@ export function pairHint(
             ? pairOutlooks(data, row.role, other.role, {
                   minPickrate: 0,
                   among: { mine: [row.championKey], theirs: candidates },
+                  // Pool against pool: every champion is one of yours
+                  own: { mine: [row.championKey], theirs: candidates },
               })
             : pairOutlooks(data, other.role, row.role, {
                   minPickrate: 0,
                   among: { mine: candidates, theirs: [row.championKey] },
+                  own: { mine: candidates, theirs: [row.championKey] },
               });
     const otherOf = (pair: PairOutlook) =>
         rowSide === "mine" ? pair.theirs : pair.mine;

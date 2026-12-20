@@ -576,6 +576,77 @@ describe("pools", () => {
         ).toEqual(["222", "81"]);
     });
 
+    describe("a rare pick", () => {
+        // Kalista on 300 games at 60 %: some 3 % of the bottom lanes
+        const withRare = () => {
+            const add = (d: Dataset) => {
+                d.championData["429"] = {
+                    statsByRole: {
+                        [Role.Bottom]: {
+                            games: 300,
+                            wins: 180,
+                            synergy: { [Role.Jungle]: {} },
+                        },
+                    },
+                } as unknown as Dataset["championData"][string];
+                return d;
+            };
+            return {
+                patch: add(dataset()),
+                month: add(dataset()),
+                priors: PRIORS,
+                pickrateHalf: 0.2,
+            } satisfies PoolData;
+        };
+
+        it("keeps only the share of its edge that carries over", () => {
+            const data = withRare();
+            const raw = championStrength(
+                { ...data, pickrateHalf: 0 },
+                Role.Bottom,
+                "429",
+            )!;
+            const kept = championStrength(data, Role.Bottom, "429")!;
+            expect(kept.kept).toBeCloseTo(
+                kept.pickrate / (kept.pickrate + 0.2),
+                9,
+            );
+            expect(kept.rating).toBeCloseTo(raw.rating * kept.kept, 9);
+            expect(kept.winrate).toBeLessThan(raw.winrate);
+            expect(
+                bestInRole(data, Role.Bottom, 0, 5).map((c) => c.championKey),
+            ).toEqual(["222", "429", "81"]);
+            expect(
+                bestInRole({ ...data, pickrateHalf: 0 }, Role.Bottom, 0, 5).map(
+                    (c) => c.championKey,
+                )[0],
+            ).toBe("429");
+        });
+
+        it("keeps all of it when it is one of yours", () => {
+            const data = withRare();
+            expect(
+                championStrength(data, Role.Bottom, "429", { own: true })!.kept,
+            ).toBe(1);
+            expect(
+                bestInRole(data, Role.Bottom, 0, 5, ["429"])[0].championKey,
+            ).toBe("429");
+            const pairs = pairOutlooks(data, Role.Bottom, Role.Jungle, {
+                minPickrate: 0,
+                among: { theirs: ["14"] },
+                own: { mine: ["429"] },
+            });
+            expect(pairs[0].mine.championKey).toBe("429");
+        });
+
+        it("keeps a losing pick's deficit whole", () => {
+            const data = withRare();
+            const ezreal = championStrength(data, Role.Bottom, "81")!;
+            expect(ezreal.rating).toBeLessThan(0);
+            expect(ezreal.kept).toBe(1);
+        });
+    });
+
     it("shrinks a pair's synergy toward none by its games together", () => {
         const jinx = pairSynergy(
             pools(),

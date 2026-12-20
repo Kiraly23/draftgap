@@ -1888,7 +1888,9 @@ function Pools() {
             <p class="text-neutral-400 text-[12px]">
                 Winrates du patch pondérés comme dans Draft Analysis : un
                 champion sur peu de parties reste près de son winrate des 30
-                derniers jours. À droite, le pickrate au poste.
+                derniers jours. Un pick rare ne garde qu'une part de son avance
+                (la moitié à 2 % de pickrate) : son winrate est surtout celui de
+                ses spécialistes. À droite, le pickrate au poste.
             </p>
         </Section>
     );

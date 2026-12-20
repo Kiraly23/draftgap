@@ -111,6 +111,8 @@ export function usePoolData() {
                 config.riskLevel,
                 resolvePublishedPriorGames(month.priorGames),
             ),
+            // As the draft table: a rare pick keeps part of its edge
+            pickrateHalf: config.pickrateHalf,
         };
     });
     return data;
