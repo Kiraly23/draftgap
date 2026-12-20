@@ -8,6 +8,7 @@ import {
     onMount,
 } from "solid-js";
 import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
+import { ScoreBadge } from "./ScoreBadge";
 import { DuoGame } from "@draftgap/core/src/duo/duo";
 import {
     DuoGameAnalysis,
@@ -177,6 +178,7 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis; game: DuoGame }) {
                     ring={ME_RING}
                     read={props.analysis.me}
                     jungleGanks={props.analysis.jungleGanks}
+                    win={props.analysis.win}
                     recording={myRecording()}
                     gameDuration={props.analysis.duration}
                     baseline={
@@ -191,6 +193,7 @@ function AnalysisPanel(props: { analysis: DuoGameAnalysis; game: DuoGame }) {
                     ring={PARTNER_RING}
                     read={props.analysis.partner}
                     jungleGanks={props.analysis.jungleGanks}
+                    win={props.analysis.win}
                     recording={duoRecording()}
                     gameDuration={props.analysis.duration}
                 />
@@ -573,6 +576,7 @@ function PlayerPanel(props: {
     gameDuration: number;
     /** Lane-phase kills the team's jungler took part in, lane by lane. */
     jungleGanks?: DuoGameAnalysis["jungleGanks"];
+    win: boolean;
 }) {
     const name = useChampionName();
     const r = () => props.read;
@@ -602,6 +606,17 @@ function PlayerPanel(props: {
                         </Show>
                     </span>
                 </div>
+                <Show when={r().score}>
+                    {(score) => (
+                        <span class="text-[22px] leading-none">
+                            <ScoreBadge
+                                score={score()}
+                                win={props.win}
+                                detailed
+                            />
+                        </span>
+                    )}
+                </Show>
                 <Show when={r().opponentKey}>
                     <div class="ml-auto flex items-center gap-2 text-neutral-400 text-[13px]">
                         <span>contre</span>

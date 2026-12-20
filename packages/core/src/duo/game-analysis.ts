@@ -1,4 +1,5 @@
 import { Role } from "../models/Role";
+import { GameScore, LobbyPlayer, scoreLobby } from "./game-score";
 import {
     LcuGame,
     LcuParticipant,
@@ -18,7 +19,7 @@ import {
  */
 
 /** Raised when the reading changes, so stored analyses are read again. */
-export const GAME_ANALYSIS_VERSION = 2;
+export const GAME_ANALYSIS_VERSION = 3;
 
 /** The lane phase ends around 14 minutes, when the turret plates fall. */
 export const LANE_END_SECONDS = 14 * 60;
@@ -74,6 +75,8 @@ export type PlayerRead = {
     deathReads: DeathRead[];
     /** Epic monsters (dragons, grubs, Herald, Baron, Atakhan) last-hit. */
     objectivesTaken?: number;
+    /** Set against the lobby (see `scoreLobby`). */
+    score?: GameScore;
 };
 
 export type ObjectiveKind =
@@ -366,6 +369,51 @@ export function analyzeDuoGame(
         if (t) t[ours ? "ours" : "theirs"]++;
     }
 
+    // Every player of the game, for the score
+    const lobby = participants.map((p): LobbyPlayer => {
+        const id = p.participantId!;
+        const role = positions.get(id);
+        const mates = participants.filter((o) => o.teamId === p.teamId);
+        const opponent =
+            role === undefined
+                ? undefined
+                : participants.find(
+                      (o) =>
+                          o.teamId !== p.teamId &&
+                          positions.get(o.participantId!) === role,
+                  );
+        const lead = laneDiff(timeline, 15, id, opponent?.participantId);
+        const k = p.stats?.kills ?? 0;
+        const d = p.stats?.deaths ?? 0;
+        const a = p.stats?.assists ?? 0;
+        return {
+            id,
+            teamId: p.teamId ?? 0,
+            role,
+            killParticipation: share(
+                k + a,
+                sum(mates, (m) => m.stats?.kills ?? 0),
+            ),
+            kda: (k + a) / Math.max(d, 1),
+            damageShare: share(
+                p.stats?.totalDamageDealtToChampions ?? 0,
+                sum(mates, (m) => m.stats?.totalDamageDealtToChampions ?? 0),
+            ),
+            csPerMinute: csOf(p) / minutes,
+            visionPerMinute: (p.stats?.visionScore ?? 0) / minutes,
+            laneLead: lead ? lead.gold + lead.xp : undefined,
+            epicMonsters: events.filter(
+                (e) =>
+                    e.type === "ELITE_MONSTER_KILL" &&
+                    e.killerId === id &&
+                    OBJECTIVES[e.monsterType ?? ""] !== undefined,
+            ).length,
+            earlyKills: kills.filter((e) => lane(e) && involved(e, id)).length,
+        };
+    });
+    const winner = participants.find((p) => p.stats?.win)?.teamId;
+    const scores = scoreLobby(lobby, winner);
+
     const goldDiff = (timeline?.frames ?? []).map((f) =>
         Object.values(f.participantFrames ?? {}).reduce(
             (diff, pf) =>
@@ -379,8 +427,8 @@ export function analyzeDuoGame(
         version: GAME_ANALYSIS_VERSION,
         duration,
         win: me.stats?.win ?? false,
-        me: read(me),
-        partner: read(partner),
+        me: { ...read(me), score: scores.get(me.participantId) },
+        partner: { ...read(partner), score: scores.get(partner.participantId) },
         killsTogether: kills.filter(
             (e) =>
                 involved(e, me.participantId) &&

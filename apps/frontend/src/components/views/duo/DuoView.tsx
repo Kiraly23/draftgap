@@ -53,6 +53,7 @@ import { Trends } from "./DuoTrends";
 import { PoolGapsSection } from "./DuoPoolGaps";
 import { MainChampionSection } from "./DuoMainChampion";
 import { GameAnalysis, GameHeadline } from "./DuoGameAnalysis";
+import { ScoreBadge } from "./ScoreBadge";
 import duoEmblem from "../../../assets/duo-emblem.png";
 import {
     Icon,
@@ -1509,6 +1510,23 @@ function JournalRow(props: {
                                 </span>
                                 <span class="tabular-nums text-neutral-400 text-[13px]">
                                     {kda(line)}
+                                    <Show
+                                        when={
+                                            duo.analyses()[props.game.gameId]?.[
+                                                i() === 0 ? "me" : "partner"
+                                            ].score
+                                        }
+                                    >
+                                        {(score) => (
+                                            <>
+                                                {" · "}
+                                                <ScoreBadge
+                                                    score={score()}
+                                                    win={props.game.win}
+                                                />
+                                            </>
+                                        )}
+                                    </Show>
                                 </span>
                             </div>
                         </div>

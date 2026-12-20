@@ -176,6 +176,26 @@ describe("analyzeDuoGame", () => {
         expect(a.killsTogether).toBe(2);
     });
 
+    it("scores each of you against the lobby", () => {
+        const a = analyze({
+            pace: { 4: 200 },
+            stats: {
+                4: {
+                    kills: 12,
+                    deaths: 1,
+                    assists: 8,
+                    totalDamageDealtToChampions: 40_000,
+                    visionScore: 40,
+                },
+            },
+            events: [kill(300, 4, 9, [5])],
+        });
+        expect(a.me.score?.rank).toBe(1);
+        expect(a.me.score?.badge).toBe("mvp");
+        expect(a.partner.score?.score).toBeLessThan(a.me.score!.score);
+        expect(a.me.score!.parts.find((p) => p.id === "lane")!.value).toBe(1);
+    });
+
     it("counts your jungler's lane-phase kills by lane", () => {
         const a = analyze({
             events: [
