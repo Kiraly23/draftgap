@@ -46,6 +46,7 @@ import FocusView from "./components/views/focus/FocusView";
 import NuzlockeView from "./components/views/nuzlocke/NuzlockeView";
 import LiveGameView from "./components/views/live/LiveGameView";
 import DuoView from "./components/views/duo/DuoView";
+import ReviewView from "./components/views/review/ReviewView";
 import { championName } from "./utils/i18n";
 import { CrashScreen } from "./components/common/CrashScreen";
 import logo from "./assets/logo.png";
@@ -175,6 +176,10 @@ const App: Component = () => {
                                             label: "Duo",
                                             value: "duo",
                                         },
+                                        {
+                                            label: "Review",
+                                            value: "review",
+                                        },
                                         ...(showLiveTab()
                                             ? [
                                                   {
@@ -271,6 +276,15 @@ const App: Component = () => {
                                     >
                                         <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
                                             <DuoView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "review"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <ReviewView />
                                         </div>
                                     </Match>
                                     <Match

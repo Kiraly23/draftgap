@@ -22,6 +22,9 @@ type DraftView =
       }
     | {
           type: "live";
+      }
+    | {
+          type: "review";
       };
 
 function createDraftViewContext() {

@@ -54,6 +54,8 @@ import { PoolGapsSection } from "./DuoPoolGaps";
 import { MainChampionSection } from "./DuoMainChampion";
 import { GameAnalysis, GameHeadline } from "./DuoGameAnalysis";
 import { ScoreBadge } from "./ScoreBadge";
+import { useDraftView } from "../../../contexts/DraftViewContext";
+import { reviewNotes, setReviewGameId } from "../review/reviewState";
 import duoEmblem from "../../../assets/duo-emblem.png";
 import {
     Icon,
@@ -1469,6 +1471,7 @@ function JournalRow(props: {
     const kda = (line: DuoGame["me"]) =>
         `${line.kills} / ${line.deaths} / ${line.assists}`;
     const { isDesktop } = useMedia();
+    const { setCurrentDraftView } = useDraftView();
     const open = () => props.open;
 
     return (
@@ -1619,6 +1622,13 @@ function JournalRow(props: {
                     >
                         <GameHeadline game={props.game} />
                     </Show>
+                    <Show when={reviewNotes(props.game.gameId).length}>
+                        {(count) => (
+                            <span class="ml-2 text-[12px] text-amber-300">
+                                {count()} note{count() > 1 ? "s" : ""} de review
+                            </span>
+                        )}
+                    </Show>
                 </span>
                 <span
                     class={cn(
@@ -1643,6 +1653,18 @@ function JournalRow(props: {
             </button>
             <Show when={open()}>
                 <div class="border-t border-neutral-800 p-4">
+                    <Show when={isDesktop}>
+                        <button
+                            type="button"
+                            class="mb-3 rounded-md border border-sky-700 bg-sky-500/10 px-3 py-1.5 text-[13px] text-sky-100 transition hover:bg-sky-500/20"
+                            onClick={() => {
+                                setReviewGameId(props.game.gameId);
+                                setCurrentDraftView({ type: "review" });
+                            }}
+                        >
+                            Ouvrir la Review : vidéo, frise, carte et notes
+                        </button>
+                    </Show>
                     <GameAnalysis game={props.game} />
                 </div>
             </Show>
