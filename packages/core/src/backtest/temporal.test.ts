@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { evaluateChronologically, splitDays, type Sample } from "./temporal";
+import { evaluateChronologically, splitDays, verdictOf, type Sample } from "./temporal";
 import { exportRecords, type DraftRecord } from "../draft/calibration";
 
 const rows = (n: number): Sample[] => Array.from({ length: n }, (_, i) => ({
@@ -44,5 +44,25 @@ describe("out-of-time model comparison", () => {
         ], "private");
         expect(out).toHaveLength(1);
         expect(JSON.stringify(out)).not.toContain("private");
+    });
+});
+
+describe("verdict", () => {
+    const days = (n: number, interval95: number[] | null) => ({ days: n, interval95 });
+    it("needs ten test days before saying anything", () => {
+        expect(verdictOf("ridge", "fixed", days(9, null))).toBe("too-few-days");
+    });
+    it("reads the sign of the whole interval", () => {
+        expect(verdictOf("ridge", "fixed", days(12, [-0.02, -0.001]))).toBe("better");
+        expect(verdictOf("ridge", "fixed", days(12, [0.001, 0.02]))).toBe("worse");
+        expect(verdictOf("ridge", "fixed", days(12, [-0.01, 0.01]))).toBe("no-difference");
+    });
+    it("has nothing to compare when validation keeps the fixed weights", () => {
+        expect(verdictOf("fixed", "fixed", days(12, [0, 0]))).toBe("same-model");
+    });
+    it("comes with the report, on the test period's size", () => {
+        const report = evaluateChronologically(rows(60));
+        expect(report.verdict.testGames).toBe(report.windows.test.count);
+        expect(report.verdict.testDays).toBe(report.selectedMinusFixedLogLoss.days);
     });
 });

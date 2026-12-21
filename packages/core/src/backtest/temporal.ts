@@ -155,7 +155,7 @@ function pairedLoss(test: Sample[], model: Model, reference: Model) {
     });
     const days = [...grouped.values()];
     const delta = logLoss(a) - logLoss(b);
-    if (days.length < 10) return { delta, days: days.length, interval95: null };
+    if (days.length < MIN_TEST_DAYS) return { delta, days: days.length, interval95: null };
     let state = 3130;
     const draws = Array.from({ length: 2000 }, () => {
         let sum = 0;
@@ -169,6 +169,35 @@ function pairedLoss(test: Sample[], model: Model, reference: Model) {
         return sum / count;
     }).sort((a, b) => a - b);
     return { delta, days: days.length, interval95: [draws[49], draws[1949]] };
+}
+
+/** Test days it takes before the interval means anything. */
+export const MIN_TEST_DAYS = 10;
+
+/**
+ * What the test period says about the model picked on validation against the
+ * fixed weights the app ships. Lower log loss is better, so an interval
+ * entirely below zero means the picked model did better on games it never
+ * saw. One that straddles zero means the data cannot tell them apart.
+ */
+export type Verdict =
+    | "same-model"
+    | "too-few-days"
+    | "better"
+    | "worse"
+    | "no-difference";
+
+export function verdictOf(
+    selected: string,
+    fixed: string,
+    paired: { days: number; interval95: number[] | null },
+): Verdict {
+    if (selected === fixed) return "same-model";
+    if (!paired.interval95 || paired.days < MIN_TEST_DAYS) return "too-few-days";
+    const [low, high] = paired.interval95 as [number, number];
+    if (high < 0) return "better";
+    if (low > 0) return "worse";
+    return "no-difference";
 }
 
 export function evaluateChronologically(input: Sample[]) {
@@ -190,11 +219,18 @@ export function evaluateChronologically(input: Sample[]) {
         count: rows.length, from: new Date(rows[0]!.at).toISOString(),
         to: new Date(rows[rows.length - 1]!.at).toISOString(),
     });
+    const paired = pairedLoss(test, selected, base);
     return {
         windows: { train: range(train), validation: range(validation), test: range(test) },
         validation: scores,
         selectedOnValidation: selected.name,
         heldOut: models.map((model) => evaluate(test, model)),
-        selectedMinusFixedLogLoss: pairedLoss(test, selected, base),
+        selectedMinusFixedLogLoss: paired,
+        verdict: {
+            selected: selected.name,
+            testGames: test.length,
+            testDays: paired.days,
+            result: verdictOf(selected.name, base.name, paired),
+        },
     };
 }
