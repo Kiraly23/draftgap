@@ -49,6 +49,11 @@ export type RiftOptions = {
     blueWins?: boolean;
     /** Leave the position out of the frames, so only labels can tell roles. */
     noPositions?: boolean;
+    /** Where a player stands at a minute, over the defaults; null for none. */
+    position?: (
+        id: number,
+        minute: number,
+    ) => { x: number; y: number } | null | undefined;
 };
 
 export function rift(options: RiftOptions = {}) {
@@ -104,17 +109,26 @@ export function rift(options: RiftOptions = {}) {
                 totalGold: 500 + minute * 400,
                 xp: minute * 500,
                 // The ADC farms far more than the support, the jungler camps
-                minionsKilled: slot === 3 ? minute * 8 : slot === 4 ? minute : 0,
+                minionsKilled:
+                    slot === 3 ? minute * 8 : slot === 4 ? minute : 0,
                 jungleMinionsKilled: slot === 1 ? minute * 6 : 0,
             };
             participantFrames[String(id)] = {
                 participantId: id,
                 ...base,
                 ...options.stats?.(id, minute),
-                position: options.noPositions ? undefined : POSITIONS[slot],
+                position: options.noPositions
+                    ? undefined
+                    : options.position?.(id, minute) === null
+                      ? undefined
+                      : (options.position?.(id, minute) ?? POSITIONS[slot]),
             };
         }
-        frames.push({ timestamp: minute * 60000, participantFrames, events: [] });
+        frames.push({
+            timestamp: minute * 60000,
+            participantFrames,
+            events: [],
+        });
     }
     for (const event of options.events ?? []) {
         const index = Math.min(

@@ -61,6 +61,21 @@ function flagPiece(f: ReviewFlag, afterYourDeath: boolean) {
             return `combat perdu de ${f.amount} kills`;
         case "gold-swing":
             return `l'équipe perd ${(f.amount ?? 0).toLocaleString("fr-FR")} or en une minute`;
+        case "objective-level-gap": {
+            const [ours, theirs] = f.levels ?? [0, 0];
+            return `${thingName(f.lost)} se joue avec ${f.mine ? "toi" : "votre jungler"} niveau ${ours} contre ${theirs} pour le leur`;
+        }
+        case "jungle-away": {
+            const minutes = `${f.amount ?? 0} min d'affilée`;
+            return f.mine
+                ? `tu es à plus de 3 000 unités de ton équipe, ${minutes}`
+                : `votre jungler est à plus de 3 000 unités de l'équipe, ${minutes}`;
+        }
+        case "death-alone":
+            if (afterYourDeath) return "aucun allié à moins de 2 000 unités";
+            return f.mine
+                ? "tu meurs sans allié à moins de 2 000 unités"
+                : "ton duo meurt sans allié à moins de 2 000 unités";
     }
 }
 
@@ -72,8 +87,11 @@ const ORDER: Record<ReviewFlag["kind"], number> = {
     "lost-fight": 0,
     "duo-death": 1,
     "untraded-death": 2,
-    "lost-objective": 3,
-    "gold-swing": 4,
+    "death-alone": 3,
+    "lost-objective": 4,
+    "gold-swing": 5,
+    "objective-level-gap": 6,
+    "jungle-away": 7,
 };
 
 export type ReviewMoment = {
