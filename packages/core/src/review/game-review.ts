@@ -52,6 +52,7 @@ export type ReviewFight = {
 
 export type ReviewFlagKind =
     | "untraded-death"
+    | "duo-death"
     | "lost-objective"
     | "lost-fight"
     | "gold-swing";
@@ -67,6 +68,52 @@ export type ReviewFlag = {
     amount?: number;
     /** Whether it was your own death that came before it. */
     mine?: boolean;
+};
+
+/** A part of the map, and for jungles and bases, whose side it is. */
+export type MapPlace = {
+    area: "top" | "mid" | "bot" | "river" | "jungle" | "base";
+    side?: "ours" | "theirs";
+};
+
+/** Where the other one of the duo was when one of you died. */
+export type DuoWhere =
+    | { state: "with" }
+    | { state: "dead" }
+    | { state: "far"; place: MapPlace };
+
+/** What your team lost soon after a death, and how many seconds after. */
+export type DeathCost = { thing: string; after: number };
+
+/** One death of yours or your duo's, with what the game says about it. */
+export type DeathRead = {
+    at: number;
+    who: "me" | "partner";
+    victimId: number;
+    /** The enemies who killed or helped. */
+    enemies: number[];
+    /** Their jungler took part, before the lanes broke up. */
+    gank: boolean;
+    place?: MapPlace;
+    /** Where on the map, in its units: the kill's, or the victim's estimate. */
+    spot?: { x: number; y: number };
+    /** Whether it was in the lane of the one who died. */
+    inOwnLane: boolean;
+    duo?: DuoWhere;
+    /** The enemy in the same role. */
+    opponentId?: number;
+    /** Level and gold against them, at the minute before. */
+    levelDiff?: number;
+    goldDiff?: number;
+    traded: boolean;
+    cost?: DeathCost;
+};
+
+/** You and your duo dying within seconds of each other. */
+export type DuoDeath = {
+    at: number;
+    traded: boolean;
+    cost?: DeathCost;
 };
 
 export type PositionFrame = {
@@ -92,6 +139,9 @@ export type GameReview = {
     /** Your team's gold lead, one value a timeline frame (a minute). */
     goldDiff: number[];
     positions: PositionFrame[];
+    /** Yours and your duo's, in game order. */
+    deaths: DeathRead[];
+    duoDeaths: DuoDeath[];
 };
 
 /** Kills of your team within this long after a death trade it. */
@@ -104,6 +154,43 @@ export const FIGHT_KILLS = 3;
 export const PUNISH_SECONDS = 60;
 /** Gold your team falls back in one minute worth seeing again. */
 export const SWING_GOLD = 1500;
+/** You and your duo dying this close together count as dying together. */
+export const DUO_SECONDS = 10;
+/** Before this, a death with their jungler in it is a gank. */
+export const GANK_UNTIL_SECONDS = 14 * 60;
+/** Farther apart than this, your duo could not help. */
+export const FAR_UNITS = 3000;
+
+/** Experience it takes to reach each level, from level 1. */
+const LEVEL_XP = [
+    0, 280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960,
+    11440, 13020, 14700, 16480, 18360,
+];
+const levelOf = (xp: number) => LEVEL_XP.filter((t) => t <= xp).length;
+
+/**
+ * The part of the map a point is in. Blue's base is bottom left, red's top
+ * right; the river runs from top left to bottom right and mid lane across it.
+ */
+export function placeOf(x: number, y: number, myTeam: number): MapPlace {
+    const blueSide = x + y < 14800;
+    const side = (blue: boolean) =>
+        blue === (myTeam === 100) ? ("ours" as const) : ("theirs" as const);
+    if (x < 2600 && y < 2600) return { area: "base", side: side(true) };
+    if (x > 12200 && y > 12200) return { area: "base", side: side(false) };
+    if (x < 2000 || y > 12800) return { area: "top" };
+    if (y < 2000 || x > 12800) return { area: "bot" };
+    if (Math.abs(x - y) < 1200) return { area: "mid" };
+    if (Math.abs(x + y - 14800) < 1500) return { area: "river" };
+    return { area: "jungle", side: side(blueSide) };
+}
+
+const LANE_OF: Partial<Record<Role, MapPlace["area"]>> = {
+    [Role.Top]: "top",
+    [Role.Middle]: "mid",
+    [Role.Bottom]: "bot",
+    [Role.Support]: "bot",
+};
 
 const seconds = (timestamp?: number) => Math.round((timestamp ?? 0) / 1000);
 
@@ -316,6 +403,158 @@ export function buildGameReview(
         }))
         .filter((f) => f.players.length > 0);
 
+    const positionAt = (id: number, at: number) => {
+        const review = { positions } as GameReview;
+        return positionsAt(review, at).find((p) => p.id === id);
+    };
+    const frameBefore = (at: number) =>
+        frames[Math.min(frames.length - 1, Math.floor(at / 60))]
+            ?.participantFrames;
+    const costAfter = (at: number) => {
+        const lost = events.find(
+            (e) =>
+                !e.ours &&
+                (e.kind === "objective" || e.kind === "building") &&
+                e.at >= at &&
+                e.at <= at + PUNISH_SECONDS,
+        );
+        const thing = lost?.monster ?? lost?.building;
+        return lost && thing ? { thing, after: lost.at - at } : undefined;
+    };
+    const tradedAfter = (from: number, to: number) =>
+        kills.some((k) => k.ours && k.at >= from && k.at <= to + TRADE_SECONDS);
+    const enemyJungler = players.find(
+        (p) => p.teamId !== myTeam && p.role === Role.Jungle,
+    );
+
+    const deaths: DeathRead[] = raw.flatMap((e): DeathRead[] => {
+        if (e.type !== "CHAMPION_KILL") return [];
+        const who =
+            e.victimId === me.id
+                ? "me"
+                : partner && e.victimId === partner.id
+                  ? "partner"
+                  : undefined;
+        if (!who) return [];
+        const victim = who === "me" ? me : partner!;
+        const other = who === "me" ? partner : me;
+        const at = seconds(e.timestamp);
+        const enemies = [e.killerId, ...(e.assistingParticipantIds ?? [])]
+            .filter((id): id is number => !!id && teamOf(id) !== myTeam)
+            .filter((id, i, all) => all.indexOf(id) === i);
+
+        const spot =
+            e.position?.x !== undefined && e.position?.y !== undefined
+                ? { x: e.position.x, y: e.position.y }
+                : positionAt(victim.id, at);
+        const place = spot ? placeOf(spot.x, spot.y, myTeam) : undefined;
+        const lane =
+            victim.role !== undefined ? LANE_OF[victim.role] : undefined;
+
+        let duo: DuoWhere | undefined;
+        if (other) {
+            const otherDied = kills.some(
+                (k) => k.victimId === other.id && k.at < at && k.at >= at - 30,
+            );
+            const otherInIt = kills.some(
+                (k) =>
+                    Math.abs(k.at - at) <= DUO_SECONDS &&
+                    (k.killerId === other.id ||
+                        k.victimId === other.id ||
+                        k.assistIds.includes(other.id)),
+            );
+            const there = positionAt(other.id, at);
+            const distance =
+                there && spot
+                    ? Math.hypot(there.x - spot.x, there.y - spot.y)
+                    : undefined;
+            if (otherDied) duo = { state: "dead" };
+            else if (
+                otherInIt ||
+                (distance !== undefined && distance < FAR_UNITS)
+            )
+                duo = { state: "with" };
+            else if (there)
+                duo = {
+                    state: "far",
+                    place: placeOf(there.x, there.y, myTeam),
+                };
+        }
+
+        const opponent = players.find(
+            (p) =>
+                p.teamId !== myTeam &&
+                p.role !== undefined &&
+                p.role === victim.role,
+        );
+        const before = frameBefore(at);
+        const mine = before?.[String(victim.id)];
+        const theirs = opponent ? before?.[String(opponent.id)] : undefined;
+        const level = (f: typeof mine) =>
+            f?.level ?? (f?.xp !== undefined ? levelOf(f.xp) : undefined);
+        const myLevel = level(mine);
+        const theirLevel = level(theirs);
+
+        return [
+            {
+                at,
+                who,
+                victimId: victim.id,
+                enemies,
+                gank:
+                    at < GANK_UNTIL_SECONDS &&
+                    victim.role !== Role.Jungle &&
+                    enemyJungler !== undefined &&
+                    enemies.includes(enemyJungler.id),
+                place,
+                spot,
+                inOwnLane: !!lane && place?.area === lane,
+                duo,
+                opponentId: opponent?.id,
+                levelDiff:
+                    myLevel !== undefined && theirLevel !== undefined
+                        ? myLevel - theirLevel
+                        : undefined,
+                goldDiff:
+                    mine?.totalGold !== undefined &&
+                    theirs?.totalGold !== undefined
+                        ? mine.totalGold - theirs.totalGold
+                        : undefined,
+                traded: tradedAfter(at, at),
+                cost: costAfter(at),
+            },
+        ];
+    });
+
+    const duoDeaths: DuoDeath[] = [];
+    const paired = new Set<DeathRead>();
+    for (const mine of deaths.filter((d) => d.who === "me")) {
+        const theirs = deaths.find(
+            (d) =>
+                d.who === "partner" &&
+                !paired.has(d) &&
+                Math.abs(d.at - mine.at) <= DUO_SECONDS,
+        );
+        if (!theirs) continue;
+        paired.add(theirs);
+        const first = Math.min(mine.at, theirs.at);
+        const last = Math.max(mine.at, theirs.at);
+        duoDeaths.push({
+            at: first,
+            traded: tradedAfter(first, last),
+            cost: costAfter(first),
+        });
+    }
+    for (const d of duoDeaths) {
+        flags.push({
+            at: d.at,
+            kind: "duo-death",
+            severity: 3,
+            lost: d.cost?.thing,
+        });
+    }
+    flags.sort((a, b) => b.severity - a.severity || a.at - b.at);
+
     const meStats = game.participants?.find((p) => p.participantId === me.id);
     return {
         gameId: game.gameId ?? 0,
@@ -331,6 +570,8 @@ export function buildGameReview(
         flags,
         goldDiff,
         positions,
+        deaths,
+        duoDeaths,
     };
 }
 

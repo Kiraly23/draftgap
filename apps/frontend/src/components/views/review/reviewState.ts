@@ -53,3 +53,23 @@ export const clock = (seconds: number) => {
     const s = Math.max(0, Math.round(seconds));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+
+const MINIMAP_KEY = "draftgap-review-minimap";
+
+/**
+ * Size of the minimap in the recordings, a share of the video's height, from
+ * the bottom right corner. The game's default HUD at 1440p gives 0.375; a
+ * smaller or bigger minimap in the game's settings needs another value.
+ */
+export const DEFAULT_MINIMAP_SIZE = 0.375;
+
+const [minimapSize, setMinimapSizeSignal] = createSignal(
+    Number(localStorage.getItem(MINIMAP_KEY)) || DEFAULT_MINIMAP_SIZE,
+);
+export { minimapSize };
+
+export function setMinimapSize(size: number) {
+    const next = Math.min(0.6, Math.max(0.15, Math.round(size * 1000) / 1000));
+    setMinimapSizeSignal(next);
+    localStorage.setItem(MINIMAP_KEY, String(next));
+}

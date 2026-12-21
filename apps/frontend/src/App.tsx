@@ -86,6 +86,9 @@ const App: Component = () => {
             },
         ),
     );
+    // The draft's teams have nothing to do with a past game: the review
+    // takes the whole width for its video
+    const fullWidth = () => currentDraftView().type === "review";
     const showLiveTab = () =>
         clientState() === ClientState.InGame ||
         currentDraftView().type === "live";
@@ -372,15 +375,21 @@ const App: Component = () => {
             <main
                 class="h-full lg:grid overflow-hidden hidden"
                 style={{
-                    "grid-template-columns": "1fr 4fr 1fr",
+                    "grid-template-columns": fullWidth()
+                        ? "1fr"
+                        : "1fr 4fr 1fr",
                     "grid-template-rows": "100%",
                 }}
             >
-                <TeamSidebar team="ally" />
+                <Show when={!fullWidth()}>
+                    <TeamSidebar team="ally" />
+                </Show>
 
                 <MainView />
 
-                <TeamSidebar team="opponent" />
+                <Show when={!fullWidth()}>
+                    <TeamSidebar team="opponent" />
+                </Show>
             </main>
 
             {/* Mobile main */}

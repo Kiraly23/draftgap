@@ -56,6 +56,7 @@ export type LcuTimeline = {
                 participantId?: number;
                 totalGold?: number;
                 xp?: number;
+                level?: number;
                 minionsKilled?: number;
                 jungleMinionsKilled?: number;
                 position?: { x?: number; y?: number };
@@ -78,6 +79,8 @@ export type LcuTimelineEvent = {
     monsterType?: string;
     /** TOWER_BUILDING or INHIBITOR_BUILDING. */
     buildingType?: string;
+    /** Where a kill happened, on the map's grid. */
+    position?: { x?: number; y?: number };
     /** For a building: the team it belonged to. */
     teamId?: number;
 };

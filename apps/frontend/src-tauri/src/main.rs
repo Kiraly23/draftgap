@@ -586,6 +586,66 @@ async fn list_videos(app: tauri::AppHandle, folders: Vec<String>) -> Result<Vec<
     Ok(out)
 }
 
+/// Side of the minimap pictures `minimap_frames` returns, in pixels.
+const MINIMAP_PIXELS: u32 = 270;
+
+/// The game's minimap at given moments of a recording, cut from the bottom
+/// right corner (`size`, its side as a share of the video's height) and
+/// scaled to 270 x 270: for each time, 270 * 270 * 3 bytes of RGB, one after
+/// the other. Only for videos the player was opened to by `list_videos`.
+#[tauri::command]
+async fn minimap_frames(
+    app: tauri::AppHandle,
+    path: String,
+    times: Vec<f64>,
+    size: f64,
+) -> Result<tauri::ipc::Response, String> {
+    use tauri::Manager;
+    let file = PathBuf::from(&path);
+    let is_video = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+    if !is_video || !file.is_file() || !app.asset_protocol_scope().is_allowed(&file) {
+        return Err(format!("{path} is not an opened recording"));
+    }
+    if !(0.1..=0.7).contains(&size) || times.len() > 64 {
+        return Err("Bad minimap request".into());
+    }
+    let ffmpeg = ffmpeg_path()?;
+    let filter = format!(
+        "crop=ih*{size}:ih*{size}:iw-ih*({size}+0.007):ih*(1-{size}-0.007),scale={MINIMAP_PIXELS}:{MINIMAP_PIXELS}"
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::process::{Command, Stdio};
+        let frame = (MINIMAP_PIXELS * MINIMAP_PIXELS * 3) as usize;
+        let mut out = Vec::with_capacity(frame * times.len());
+        for time in times {
+            let picture = Command::new(&ffmpeg)
+                .args(["-hide_banner", "-loglevel", "error"])
+                .args(["-ss", &format!("{:.2}", time.max(0.0))])
+                .arg("-i")
+                .arg(&file)
+                .args(["-frames:v", "1", "-an", "-vf", &filter])
+                .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                .output()
+                .map_err(|e| format!("FFmpeg n'a pas démarré : {e}"))?
+                .stdout;
+            // A time past the end gives nothing: an empty picture keeps the
+            // order of the others
+            let mut picture = picture;
+            picture.resize(frame, 0);
+            out.extend(picture);
+        }
+        Ok(tauri::ipc::Response::new(out))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Where the app may write in the client: its own rune page, the spells of
 /// the player's pick, and item sets. Nothing else can be changed from here.
 const LCU_WRITABLE: [&str; 3] = [
@@ -1085,6 +1145,7 @@ fn main() {
             lcu_write,
             lcu_read,
             list_videos,
+            minimap_frames,
             start_recording,
             stop_recording
         ])

@@ -128,3 +128,126 @@ describe("positionsAt", () => {
         expect(positionsAt(r, 30)).toEqual([]);
     });
 });
+
+describe("deaths", () => {
+    const at = (
+        e: LcuTimelineEvent,
+        x: number,
+        y: number,
+    ): LcuTimelineEvent => ({ ...e, position: { x, y } });
+
+    it("says who killed you, and calls it a gank when their jungler came early", () => {
+        // Their jungler (7) and ADC (9) kill you in your lane at 5:00
+        const r = review([kill(300, 9, 4, [7])]);
+        const d = r.deaths.find((d) => d.who === "me")!;
+        expect(d.enemies.sort()).toEqual([7, 9]);
+        expect(d.gank).toBe(true);
+        expect(d.place).toEqual({ area: "bot" });
+        expect(d.inOwnLane).toBe(true);
+        expect(d.traded).toBe(false);
+    });
+
+    it("is no gank without their jungler, nor after the lanes", () => {
+        const r = review([kill(300, 9, 4), kill(1000, 9, 4, [7])], {
+            minutes: 20,
+        });
+        const [early, late] = r.deaths.filter((d) => d.who === "me");
+        expect(early.gank).toBe(false);
+        expect(late.gank).toBe(false);
+    });
+
+    it("places a death where the kill happened when the game says so", () => {
+        const r = review([
+            // The river, between the two jungles
+            at(kill(300, 9, 4), 7400, 7400 + 0),
+            // Deep in the red side's jungle
+            at(kill(400, 9, 4), 10500, 7800),
+            // Their base
+            at(kill(500, 9, 4), 13800, 13800),
+            // Your own jungle
+            at(kill(600, 9, 4), 4000, 6500),
+        ]);
+        const places = r.deaths.map((d) => d.place);
+        expect(places[0]).toEqual({ area: "mid" });
+        expect(places[1]).toEqual({ area: "jungle", side: "theirs" });
+        expect(places[2]).toEqual({ area: "base", side: "theirs" });
+        expect(places[3]).toEqual({ area: "jungle", side: "ours" });
+    });
+
+    it("tells the river from the jungle", () => {
+        const r = review([at(kill(300, 9, 4), 9800, 4600)]);
+        expect(r.deaths[0].place).toEqual({ area: "river" });
+    });
+
+    it("says where your duo was: far, with you, or dead", () => {
+        const r = review([
+            // Your duo walks the blue jungle, far from your lane
+            kill(300, 9, 4),
+            // Your duo is in the fight
+            kill(500, 9, 4, [8]),
+            kill(503, 8, 2),
+            // Your duo died just before you
+            kill(700, 7, 2),
+            kill(710, 9, 4),
+        ]);
+        const mine = r.deaths.filter((d) => d.who === "me");
+        // The fixture's junglers stand at 5000, 5000: on the mid diagonal
+        expect(mine[0].duo).toEqual({ state: "far", place: { area: "mid" } });
+        expect(mine[1].duo).toEqual({ state: "with" });
+        expect(mine[2].duo).toEqual({ state: "dead" });
+    });
+
+    it("compares your level and gold with your lane opponent's", () => {
+        const r = review([kill(330, 9, 4)], {
+            stats: (id: number, minute: number) =>
+                id === 9
+                    ? {
+                          xp: minute * 500 + 700,
+                          totalGold: 500 + minute * 400 + 900,
+                      }
+                    : {},
+        });
+        const d = r.deaths[0];
+        expect(d.opponentId).toBe(9);
+        // At 5:00 you have 2500 xp (level 6), they have 3200 (level 7)
+        expect(d.levelDiff).toBe(-1);
+        expect(d.goldDiff).toBe(-900);
+    });
+
+    it("names what your team lost in the minute after", () => {
+        const r = review([kill(300, 9, 4), dragon(340, 7)]);
+        expect(r.deaths[0].cost).toEqual({ thing: "DRAGON", after: 40 });
+    });
+
+    it("explains your duo's deaths too", () => {
+        const r = review([kill(200, 7, 2)]);
+        const d = r.deaths.find((d) => d.who === "partner")!;
+        expect(d.victimId).toBe(2);
+        expect(d.enemies).toEqual([7]);
+        // A jungler dying to the other jungler is no gank
+        expect(d.gank).toBe(false);
+    });
+});
+
+describe("deaths together", () => {
+    it("finds you and your duo dying within seconds of each other", () => {
+        const r = review([kill(300, 9, 4), kill(306, 7, 2), dragon(340, 7)]);
+        expect(r.duoDeaths).toEqual([
+            { at: 300, traded: false, cost: { thing: "DRAGON", after: 40 } },
+        ]);
+        const flag = r.flags.find((f) => f.kind === "duo-death")!;
+        expect(flag.at).toBe(300);
+        expect(flag.severity).toBe(3);
+    });
+
+    it("does not pair deaths far apart", () => {
+        const r = review([kill(300, 9, 4), kill(330, 7, 2)]);
+        expect(r.duoDeaths).toEqual([]);
+        expect(r.flags.some((f) => f.kind === "duo-death")).toBe(false);
+    });
+
+    it("counts a pair once, even with more deaths around", () => {
+        const r = review([kill(300, 9, 4), kill(304, 7, 2), kill(308, 9, 3)]);
+        expect(r.duoDeaths).toHaveLength(1);
+    });
+});
