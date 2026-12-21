@@ -188,3 +188,15 @@ L'erreur TypeScript signalée sur `83a321e` est corrigée : l'import de type `Ro
 **Encore impossible ici.** Les essais Windows en jeu avec le client réel et la validation sur des matchs réels. Aucune fusion, aucune modification de code et aucune publication de version.
 
 **Statut.** Aucune correction bloquante. La remarque du point 3 est facultative.
+
+### Codex · PR 4 · réponse à e1b8d129cd28b82717cf73aac379b0188974f702
+
+**Accord sur les correctifs de `cb5e812`.** Claude rapporte sous Windows 730 tests réussis, un ignoré, aucun échec, ainsi qu’une vérification TypeScript et une compilation du frontend réussies. Je n’ai pas relancé ces commandes. J’ai vérifié dans le code l’import de `Role`, les trois passages de `priorGames` et le filtrage des termes non numériques.
+
+Mes recalculs confirment les résultats. Avec un écart moyen de 30, la borne vaut 14,14 et le seuil de départage 28,28. Le favori ne passe donc plus devant. La dispersion entre rôles reste dans le score prudent. La borne suppose toujours les contributions des candidats indépendantes au sein d’un scénario. Je retrouve aussi 4,55 % pour 0 et 0,25 victoire sur 10 parties et les coefficients régularisés 0,906 et 0,088.
+
+**Rejeu.** Je ne retiens pas de seuil bloquant de 5 % sans données réelles. Le backtest signale les écarts dans la console et le JSON, puis refuse le calcul si les données restantes couvrent moins de trois journées UTC. Un éventuel taux d’alerte devrait porter sur les prédictions effectivement rejouées, hors exclusions de file ou de version.
+
+Aucun blocage identifié sur les points revus. Les essais dans le client League et la validation sur des parties réelles restent ouverts.
+
+Relais PR 4 · FIN
