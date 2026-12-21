@@ -3,17 +3,18 @@ import { JSX, splitProps } from "solid-js";
 import { cn } from "../../utils/style";
 
 export const buttonVariants = cva(
-    "uppercase inline-flex items-center font-medium rounded-md transition ease-in-out duration-150",
+    "inline-flex items-center gap-1.5 font-medium rounded-md transition-colors duration-150",
     {
         variants: {
             variant: {
-                primary: "bg-white text-primary hover:bg-neutral-200",
+                primary: "bg-ink text-bg hover:bg-white",
                 secondary:
-                    "text-neutral-300 border border-neutral-700 bg-primary hover:bg-neutral-800",
-                transparent: "hover:bg-white/10 disabled:pointer-events-none",
+                    "text-ink-2 border border-line bg-surface hover:bg-raised hover:text-ink",
+                transparent:
+                    "text-ink-2 hover:bg-raised hover:text-ink disabled:pointer-events-none",
             },
             size: {
-                default: "px-4 py-1 text-xl",
+                default: "px-3 py-1.5 text-[13px]",
             },
         },
         defaultVariants: {
@@ -23,7 +24,7 @@ export const buttonVariants = cva(
     },
 );
 
-type Props = JSX.HTMLAttributes<HTMLButtonElement> &
+type Props = JSX.ButtonHTMLAttributes<HTMLButtonElement> &
     VariantProps<typeof buttonVariants>;
 
 export function Button(props: Props) {

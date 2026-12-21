@@ -8,18 +8,34 @@ import {
     SortingState,
 } from "@tanstack/solid-table";
 import { useDraft } from "../../contexts/DraftContext";
-import { Role } from "@draftgap/core/src/models/Role";
+import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
 import { Suggestion } from "@draftgap/core/src/draft/suggestions";
+import { useDraftRecords } from "../../contexts/DraftRecordsContext";
+import { useDraftView } from "../../contexts/DraftViewContext";
+import { playable, recommend } from "@draftgap/core/src/draft/recommendation";
+import { TieBreak } from "@draftgap/core/src/models/user/Config";
 import { Table } from "../common/Table";
 import ChampionCell from "../common/ChampionCell";
+import { DuoPairHint } from "./DuoPairHint";
+import { BanSuggestions } from "./BanSuggestions";
+import { PickOrderHint } from "./PickOrderHint";
 import { RoleCell } from "../common/RoleCell";
-import { batch, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+    batch,
+    createEffect,
+    createMemo,
+    createSignal,
+    Match,
+    onCleanup,
+    onMount,
+    Show,
+    Switch,
+} from "solid-js";
+import { cn } from "../../utils/style";
 import { Icon } from "solid-heroicons";
 import { star } from "solid-heroicons/solid";
 import { star as starOutline } from "solid-heroicons/outline";
 import { RatingText } from "../common/RatingText";
-import { PercentageText } from "../common/PercentageText";
-import { KdaText } from "../common/KdaText";
 import { createMustSelectToast } from "../../utils/toast";
 import { useUser } from "../../contexts/UserContext";
 import { useDraftSuggestions } from "../../contexts/DraftSuggestionsContext";
@@ -30,6 +46,32 @@ import { Dialog } from "../common/Dialog";
 import { ChampionDraftAnalysisDialog } from "../dialogs/ChampionDraftAnalysisDialog";
 import { Team } from "@draftgap/core/src/models/Team";
 import { championName } from "../../utils/i18n";
+import {
+    ratingToWinrate,
+    winrateToRating,
+} from "@draftgap/core/src/rating/ratings";
+import {
+    suggestionReasons,
+    type SuggestionReasonLine,
+} from "./SuggestionReasons";
+import {
+    championTerm,
+    explainSuggestion,
+    thinnestPairingSample,
+} from "@draftgap/core/src/draft/explain";
+import { ratingToTier } from "@draftgap/core/src/draft/tier";
+import { formatRating } from "../../utils/rating";
+import { tooltip } from "../../directives/tooltip";
+import { useNuzlocke } from "../../contexts/NuzlockeContext";
+// eslint-disable-next-line
+tooltip;
+
+/** Sample sizes run from a handful to hundreds of thousands, so they are
+ * shortened to stay readable in a column. */
+function formatGames(games: number) {
+    if (games >= 1000) return `${Math.round(games / 1000)}k`;
+    return String(Math.round(games));
+}
 
 export default function DraftTable() {
     const { dataset } = useDataset();
@@ -42,8 +84,18 @@ export default function DraftTable() {
         favouriteFilter,
         setFavouriteFilter,
     } = useDraftFilters();
-    const { allySuggestions, opponentSuggestions } = useDraftSuggestions();
-    const { isFavourite, setFavourite, config } = useUser();
+    const { allySuggestions, opponentSuggestions, playerRole } = useDraftSuggestions();
+    const {
+        isFavourite, setFavourite, config, setConfig, championMastery, activePersonalStats,
+    } = useUser();
+    const nuzlocke = useNuzlocke();
+
+    /**
+     * A Nuzlocke run limits a pick to the living champions of its box: yours
+     * for your slot, a followed premade's for theirs.
+     */
+    const boxFilter = () =>
+        nuzlocke.boxFilterFor(selection.team, selection.index);
 
     const suggestions = () =>
         selection.team === "opponent"
@@ -54,6 +106,9 @@ export default function DraftTable() {
         // If we don't have owned champions, we are not logged in, so we own all champions.
         ownedChampions().size === 0 || ownedChampions().has(championKey);
 
+    const forMe = () =>
+        selection.team === "ally" &&
+        (roleFilter() === undefined || roleFilter() === playerRole());
     const filteredSuggestions = () => {
         let filtered = suggestions();
         if (!dataset()) {
@@ -79,8 +134,23 @@ export default function DraftTable() {
             });
         }
 
-        if (roleFilter() !== undefined) {
+        const box = boxFilter();
+        // A box by role has its own roles, which a role filter left on another
+        // one would empty
+        const roleOutsideBox =
+            box?.mode === "lane" && !box.roles.includes(roleFilter()!);
+        if (roleFilter() !== undefined && !roleOutsideBox) {
             filtered = filtered.filter((s) => s.role === roleFilter());
+        }
+
+        if (box) {
+            filtered = filtered.filter((s) =>
+                box.alive.has(
+                    box.mode === "hardcore"
+                        ? s.championKey
+                        : `${s.championKey}:${s.role}`,
+                ),
+            );
         }
 
         if (favouriteFilter()) {
@@ -89,7 +159,7 @@ export default function DraftTable() {
             );
         }
 
-        if (config.showFavouritesAtTop) {
+        if (forMe() && config.showFavouritesAtTop) {
             // Sort is normally in place, but then tanstack table does not see the update.
             filtered = [...filtered].sort((a, b) => {
                 const aFav = isFavourite(a.championKey, a.role);
@@ -120,9 +190,9 @@ export default function DraftTable() {
             });
         }
 
-        if (config.unownedPlacement === "hidden") {
+        if (forMe() && config.unownedPlacement === "hidden") {
             filtered = filtered.filter((s) => ownsChampion(s.championKey));
-        } else if (config.unownedPlacement === "bottom") {
+        } else if (forMe() && config.unownedPlacement === "bottom") {
             filtered = [...filtered].sort((a, b) => {
                 const aUnowned = !ownsChampion(a.championKey);
                 const bUnowned = !ownsChampion(b.championKey);
@@ -138,6 +208,97 @@ export default function DraftTable() {
 
         return filtered;
     };
+
+    // Table visibility is a preference. Availability is a hard constraint on
+    // advice, even when a banned champion is displayed at the bottom.
+    const advice = createMemo(() => {
+        const rows = filteredSuggestions();
+        const candidates = forMe()
+            ? rows.filter((s) => s.role === playerRole())
+            : rows;
+        return recommend(selection.team ? candidates : [], {
+            bans: new Set(bans),
+            owned: forMe() ? ownedChampions() : undefined,
+            playerRole: forMe() ? playerRole() : undefined,
+            favourite: isFavourite,
+            mastery: (key) => championMastery()[key] ?? 0,
+            objective: config.tieBreak,
+        });
+    });
+    const recommendedPick = () => advice().pick;
+    const { rememberAdvice } = useDraftRecords();
+    const { currentDraftView } = useDraftView();
+    createEffect(() => {
+        if (!forMe() || currentDraftView().type !== "draft") return;
+        const pick = recommendedPick();
+        if (!pick) return rememberAdvice();
+        const role = playerRole();
+        const rules = { bans: new Set(bans), owned: ownedChampions() };
+        rememberAdvice({
+            at: Date.now(),
+            role,
+            objective: config.tieBreak,
+            advised: pick.suggestion.championKey,
+            personal: !!activePersonalStats(),
+            minGames: config.minGames,
+            minPickrate: config.minPickrate,
+            pickrateHalf: config.pickrateHalf,
+            candidates: filteredSuggestions()
+                .filter((s) => s.role === role && playable(s, rules))
+                .map((s) => s.championKey),
+        });
+    });
+    const tiedWithBest = () => advice().tied;
+
+    const isRecommended = (suggestion: Suggestion) => {
+        const recommended = recommendedPick()?.suggestion;
+        return (
+            recommended?.championKey === suggestion.championKey &&
+            recommended?.role === suggestion.role
+        );
+    };
+
+    /**
+     * Resolved here rather than inside the tooltip: the directive evaluates its
+     * content lazily, in a mouseenter handler with no owner, where a context
+     * lookup throws. Reading signals there is fine; looking up a context is not.
+     */
+    const reasonLinesFor = (suggestion: Suggestion): SuggestionReasonLine[] => {
+        const championData = dataset()?.championData;
+        if (!championData) return [];
+
+        const nameOf = (championKey: string) => {
+            const champion = championData[championKey];
+            return champion ? championName(champion, config) : championKey;
+        };
+
+        return explainSuggestion(suggestion, { limit: 4 }).map((reason) => {
+            const label =
+                reason.kind === "champion"
+                    ? "Force propre"
+                    : `${
+                          reason.kind === "duo"
+                              ? "Avec"
+                              : reason.rating >= 0
+                                ? "Bat"
+                                : "Perd contre"
+                      } ${nameOf(reason.otherChampionKey)} ${
+                          displayNameByRole[reason.otherRole]
+                      }`;
+
+            return {
+                label,
+                points: (ratingToWinrate(reason.rating) - 0.5) * 100,
+            };
+        });
+    };
+
+    // Past a handful, a mark on most rows singles nothing out: the count in
+    // the line above says it
+    const MAX_MARKED_TIES = 8;
+    const isTiedWithBest = (suggestion: Suggestion) =>
+        tiedWithBest().size <= MAX_MARKED_TIES &&
+        tiedWithBest().has(`${suggestion.championKey}:${suggestion.role}`);
 
     const [analysisPick, _setAnalysisPick] = createSignal<{
         team: Team;
@@ -190,6 +351,55 @@ export default function DraftTable() {
         });
     }
 
+    /**
+     * What the table no longer shows in columns, under the winrate's terms:
+     * the champion's tier, how many games back the estimate, its margin.
+     */
+    // The bans, the pick order and the reason behind the pick stay one click
+    // away: the line above the table names the pick and nothing else
+    const [showAdvice, setShowAdvice] = createSignal(
+        localStorage.getItem("draftgap-advice-open") === "1",
+    );
+    createEffect(() =>
+        localStorage.setItem("draftgap-advice-open", showAdvice() ? "1" : "0"),
+    );
+
+    const notesFor = (suggestion: Suggestion) => {
+        const notes: string[] = [];
+        if (selection.team === "ally" && suggestion.role === playerRole()) {
+            notes.push(activePersonalStats()
+                ? "Estimation pour ton rôle avec ton historique disponible"
+                : "Estimation pour ton rôle avant validation du choix");
+        } else {
+            notes.push("Estimation générale sans ton historique");
+        }
+        const rating = championTerm(suggestion)?.rating;
+        if (rating !== undefined && Number.isFinite(rating))
+            notes.push(
+                `Tier ${ratingToTier(rating)} : ${formatRating(rating)} % pour le champion seul`,
+            );
+        const patchGames =
+            dataset()!.championData[suggestion.championKey]?.statsByRole[
+                suggestion.role
+            ]?.games ?? 0;
+        const pairing = thinnestPairingSample(suggestion);
+        notes.push(
+            `${formatGames(patchGames)} parties sur ce patch${
+                pairing
+                    ? `, ${formatGames(pairing.games)} pour l'appariement le plus mince`
+                    : ""
+            }`,
+        );
+        if (patchGames < 500)
+            notes.push("Patch récent : l'estimation s'appuie sur 30 jours");
+        const stdError = suggestion.draftResult.winrateStdError;
+        if (stdError !== undefined)
+            notes.push(
+                `Erreur-type estimée ± ${(stdError * 100).toFixed(1).replace(".", ",")} pt`,
+            );
+        return notes;
+    };
+
     const columns: () => ColumnDef<Suggestion>[] = () => [
         {
             id: "favourite",
@@ -200,7 +410,7 @@ export default function DraftTable() {
                 >
                     <Icon
                         path={star}
-                        class="w-6 inline group-hover:opacity-80 transition duration-200 ease-out"
+                        class="w-5 inline group-hover:opacity-80 transition duration-200 ease-out"
                         classList={{
                             "opacity-50": !favouriteFilter(),
                             "opacity-100!": favouriteFilter(),
@@ -219,13 +429,13 @@ export default function DraftTable() {
                         fallback={
                             <Icon
                                 path={starOutline}
-                                class="w-6 opacity-0 group-hover/row:opacity-50 transition duration-200 ease-out group-hover/cell:opacity-80!"
+                                class="w-5 opacity-0 group-hover/row:opacity-50 transition duration-200 ease-out group-hover/cell:opacity-80!"
                             />
                         }
                     >
                         <Icon
                             path={star}
-                            class="w-6 opacity-50 group-hover/cell:opacity-80 transition duration-200 ease-out"
+                            class="w-5 opacity-50 group-hover/cell:opacity-80 transition duration-200 ease-out"
                         />
                     </Show>
                 </div>
@@ -251,7 +461,7 @@ export default function DraftTable() {
             enableSorting: false,
         },
         {
-            header: "Role",
+            header: "Rôle",
             accessorFn: (suggestion) => suggestion.role,
             cell: (info) => <RoleCell role={info.getValue<Role>()} />,
             meta: {
@@ -263,7 +473,13 @@ export default function DraftTable() {
             header: "Champion",
             accessorFn: (suggestion) => suggestion.championKey,
             cell: (info) => (
-                <ChampionCell championKey={info.getValue<string>()} />
+                <div class="flex flex-col">
+                    <ChampionCell championKey={info.getValue<string>()} />
+                    <DuoPairHint
+                        championKey={info.getValue<string>()}
+                        role={info.row.original.role}
+                    />
+                </div>
             ),
             sortingFn: (a, b, id) =>
                 dataset()!.championData[
@@ -273,57 +489,28 @@ export default function DraftTable() {
                 ),
         },
         {
-            header: "Pick Rate",
-            accessorFn: (suggestion) =>
-                dataset()!.championData[suggestion.championKey]?.statsByRole[
-                    suggestion.role
-                ]?.pickRate ?? 0,
-            cell: (info) => (
-                <div class="flex justify-end">
-                    <PercentageText percentage={info.getValue<number>()} />
-                </div>
-            ),
-        },
-        {
-            header: "Ban Rate",
-            accessorFn: (suggestion) =>
-                dataset()!.championData[suggestion.championKey]?.statsByRole[
-                    suggestion.role
-                ]?.banRate ?? 0,
-            cell: (info) => (
-                <div class="flex justify-end">
-                    <PercentageText percentage={info.getValue<number>()} />
-                </div>
-            ),
-        },
-        {
-            header: "KDA",
+            header: "Matchup",
             accessorFn: (suggestion) => {
-                const roleData = dataset()!.championData[
-                    suggestion.championKey
-                ]?.statsByRole[suggestion.role];
-                if (!roleData) return 0;
-                return (
-                    (roleData.kda.kills + roleData.kda.assists) /
-                    (roleData.kda.deaths || 1)
-                );
+                const match =
+                    suggestion.draftResult.matchupRating.matchupResults.find(
+                        (m) =>
+                            m.roleA === suggestion.role &&
+                            m.roleB === suggestion.role,
+                    );
+                return match?.rating ?? null;
             },
-            cell: (info) => {
-                const roleData = () =>
-                    dataset()!.championData[info.row.original.championKey]
-                        ?.statsByRole[info.row.original.role];
-                return (
-                    <Show when={roleData()}>
-                        <div class="flex justify-end">
-                            <KdaText
-                                kills={roleData()!.kda.kills}
-                                deaths={roleData()!.kda.deaths}
-                                assists={roleData()!.kda.assists}
-                            />
-                        </div>
-                    </Show>
-                );
-            },
+            cell: (info) => (
+                <Show
+                    when={info.getValue<number | null>() !== null}
+                    fallback={
+                        <div class="flex justify-end text-neutral-500">–</div>
+                    }
+                >
+                    <div class="flex justify-end">
+                        <RatingText rating={info.getValue<number>()} />
+                    </div>
+                </Show>
+            ),
         },
         ...(config.showAdvancedWinrates
             ? ([
@@ -359,11 +546,49 @@ export default function DraftTable() {
                   },
               ] as ColumnDef<Suggestion>[])
             : []),
+        ...(config.anticipateEnemyPicks
+            ? ([
+                  {
+                      header: "Après réponse",
+                      accessorFn: (suggestion) =>
+                          suggestion.anticipatedWinrate ?? null,
+                      cell: (info) => (
+                          <Show
+                              when={info.getValue<number | null>() !== null}
+                              fallback={
+                                  <div class="flex justify-end text-neutral-500">
+                                      –
+                                  </div>
+                              }
+                          >
+                              <div class="flex justify-end">
+                                  <RatingText
+                                      rating={winrateToRating(
+                                          info.getValue<number>(),
+                                      )}
+                                  />
+                              </div>
+                          </Show>
+                      ),
+                  },
+              ] as ColumnDef<Suggestion>[])
+            : []),
         {
-            header: "Winrate",
+            id: "Winrate",
+            header: forMe() && activePersonalStats() && roleFilter() === playerRole()
+                ? "Score perso" : "Winrate",
             accessorFn: (suggestion) => suggestion.draftResult.totalRating,
             cell: (info) => (
-                <div class="flex justify-end">
+                <div
+                    class="flex justify-end"
+                    // @ts-ignore
+                    use:tooltip={{
+                        content: suggestionReasons(
+                            reasonLinesFor(info.row.original),
+                            notesFor(info.row.original),
+                        ),
+                    }}
+                >
                     <RatingText rating={info.getValue<number>()} />
                 </div>
             ),
@@ -381,11 +606,11 @@ export default function DraftTable() {
                             role: info.row.original.role,
                         });
                     }}
-                    class="py-2"
+                    class="py-0.5"
                 >
                     <Icon
                         path={informationCircle}
-                        class="w-5 h-5 opacity-40 hover:opacity-80 transition duration-150 ease-in-out"
+                        class="w-4 h-4 opacity-0 group-hover/row:opacity-40 hover:opacity-80! transition duration-150 ease-in-out"
                     />
                 </button>
             ),
@@ -416,6 +641,9 @@ export default function DraftTable() {
             return;
         }
 
+        if (bans.includes(row.original.championKey) ||
+            (forMe() && row.original.role === playerRole() &&
+                !ownsChampion(row.original.championKey))) return;
         pickChampion(
             selection.team,
             selection.index,
@@ -482,14 +710,152 @@ export default function DraftTable() {
 
     return (
         <>
+            <Show when={boxFilter()}>
+                {(box) => (
+                    <div class="px-4 py-1.5 text-[12px] flex items-center gap-x-2 flex-wrap">
+                        <span class="font-medium text-yellow-400">
+                            Nuzlocke{box().owner ? ` de ${box().owner}` : ""}
+                        </span>
+                        <span class="text-ink-2">
+                            {box().alive.size} champion
+                            {box().alive.size > 1 ? "s" : ""} vivant
+                            {box().alive.size > 1 ? "s" : ""}
+                            {box().mode === "hardcore"
+                                ? ", tous rôles"
+                                : ` en ${box()
+                                      .roles.map((r) => displayNameByRole[r])
+                                      .join(", ")}`}
+                            , le reste est masqué
+                        </span>
+                        <button
+                            class="text-ink-2 underline hover:text-ink"
+                            onClick={() => box().showAll()}
+                        >
+                            tout afficher
+                        </button>
+                    </div>
+                )}
+            </Show>
+            <div class="mx-3 my-2 rounded-md border border-line bg-surface text-[13px]">
+                <div class="px-3 py-2 flex flex-wrap items-center gap-2">
+                    <Show
+                        when={recommendedPick()}
+                        fallback={<span class="text-ink-3">Conseils</span>}
+                    >
+                        {(pick) => (
+                            <>
+                                <span class="text-ink-3">
+                                    {selection.team === "opponent" ? "Côté adverse" : "À prendre"}
+                                </span>
+                                <span class="font-semibold text-ink">
+                                    {championName(
+                                        dataset()!.championData[
+                                            pick().suggestion.championKey
+                                        ],
+                                        config,
+                                    )}{" "}
+                                    {displayNameByRole[pick().suggestion.role]}
+                                </span>
+                                <Show when={pick().contenderCount > 1}>
+                                    <span class="text-ink-3">
+                                        · {pick().contenderCount} à égalité
+                                    </span>
+                                </Show>
+                            </>
+                        )}
+                    </Show>
+                    <Show when={forMe()}>
+                        <label class="ml-auto flex items-center gap-2 text-ink-2">
+                            Départage
+                            <select
+                                class="rounded border border-line bg-surface px-2 py-1 text-ink"
+                                value={config.tieBreak}
+                                onChange={(e) => setConfig("tieBreak", e.currentTarget.value as TieBreak)}
+                            >
+                                <option value="familiar">Victoire · maîtrise</option>
+                                <option value="solid">Score prudent</option>
+                                <option value="learn">Apprentissage</option>
+                            </select>
+                        </label>
+                    </Show>
+                    <button
+                        class="text-ink-3 hover:text-ink transition-colors"
+                        aria-expanded={showAdvice()}
+                        onClick={() => setShowAdvice(!showAdvice())}
+                    >
+                        {showAdvice() ? "Masquer" : "Détails"}
+                    </button>
+                </div>
+                <Show when={showAdvice()}>
+                    <div class="px-3 pb-3 pt-1 border-t border-line flex flex-col gap-2">
+                        <Show when={recommendedPick()}>
+                            {(pick) => (
+                                <p class="text-ink-2 pt-1">
+                                    <Switch>
+                                        <Match
+                                            when={pick().reason === "favourite"}
+                                        >
+                                            le plus solide parmi tes favoris
+                                        </Match>
+                                        <Match
+                                            when={pick().reason === "familiar"}
+                                        >
+                                            {pick().contenderCount} suggestions
+                                            à égalité, c'est celle que tu
+                                            connais le mieux
+                                        </Match>
+                                        <Match when={pick().reason === "learn"}>
+                                            {pick().contenderCount} suggestions
+                                            à égalité —{" "}
+                                            {pick().masteryPoints
+                                                ? "c'est la moins jouée de ton pool"
+                                                : "tu ne l'as jamais jouée"}
+                                            , autant l'apprendre
+                                        </Match>
+                                        <Match when={pick().contenderCount > 1}>
+                                            {pick().contenderCount} suggestions
+                                            à égalité, celle-ci tient sur les
+                                            données les plus solides
+                                        </Match>
+                                        <Match when={true}>
+                                            meilleur score estimé parmi les choix disponibles
+                                        </Match>
+                                    </Switch>
+                                    <Show
+                                        when={
+                                            pick().contenderCount > 1 &&
+                                            tiedWithBest().size <=
+                                                MAX_MARKED_TIES
+                                        }
+                                    >
+                                        <span class="text-ink-3">
+                                            {" "}
+                                            · les suggestions à égalité sont
+                                            marquées d'un trait à gauche
+                                        </span>
+                                    </Show>
+                                </p>
+                            )}
+                        </Show>
+                        <BanSuggestions />
+                        <PickOrderHint />
+                    </div>
+                </Show>
+            </div>
             <Table
                 table={table}
                 onClickRow={pick}
                 rowClassName={(r) =>
-                    bans.find((b) => b === r.original.championKey) ||
-                    !ownsChampion(r.original.championKey)
-                        ? "opacity-30"
-                        : ""
+                    cn(
+                        (bans.includes(r.original.championKey) ||
+                            (forMe() && r.original.role === playerRole() &&
+                                !ownsChampion(r.original.championKey))) &&
+                            "opacity-30",
+                        isTiedWithBest(r.original) &&
+                            "shadow-[inset_3px_0_0_var(--color-ink-2)]",
+                        isRecommended(r.original) &&
+                            "bg-raised shadow-[inset_3px_0_0_var(--color-ink)]",
+                    )
                 }
                 id="draft-table"
             />

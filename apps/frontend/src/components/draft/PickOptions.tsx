@@ -53,15 +53,13 @@ export function PickOptions(props: { team: Team; index: number }) {
     return (
         <div class="absolute right-0 top-0">
             <DropdownMenu>
-                <DropdownMenuTrigger>
-                    <button
-                        class={cn(
-                            buttonVariants({ variant: "transparent" }),
-                            "px-1 py-2",
-                        )}
-                    >
-                        <Icon path={ellipsisVertical} class="h-7" />
-                    </button>
+                <DropdownMenuTrigger
+                    class={cn(
+                        buttonVariants({ variant: "transparent" }),
+                        "px-1 py-2 opacity-0 group-hover/pick:opacity-100 focus-visible:opacity-100 data-expanded:opacity-100 transition-opacity",
+                    )}
+                >
+                    <Icon path={ellipsisVertical} class="h-7" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
                     <DropdownMenuLabel>
@@ -83,7 +81,7 @@ export function PickOptions(props: { team: Team; index: number }) {
                             }
                         >
                             <DropdownMenuIcon path={trash} />
-                            <span>Reset</span>
+                            <span>Retirer</span>
                             <DropdownMenuShortcut>R</DropdownMenuShortcut>
                         </DropdownMenuItem>
                         <DropdownMenuItem disabled={!champion()} asChild>
@@ -121,7 +119,7 @@ export function PickOptions(props: { team: Team; index: number }) {
                             }
                         >
                             <DropdownMenuIcon path={presentationChartLine} />
-                            <span>Analysis</span>
+                            <span>Analyse</span>
                             <DropdownMenuShortcut>F</DropdownMenuShortcut>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />

@@ -25,25 +25,25 @@ export function TeamOptions(props: Props) {
     return (
         <div class="absolute right-1 top-0">
             <DropdownMenu>
-                <DropdownMenuTrigger>
-                    <button
-                        class={cn(
-                            buttonVariants({ variant: "transparent" }),
-                            "px-1 py-2",
-                        )}
-                    >
-                        <Icon path={ellipsisVertical} class="h-7" />
-                    </button>
+                <DropdownMenuTrigger
+                    class={cn(
+                        buttonVariants({ variant: "transparent" }),
+                        "px-1 py-2 opacity-0 group-hover/team:opacity-100 focus-visible:opacity-100 data-expanded:opacity-100 transition-opacity",
+                    )}
+                >
+                    <Icon path={ellipsisVertical} class="h-7" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
-                    <DropdownMenuLabel>{props.team} team</DropdownMenuLabel>
+                    <DropdownMenuLabel>
+                        {props.team === "ally" ? "Alliés" : "Adversaires"}
+                    </DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
                         <DropdownMenuItem
                             onSelect={() => resetTeam(props.team)}
                         >
                             <DropdownMenuIcon path={trash} />
-                            <span>Reset team</span>
+                            <span>Vider l'équipe</span>
                         </DropdownMenuItem>
                     </DropdownMenuGroup>
                 </DropdownMenuContent>

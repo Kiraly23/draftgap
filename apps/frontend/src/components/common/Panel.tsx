@@ -8,7 +8,13 @@ type Props = {
 export const Panel: Component<Props & ComponentProps<"div">> = (props) => {
     const [local, other] = splitProps(props, ["children", "class"]);
     return (
-        <div {...other} class={cn("rounded-md bg-primary p-4", local.class)}>
+        <div
+            {...other}
+            class={cn(
+                "rounded-md bg-surface border border-line p-4",
+                local.class,
+            )}
+        >
             {local.children}
         </div>
     );
@@ -16,7 +22,7 @@ export const Panel: Component<Props & ComponentProps<"div">> = (props) => {
 
 export const PanelHeader: Component<Props> = (props) => {
     return (
-        <h2 class="uppercase mb-4 text-lg font-semibold leading-none">
+        <h2 class="mb-3 text-[14px] font-semibold leading-none text-ink">
             {props.children}
         </h2>
     );

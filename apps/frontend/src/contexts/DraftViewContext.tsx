@@ -12,7 +12,19 @@ type DraftView =
           type: "builds";
       }
     | {
+          type: "focus";
+      }
+    | {
+          type: "nuzlocke";
+      }
+    | {
           type: "duo";
+      }
+    | {
+          type: "live";
+      }
+    | {
+          type: "review";
       };
 
 function createDraftViewContext() {

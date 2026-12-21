@@ -2,15 +2,16 @@ import { Component } from "solid-js";
 import { Panel, PanelHeader } from "../../common/Panel";
 import { HorizontalEntityStats } from "./EntityStats";
 import { useBuild } from "../../../contexts/BuildContext";
-import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
 import { useDataset } from "../../../contexts/DatasetContext";
-import { getRatingClass, formatPercentage } from "../../../utils/rating";
+import { formatPercentage } from "../../../utils/rating";
+import { ChoiceDelta, choiceSortValue } from "./ChoiceDelta";
 
 export const SummonerSpellsStats: Component = () => {
-    const { buildAnalysisResult, partialBuildDataset } = useBuild();
+    const { buildAnalysisResult, buildComparison, partialBuildDataset } =
+        useBuild();
     return (
         <Panel>
-            <PanelHeader>Summoner Spells</PanelHeader>
+            <PanelHeader>Sorts d'invocateur</PanelHeader>
             <HorizontalEntityStats
                 data={Object.keys(buildAnalysisResult()!.summonerSpells).filter(
                     (id) =>
@@ -22,7 +23,7 @@ export const SummonerSpellsStats: Component = () => {
                     partialBuildDataset()!.summonerSpells[id].games
                 }
                 getRating={(id) =>
-                    buildAnalysisResult()!.summonerSpells[id].totalRating
+                    choiceSortValue(buildComparison()?.summonerSpells[id])
                 }
             >
                 {([id]) => <SummonerSpells setId={id} />}
@@ -33,10 +34,10 @@ export const SummonerSpellsStats: Component = () => {
 
 const SummonerSpells: Component<{ setId: string }> = (props) => {
     const { dataset } = useDataset();
-    const { partialBuildDataset, buildAnalysisResult, setSelectedEntity } =
+    const { partialBuildDataset, buildComparison, setSelectedEntity } =
         useBuild();
 
-    const result = () => buildAnalysisResult()!.summonerSpells[props.setId];
+    const comparison = () => buildComparison()?.summonerSpells[props.setId];
     const data = () => partialBuildDataset()!.summonerSpells[props.setId];
 
     const spells = () =>
@@ -52,7 +53,7 @@ const SummonerSpells: Component<{ setId: string }> = (props) => {
 
     return (
         <button
-            class="flex flex-col shrink-0 gap-1 text-sm items-center justify-between"
+            class="flex flex-col shrink-0 gap-1 items-center justify-between text-[13px]"
             classList={{
                 "opacity-20":
                     data().games / partialBuildDataset()!.games < 0.01,
@@ -83,9 +84,7 @@ const SummonerSpells: Component<{ setId: string }> = (props) => {
                 />
             </div>
             <div>
-                <div class={`${getRatingClass(result().totalRating)}`}>
-                    {formatPercentage(ratingToWinrate(result().totalRating))}
-                </div>
+                <ChoiceDelta comparison={comparison()} class="block" />
                 <div class={"text-neutral-500"}>
                     {formatPercentage(
                         data().games / partialBuildDataset()!.games,

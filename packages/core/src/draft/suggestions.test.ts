@@ -1,0 +1,952 @@
+import { describe, expect, it } from "bun:test";
+import { Role, ROLES } from "../models/Role";
+import { Dataset } from "../models/dataset/Dataset";
+import { ChampionData } from "../models/dataset/ChampionData";
+import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
+import {
+    AnalyzeDraftConfig,
+    analyzeDraft,
+    DraftResult,
+    TermWeights,
+} from "./analysis";
+import { getPriorGames, resolvePublishedPriorGames } from "../risk/risk-level";
+import { getStats } from "./utils";
+import {
+    getMarginalizedSuggestions,
+    getSuggestions,
+    Suggestion,
+} from "./suggestions";
+import { singleTeamComp } from "./team-comp";
+import { ratingStandardError } from "../rating/uncertainty";
+import { anticipateEnemyResponse } from "./anticipation";
+import { PersonalStats, personalStatsKey } from "./personal-stats";
+import { rolePickrates, transferableShare } from "./pickrate";
+import { championTerm } from "./explain";
+
+// Deterministic PRNG so the synthetic dataset is stable across runs
+function createRandom(seed: number) {
+    let state = seed;
+    return () => {
+        state = (state * 1664525 + 1013904223) % 4294967296;
+        return state / 4294967296;
+    };
+}
+
+const CHAMPION_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+
+function createSyntheticDataset(seed: number): Dataset {
+    const random = createRandom(seed);
+    const championData: Record<string, ChampionData> = {};
+
+    for (const key of CHAMPION_KEYS) {
+        const statsByRole = {} as ChampionData["statsByRole"];
+        for (const role of ROLES) {
+            const roleData = defaultChampionRoleData();
+            roleData.games = Math.floor(random() * 10000) + 500;
+            roleData.wins = Math.floor(roleData.games * (0.4 + random() * 0.2));
+            for (const otherRole of ROLES) {
+                for (const otherKey of CHAMPION_KEYS) {
+                    if (otherKey === key) continue;
+                    const games = Math.floor(random() * 1000) + 50;
+                    const wins = Math.floor(games * (0.4 + random() * 0.2));
+                    roleData.matchup[otherRole][otherKey] = {
+                        championKey: otherKey,
+                        games,
+                        wins,
+                    };
+                    roleData.synergy[otherRole][otherKey] = {
+                        championKey: otherKey,
+                        games,
+                        wins,
+                    };
+                }
+            }
+            statsByRole[role] = roleData;
+        }
+        championData[key] = {
+            id: `Champion${key}`,
+            key,
+            name: `Champion ${key}`,
+            i18n: {},
+            statsByRole,
+        };
+    }
+
+    return {
+        version: "test",
+        date: new Date(0).toISOString(),
+        championData,
+        itemData: {},
+        runeData: {},
+        runePathData: {},
+        statShardData: {},
+        summonerSpellData: {},
+    };
+}
+
+// The pre-optimization implementation: re-analyze the full draft for every
+// candidate. Kept here as the reference the delta version must match.
+function getSuggestionsBruteForce(
+    dataset: Dataset,
+    synergyMatchupDataset: Dataset,
+    team: Map<Role, string>,
+    enemy: Map<Role, string>,
+    config: AnalyzeDraftConfig,
+) {
+    const remainingRoles = ROLES.filter((role) => !team.has(role));
+    const enemyChampions = new Set(enemy.values());
+    const allyChampions = new Set(team.values());
+
+    const suggestions: Suggestion[] = [];
+
+    for (const championKey of Object.keys(dataset.championData)) {
+        if (enemyChampions.has(championKey) || allyChampions.has(championKey))
+            continue;
+
+        for (const role of remainingRoles) {
+            if (
+                (getStats(synergyMatchupDataset, championKey, role).games /
+                    30) *
+                    7 <
+                config.minGames
+            )
+                continue;
+
+            team.set(role, championKey);
+            const draftResult = analyzeDraft(
+                dataset,
+                synergyMatchupDataset,
+                team,
+                enemy,
+                config,
+            );
+            team.delete(role);
+
+            suggestions.push({ championKey, role, draftResult });
+        }
+    }
+
+    return suggestions.sort(
+        (a, b) => b.draftResult.winrate - a.draftResult.winrate,
+    );
+}
+
+function laneMatchupRating(suggestion: Suggestion) {
+    return (
+        suggestion.draftResult.matchupRating.matchupResults.find(
+            (m) => m.roleA === suggestion.role && m.roleB === suggestion.role,
+        )?.rating ?? null
+    );
+}
+
+function expectSameResults(actual: Suggestion[], expected: Suggestion[]) {
+    expect(actual.length).toBe(expected.length);
+
+    const byKey = (suggestions: Suggestion[]) =>
+        new Map(
+            suggestions.map((s) => [`${s.championKey}/${s.role}`, s] as const),
+        );
+    const actualByKey = byKey(actual);
+    const expectedByKey = byKey(expected);
+
+    for (const [key, expectedSuggestion] of expectedByKey) {
+        const actualSuggestion = actualByKey.get(key);
+        expect(actualSuggestion).toBeDefined();
+
+        const a = actualSuggestion!.draftResult;
+        const e = expectedSuggestion.draftResult;
+        const ratings = (r: DraftResult) => [
+            r.totalRating,
+            r.winrate,
+            r.allyChampionRating.totalRating,
+            r.enemyChampionRating.totalRating,
+            r.allyDuoRating.totalRating,
+            r.enemyDuoRating.totalRating,
+            r.matchupRating.totalRating,
+        ];
+        const actualRatings = ratings(a);
+        ratings(e).forEach((rating, i) => {
+            expect(actualRatings[i]).toBeCloseTo(rating, 9);
+        });
+
+        expect(a.allyChampionRating.championResults.length).toBe(
+            e.allyChampionRating.championResults.length,
+        );
+        expect(a.allyDuoRating.duoResults.length).toBe(
+            e.allyDuoRating.duoResults.length,
+        );
+        expect(a.matchupRating.matchupResults.length).toBe(
+            e.matchupRating.matchupResults.length,
+        );
+
+        const actualLaneMatchup = laneMatchupRating(actualSuggestion!);
+        const expectedLaneMatchup = laneMatchupRating(expectedSuggestion);
+        if (expectedLaneMatchup === null) {
+            expect(actualLaneMatchup).toBeNull();
+        } else {
+            expect(actualLaneMatchup).toBeCloseTo(expectedLaneMatchup, 9);
+        }
+    }
+}
+
+const baseConfig: AnalyzeDraftConfig = {
+    ignoreChampionWinrates: false,
+    riskLevel: "medium",
+    minGames: 0,
+};
+
+describe("getSuggestions", () => {
+    const dataset = createSyntheticDataset(42);
+    const dataset30Days = createSyntheticDataset(1337);
+
+    const drafts: [string, Map<Role, string>, Map<Role, string>][] = [
+        ["empty draft", new Map(), new Map()],
+        [
+            "partial draft",
+            new Map<Role, string>([
+                [Role.Top, "1"],
+                [Role.Jungle, "2"],
+            ]),
+            new Map<Role, string>([
+                [Role.Middle, "3"],
+                [Role.Support, "4"],
+            ]),
+        ],
+        [
+            "four picks each",
+            new Map<Role, string>([
+                [Role.Top, "1"],
+                [Role.Jungle, "2"],
+                [Role.Middle, "5"],
+                [Role.Bottom, "6"],
+            ]),
+            new Map<Role, string>([
+                [Role.Top, "7"],
+                [Role.Jungle, "8"],
+                [Role.Middle, "3"],
+                [Role.Support, "4"],
+            ]),
+        ],
+    ];
+
+    for (const [name, team, enemy] of drafts) {
+        it(`matches the brute-force implementation (${name})`, () => {
+            expectSameResults(
+                getSuggestions(dataset, dataset30Days, team, enemy, baseConfig),
+                getSuggestionsBruteForce(
+                    dataset,
+                    dataset30Days,
+                    team,
+                    enemy,
+                    baseConfig,
+                ),
+            );
+        });
+    }
+
+    it("matches the brute-force implementation with ignoreChampionWinrates", () => {
+        const [, team, enemy] = drafts[1];
+        const config: AnalyzeDraftConfig = {
+            ...baseConfig,
+            ignoreChampionWinrates: true,
+        };
+        expectSameResults(
+            getSuggestions(dataset, dataset30Days, team, enemy, config),
+            getSuggestionsBruteForce(
+                dataset,
+                dataset30Days,
+                team,
+                enemy,
+                config,
+            ),
+        );
+    });
+
+    it("leaves out the picks under the minimum pickrate, and only those", () => {
+        const [, team, enemy] = drafts[1];
+        const pickrate = rolePickrates(dataset30Days);
+        const all = getSuggestions(dataset, dataset30Days, team, enemy, baseConfig);
+        const rates = all.map((s) => pickrate(s.championKey, s.role)).sort();
+        const threshold = rates[Math.floor(rates.length / 2)];
+
+        const kept = getSuggestions(dataset, dataset30Days, team, enemy, {
+            ...baseConfig,
+            minPickrate: threshold,
+        });
+
+        expect(kept.length).toBeGreaterThan(0);
+        expect(kept.length).toBeLessThan(all.length);
+        expectSameResults(
+            kept,
+            all.filter((s) => pickrate(s.championKey, s.role) >= threshold),
+        );
+    });
+
+    it("keeps only the transferable share of a champion advantage, never of a deficit", () => {
+        const [, team, enemy] = drafts[1];
+        const pickrate = rolePickrates(dataset30Days);
+        const half = 0.2;
+        const key = (s: { championKey: string; role: Role }) =>
+            `${s.championKey}:${s.role}`;
+        const plain = new Map(
+            getSuggestions(dataset, dataset30Days, team, enemy, baseConfig).map(
+                (s) => [key(s), s],
+            ),
+        );
+        const discounted = getSuggestions(dataset, dataset30Days, team, enemy, {
+            ...baseConfig,
+            pickrateHalf: half,
+        });
+
+        let cut = 0;
+        for (const s of discounted) {
+            const before = championTerm(plain.get(key(s))!)!;
+            const after = championTerm(s)!;
+            if (before.rating > 0) {
+                const share = transferableShare(
+                    pickrate(s.championKey, s.role),
+                    half,
+                );
+                expect(after.rating).toBeCloseTo(before.rating * share, 9);
+                expect(s.draftResult.totalRating).toBeCloseTo(
+                    plain.get(key(s))!.draftResult.totalRating -
+                        before.rating * (1 - share),
+                    9,
+                );
+                cut++;
+            } else {
+                expect(after.rating).toBe(before.rating);
+            }
+        }
+        expect(cut).toBeGreaterThan(0);
+    });
+
+    it("matches the brute-force implementation with a minGames threshold", () => {
+        const [, team, enemy] = drafts[1];
+        const config: AnalyzeDraftConfig = { ...baseConfig, minGames: 500 };
+        expectSameResults(
+            getSuggestions(dataset, dataset30Days, team, enemy, config),
+            getSuggestionsBruteForce(
+                dataset,
+                dataset30Days,
+                team,
+                enemy,
+                config,
+            ),
+        );
+    });
+});
+
+describe("personal stats", () => {
+    const dataset = createSyntheticDataset(42);
+    const dataset30Days = createSyntheticDataset(1337);
+    const team = new Map<Role, string>([[Role.Top, "1"]]);
+    const enemy = new Map<Role, string>([[Role.Middle, "3"]]);
+
+    const withPersonal = (personalStats: PersonalStats) =>
+        new Map(
+            getSuggestions(dataset, dataset30Days, team, enemy, {
+                ...baseConfig,
+                personalStats,
+            }).map((s) => [
+                `${s.championKey}:${s.role}`,
+                s.draftResult.totalRating,
+            ]),
+        );
+    const baseline = new Map(
+        getSuggestions(dataset, dataset30Days, team, enemy, baseConfig).map(
+            (s) => [`${s.championKey}:${s.role}`, s.draftResult.totalRating],
+        ),
+    );
+
+    it("does nothing without personal games on a champion", () => {
+        const ratings = withPersonal({
+            priorGames: 30,
+            overall: { games: 500, wins: 260 },
+            byChampionRole: {},
+        });
+        for (const [key, rating] of baseline) {
+            expect(ratings.get(key)!).toBeCloseTo(rating, 9);
+        }
+    });
+
+    it("does nothing when you have no overall record to compare against", () => {
+        const ratings = withPersonal({
+            priorGames: 30,
+            overall: { games: 0, wins: 0 },
+            byChampionRole: {
+                [personalStatsKey("2", Role.Middle)]: { games: 50, wins: 40 },
+            },
+        });
+        for (const [key, rating] of baseline) {
+            expect(ratings.get(key)!).toBeCloseTo(rating, 9);
+        }
+    });
+
+    it("raises a champion you beat your own baseline on", () => {
+        const key = personalStatsKey("2", Role.Middle);
+        const ratings = withPersonal({
+            priorGames: 10,
+            // 50% overall, 80% on this champion
+            overall: { games: 500, wins: 250 },
+            byChampionRole: { [key]: { games: 50, wins: 40 } },
+        });
+        expect(ratings.get(key)!).toBeGreaterThan(baseline.get(key)!);
+    });
+
+    it("lowers a champion you underperform your own baseline on", () => {
+        const key = personalStatsKey("2", Role.Middle);
+        const ratings = withPersonal({
+            priorGames: 10,
+            overall: { games: 500, wins: 250 },
+            byChampionRole: { [key]: { games: 50, wins: 10 } },
+        });
+        expect(ratings.get(key)!).toBeLessThan(baseline.get(key)!);
+    });
+
+    it("only moves the champion you have a record on", () => {
+        const key = personalStatsKey("2", Role.Middle);
+        const ratings = withPersonal({
+            priorGames: 10,
+            overall: { games: 500, wins: 250 },
+            byChampionRole: { [key]: { games: 50, wins: 40 } },
+        });
+        for (const [otherKey, rating] of baseline) {
+            if (otherKey === key) continue;
+            expect(ratings.get(otherKey)!).toBeCloseTo(rating, 9);
+        }
+    });
+
+    it("trusts a large personal sample more than a small one", () => {
+        const key = personalStatsKey("2", Role.Middle);
+        const overall = { games: 500, wins: 250 };
+        const few = withPersonal({
+            priorGames: 30,
+            overall,
+            byChampionRole: { [key]: { games: 5, wins: 4 } },
+        });
+        const many = withPersonal({
+            priorGames: 30,
+            overall,
+            byChampionRole: { [key]: { games: 200, wins: 160 } },
+        });
+        const baseRating = baseline.get(key)!;
+        expect(many.get(key)! - baseRating).toBeGreaterThan(
+            few.get(key)! - baseRating,
+        );
+    });
+
+    it("widens the uncertainty of a champion judged on few personal games", () => {
+        const key = personalStatsKey("2", Role.Middle);
+        const errorFor = (personalStats?: PersonalStats) =>
+            getSuggestions(dataset, dataset30Days, team, enemy, {
+                ...baseConfig,
+                personalStats,
+            }).find((s) => `${s.championKey}:${s.role}` === key)!.draftResult
+                .ratingStdError;
+
+        expect(
+            errorFor({
+                priorGames: 30,
+                overall: { games: 500, wins: 250 },
+                byChampionRole: { [key]: { games: 10, wins: 8 } },
+            }),
+        ).toBeGreaterThan(errorFor(undefined));
+    });
+});
+
+describe("anticipateEnemyResponse", () => {
+    const dataset = createSyntheticDataset(42);
+    const dataset30Days = createSyntheticDataset(1337);
+    const team = new Map<Role, string>([[Role.Top, "1"]]);
+    const enemy = new Map<Role, string>([[Role.Middle, "3"]]);
+
+    const suggestions = getSuggestions(
+        dataset,
+        dataset30Days,
+        team,
+        enemy,
+        baseConfig,
+    );
+
+    it("annotates the top candidates and leaves the rest untouched", () => {
+        const anticipated = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { candidateCount: 5, responseCount: 3 },
+        );
+
+        expect(anticipated.length).toBe(suggestions.length);
+        for (let i = 0; i < 5; i++) {
+            expect(anticipated[i].anticipatedWinrate).toBeDefined();
+            expect(anticipated[i].anticipatedWinrate).toBeGreaterThan(0);
+            expect(anticipated[i].anticipatedWinrate).toBeLessThan(1);
+            // Identity is preserved, only the annotation is added
+            expect(anticipated[i].championKey).toBe(suggestions[i].championKey);
+        }
+        for (let i = 5; i < anticipated.length; i++) {
+            expect(anticipated[i].anticipatedWinrate).toBeUndefined();
+        }
+    });
+
+    it("lowers the winrate, since the enemy answers with a good pick", () => {
+        const anticipated = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { candidateCount: 5, responseCount: 3 },
+        );
+
+        for (const suggestion of anticipated.slice(0, 5)) {
+            expect(suggestion.anticipatedWinrate!).toBeLessThan(
+                suggestion.draftResult.winrate,
+            );
+        }
+    });
+
+    it("spends its budget on the suggestions the filter shows", () => {
+        const anticipated = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            {
+                candidateCount: 4,
+                responseCount: 3,
+                eligible: (s) => s.role === Role.Support,
+            },
+        );
+
+        const annotated = anticipated.filter(
+            (s) => s.anticipatedWinrate !== undefined,
+        );
+        expect(annotated.length).toBe(4);
+        // Without the filter these would have gone to whatever ranked highest
+        for (const s of annotated) {
+            expect(s.role).toBe(Role.Support);
+        }
+        // The full list comes back in its original order
+        expect(anticipated.length).toBe(suggestions.length);
+        anticipated.forEach((s, i) => {
+            expect(s.championKey).toBe(suggestions[i].championKey);
+            expect(s.role).toBe(suggestions[i].role);
+        });
+    });
+
+    it("never credits the enemy with a banned answer", () => {
+        // Ban the champions the enemy would otherwise answer with
+        const probe = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { candidateCount: 1, responseCount: 3 },
+        );
+        const unbanned = probe[0].anticipatedWinrate!;
+
+        const enemyBest = getSuggestions(
+            dataset,
+            dataset30Days,
+            enemy,
+            new Map([
+                ...team,
+                [suggestions[0].role, suggestions[0].championKey],
+            ]),
+            baseConfig,
+        )
+            .slice(0, 3)
+            .map((s) => s.championKey);
+
+        const withBans = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { candidateCount: 1, responseCount: 3, bans: enemyBest },
+        );
+
+        // Denied their best answers, the enemy hurts you less
+        expect(withBans[0].anticipatedWinrate!).toBeGreaterThan(unbanned);
+    });
+
+    it("ignores bans that are not among the answers", () => {
+        const options = { candidateCount: 2, responseCount: 3 } as const;
+        const plain = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            options,
+        );
+        const irrelevant = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            suggestions,
+            team,
+            enemy,
+            baseConfig,
+            { ...options, bans: ["does-not-exist"] },
+        );
+        expect(irrelevant[0].anticipatedWinrate!).toBeCloseTo(
+            plain[0].anticipatedWinrate!,
+            9,
+        );
+    });
+
+    it("does nothing once the enemy team is full", () => {
+        const fullEnemy = new Map<Role, string>([
+            [Role.Top, "6"],
+            [Role.Jungle, "7"],
+            [Role.Middle, "3"],
+            [Role.Bottom, "8"],
+            [Role.Support, "9"],
+        ]);
+        const against = getSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            fullEnemy,
+            baseConfig,
+        );
+        const anticipated = anticipateEnemyResponse(
+            dataset,
+            dataset30Days,
+            against,
+            team,
+            fullEnemy,
+            baseConfig,
+        );
+        expect(anticipated).toBe(against);
+    });
+});
+
+describe("uncertainty", () => {
+    const dataset = createSyntheticDataset(42);
+    const dataset30Days = createSyntheticDataset(1337);
+    const [, team, enemy] = [
+        "",
+        new Map<Role, string>([[Role.Top, "1"]]),
+        new Map<Role, string>([[Role.Middle, "3"]]),
+    ] as const;
+
+    it("reports a positive standard error for every suggestion", () => {
+        const suggestions = getSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            enemy,
+            baseConfig,
+        );
+        expect(suggestions.length).toBeGreaterThan(0);
+        for (const s of suggestions) {
+            expect(s.draftResult.ratingStdError).toBeGreaterThan(0);
+            expect(s.draftResult.winrateStdError).toBeGreaterThan(0);
+            // A draft-level uncertainty above 20 winrate points would mean the
+            // propagation is broken, not that the data is noisy.
+            expect(s.draftResult.winrateStdError).toBeLessThan(0.2);
+        }
+    });
+
+    it("shrinks the standard error as the sample grows", () => {
+        const prior = 1000;
+        const errors = [10, 100, 1000, 10000].map((games) =>
+            ratingStandardError(games, prior, 0.5),
+        );
+        // Peaks when observed games are comparable to the prior, then decays
+        expect(errors[0]).toBeLessThan(errors[1]);
+        expect(errors[3]).toBeLessThan(errors[2]);
+        expect(ratingStandardError(0, prior, 0.5)).toBe(0);
+    });
+
+    it("grows the standard error when the risk level trusts small samples", () => {
+        const cautious = getSuggestions(dataset, dataset30Days, team, enemy, {
+            ...baseConfig,
+            riskLevel: "very-low",
+        });
+        const risky = getSuggestions(dataset, dataset30Days, team, enemy, {
+            ...baseConfig,
+            riskLevel: "very-high",
+        });
+        const meanError = (suggestions: Suggestion[]) =>
+            suggestions.reduce(
+                (sum, s) => sum + s.draftResult.ratingStdError,
+                0,
+            ) / suggestions.length;
+        expect(meanError(risky)).toBeGreaterThan(meanError(cautious));
+    });
+});
+
+describe("term weights", () => {
+    const dataset = createSyntheticDataset(42);
+    const dataset30Days = createSyntheticDataset(1337);
+    const team = new Map<Role, string>([[Role.Top, "1"]]);
+    const enemy = new Map<Role, string>([[Role.Middle, "3"]]);
+
+    const ratingsFor = (weights?: Partial<TermWeights>) =>
+        new Map(
+            getSuggestions(dataset, dataset30Days, team, enemy, {
+                ...baseConfig,
+                weights,
+            }).map((s) => [
+                `${s.championKey}:${s.role}`,
+                s.draftResult.totalRating,
+            ]),
+        );
+
+    it("defaults to the plain sum of every block", () => {
+        const implicit = ratingsFor(undefined);
+        const explicit = ratingsFor({ champion: 1, duo: 1, matchup: 1 });
+        for (const [key, rating] of implicit) {
+            expect(explicit.get(key)!).toBeCloseTo(rating, 9);
+        }
+    });
+
+    it("drops a block entirely when its weight is zero", () => {
+        const suggestions = getSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            enemy,
+            {
+                ...baseConfig,
+                weights: { duo: 0, matchup: 0 },
+            },
+        );
+        for (const s of suggestions) {
+            const championsOnly =
+                s.draftResult.allyChampionRating.totalRating -
+                s.draftResult.enemyChampionRating.totalRating;
+            expect(s.draftResult.totalRating).toBeCloseTo(championsOnly, 9);
+        }
+    });
+
+    it("scales each block independently", () => {
+        const full = ratingsFor({ champion: 1, duo: 1, matchup: 1 });
+        const noDuo = ratingsFor({ champion: 1, duo: 0, matchup: 1 });
+        const halfDuo = ratingsFor({ champion: 1, duo: 0.5, matchup: 1 });
+
+        for (const [key, fullRating] of full) {
+            expect(halfDuo.get(key)!).toBeCloseTo(
+                (noDuo.get(key)! + fullRating) / 2,
+                9,
+            );
+        }
+    });
+
+    it("shrinks the uncertainty along with the block it scales", () => {
+        const errorFor = (weights: Partial<TermWeights>) =>
+            getSuggestions(dataset, dataset30Days, team, enemy, {
+                ...baseConfig,
+                weights,
+            })[0].draftResult.ratingStdError;
+
+        expect(errorFor({ matchup: 0 })).toBeLessThan(errorFor({ matchup: 1 }));
+    });
+});
+
+describe("prior games", () => {
+    it("scales every block with the risk level, keeping their balance", () => {
+        const medium = getPriorGames("medium");
+        const cautious = getPriorGames("very-low");
+
+        expect(cautious.champion / medium.champion).toBeCloseTo(3, 9);
+        expect(cautious.duo / medium.duo).toBeCloseTo(3, 9);
+        expect(cautious.laneMatchup / medium.laneMatchup).toBeCloseTo(3, 9);
+        expect(cautious.crossMatchup / medium.crossMatchup).toBeCloseTo(3, 9);
+    });
+
+    it("trusts duo data less than matchup data", () => {
+        // Duo effects are smaller and noisier, so they need a stronger prior
+        const { duo, laneMatchup, crossMatchup } = getPriorGames("medium");
+        expect(duo).toBeGreaterThan(laneMatchup);
+        expect(duo).toBeGreaterThan(crossMatchup);
+    });
+
+    it("trusts the lane opponent more than a cross-role one", () => {
+        // The lane effect is larger and better measured, so it is shrunk less
+        const { laneMatchup, crossMatchup } = getPriorGames("medium");
+        expect(laneMatchup).toBeLessThan(crossMatchup);
+    });
+
+    it("keeps the historical champion prior at medium risk", () => {
+        expect(getPriorGames("medium").champion).toBe(1000);
+    });
+
+    it("reads a legacy dataset's single matchup prior for both", () => {
+        const resolved = resolvePublishedPriorGames({
+            matchup: 900,
+            duo: 4000,
+        });
+        expect(resolved.laneMatchup).toBe(900);
+        expect(resolved.crossMatchup).toBe(900);
+        expect(resolved.duo).toBe(4000);
+    });
+
+    it("prefers the split values when a dataset carries them", () => {
+        const resolved = resolvePublishedPriorGames({
+            matchup: 900,
+            laneMatchup: 500,
+            crossMatchup: 1500,
+        });
+        expect(resolved.laneMatchup).toBe(500);
+        expect(resolved.crossMatchup).toBe(1500);
+    });
+});
+
+describe("getMarginalizedSuggestions", () => {
+    const dataset = createSyntheticDataset(42);
+    const dataset30Days = createSyntheticDataset(1337);
+
+    it("falls back to the plain suggestions with a single comp on each side", () => {
+        const team = new Map<Role, string>([[Role.Top, "1"]]);
+        const enemy = new Map<Role, string>([[Role.Middle, "3"]]);
+
+        const marginalized = getMarginalizedSuggestions(
+            dataset,
+            dataset30Days,
+            singleTeamComp(team),
+            singleTeamComp(enemy),
+            baseConfig,
+        );
+        const plain = getSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            enemy,
+            baseConfig,
+        );
+        expectSameResults(marginalized, plain);
+    });
+
+    it("averages the rating over the enemy role hypotheses", () => {
+        const team = singleTeamComp(new Map<Role, string>([[Role.Top, "1"]]));
+        const enemyAsMid = new Map<Role, string>([[Role.Middle, "3"]]);
+        const enemyAsSupport = new Map<Role, string>([[Role.Support, "3"]]);
+
+        const marginalized = getMarginalizedSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            [
+                { comp: enemyAsMid, probability: 0.6 },
+                { comp: enemyAsSupport, probability: 0.4 },
+            ],
+            baseConfig,
+        );
+
+        const asMid = new Map(
+            getSuggestions(
+                dataset,
+                dataset30Days,
+                team[0].comp,
+                enemyAsMid,
+                baseConfig,
+            ).map((s) => [`${s.championKey}:${s.role}`, s.draftResult]),
+        );
+        const asSupport = new Map(
+            getSuggestions(
+                dataset,
+                dataset30Days,
+                team[0].comp,
+                enemyAsSupport,
+                baseConfig,
+            ).map((s) => [`${s.championKey}:${s.role}`, s.draftResult]),
+        );
+
+        expect(marginalized.length).toBeGreaterThan(0);
+        for (const s of marginalized) {
+            const key = `${s.championKey}:${s.role}`;
+            const mid = asMid.get(key);
+            const support = asSupport.get(key);
+            if (!mid || !support) continue;
+
+            expect(s.draftResult.totalRating).toBeCloseTo(
+                0.6 * mid.totalRating + 0.4 * support.totalRating,
+                9,
+            );
+        }
+    });
+
+    it("widens the standard error when the hypotheses disagree", () => {
+        const team = singleTeamComp(new Map<Role, string>([[Role.Top, "1"]]));
+        const enemyAsMid = new Map<Role, string>([[Role.Middle, "3"]]);
+        const enemyAsSupport = new Map<Role, string>([[Role.Support, "3"]]);
+
+        const certain = getMarginalizedSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            singleTeamComp(enemyAsMid),
+            baseConfig,
+        );
+        const ambiguous = getMarginalizedSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            [
+                { comp: enemyAsMid, probability: 0.5 },
+                { comp: enemyAsSupport, probability: 0.5 },
+            ],
+            baseConfig,
+        );
+
+        const certainByKey = new Map(
+            certain.map((s) => [
+                `${s.championKey}:${s.role}`,
+                s.draftResult.ratingStdError,
+            ]),
+        );
+        let compared = 0;
+        for (const s of ambiguous) {
+            const certainError = certainByKey.get(`${s.championKey}:${s.role}`);
+            if (certainError === undefined) continue;
+            expect(s.draftResult.ratingStdError).toBeGreaterThanOrEqual(
+                certainError - 1e-9,
+            );
+            compared++;
+        }
+        expect(compared).toBeGreaterThan(0);
+    });
+
+    it("only counts a candidate in the comps where its role is free", () => {
+        const team = singleTeamComp(new Map<Role, string>());
+        // Champion 3 is mid in one hypothesis, support in the other
+        const suggestions = getMarginalizedSuggestions(
+            dataset,
+            dataset30Days,
+            team,
+            [
+                {
+                    comp: new Map<Role, string>([[Role.Middle, "3"]]),
+                    probability: 0.5,
+                },
+                {
+                    comp: new Map<Role, string>([[Role.Support, "3"]]),
+                    probability: 0.5,
+                },
+            ],
+            baseConfig,
+        );
+
+        // The enemy champion is never suggested for our own team
+        expect(suggestions.some((s) => s.championKey === "3")).toBe(false);
+        // Both mid and support remain pickable for the other champions
+        expect(suggestions.some((s) => s.role === Role.Middle)).toBe(true);
+        expect(suggestions.some((s) => s.role === Role.Support)).toBe(true);
+    });
+});

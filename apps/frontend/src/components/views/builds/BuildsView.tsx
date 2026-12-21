@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Show, createEffect } from "solid-js";
 import { Team } from "@draftgap/core/src/models/Team";
 import { ViewTabs } from "../../common/ViewTabs";
 import { useDraft } from "../../../contexts/DraftContext";
@@ -8,6 +8,7 @@ import { useBuild } from "../../../contexts/BuildContext";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { Dialog } from "../../common/Dialog";
 import { BuildAnalysisDialog } from "../../dialogs/BuildAnalysisDialog";
+import { useLolClient } from "../../../contexts/LolClientContext";
 
 export const BuildsViewTabs = (props: { team: Team }) => {
     const { allyTeam, opponentTeam } = useDraft();
@@ -44,7 +45,27 @@ export const BuildsView = () => {
         setSelectedEntity,
         showSelectedEntity,
         buildAnalysisResult,
+        setBuildPick,
     } = useBuild();
+    const { allyTeam } = useDraft();
+    const { champSelectSession } = useLolClient();
+
+    // Open on your own champion once you have picked it in champion select;
+    // the ally slots follow the order of your team there
+    createEffect(() => {
+        if (buildPick()) return;
+        const index = champSelectSession.myTeam.findIndex(
+            (s) => s.cellId === champSelectSession.localPlayerCellId,
+        );
+        if (index >= 0 && allyTeam[index]?.championKey) {
+            setBuildPick({ team: "ally", index });
+            return;
+        }
+        // Outside champion select, the first ally picked rather than an
+        // empty page
+        const first = allyTeam.findIndex((p) => p.championKey !== undefined);
+        if (first >= 0) setBuildPick({ team: "ally", index: first });
+    });
 
     return (
         <>
@@ -56,8 +77,8 @@ export const BuildsView = () => {
                 <Show
                     when={buildPick()}
                     fallback={
-                        <div class="text-neutral-500 text-2xl text-center grid place-items-center h-full">
-                            Select a champion to view their build
+                        <div class="text-neutral-400 text-center grid place-items-center h-full text-[14px]">
+                            Prends un champion dans la draft pour voir son build
                         </div>
                     }
                 >

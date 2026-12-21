@@ -1,3 +1,7 @@
 node_modules/
 .env
 .turbo
+# Local model validation data
+/apps/backtest/snapshots/
+/apps/backtest/drafts.json
+/apps/backtest/records.json

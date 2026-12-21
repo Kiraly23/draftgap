@@ -1,8 +1,9 @@
 {
     "name": "@draftgap/core",
-    "version": "3.2.1",
+    "version": "3.13.0",
     "scripts": {
         "typecheck": "tsc --noEmit",
+        "test": "bun test",
         "format": "bunx prettier . --write"
     },
     "devDependencies": {

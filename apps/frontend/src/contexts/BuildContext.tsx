@@ -8,6 +8,8 @@ import {
     useContext,
 } from "solid-js";
 import { analyzeBuild } from "@draftgap/core/src/builds/analysis";
+import { compareBuild } from "@draftgap/core/src/builds/compare";
+import { recommendBuild } from "@draftgap/core/src/builds/recommend";
 import { fetchBuildData } from "@draftgap/core/src/builds/data";
 import {
     PartialBuildDataset,
@@ -19,6 +21,8 @@ import { BuildEntity } from "@draftgap/core/src/models/build/BuildEntity";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDataset } from "./DatasetContext";
 import { useDraftView } from "./DraftViewContext";
+import { useUser } from "./UserContext";
+import { fetchLolalyticsBuild } from "../api/lolalytics";
 
 export function createBuildContext() {
     const { allyTeam, opponentTeam } = useDraft();
@@ -26,6 +30,7 @@ export function createBuildContext() {
     const { allyTeamComp, opponentTeamComp, draftAnalysisConfig } =
         useDraftAnalysis();
     const { currentDraftView } = useDraftView();
+    const { config } = useUser();
 
     const [buildPick, _setBuildPick] = createSignal<{
         team: Team;
@@ -108,7 +113,9 @@ export function createBuildContext() {
             championKey(),
             championRole(),
             theirTeamComp() ? Object.fromEntries(theirTeamComp()!) : undefined,
-            dataset(),
+            // The version, not the dataset: the key is hashed on every read
+            dataset()?.version,
+            config.eloBracket,
         ],
         queryFn: async (ctx) => {
             if (championKey() === undefined || !theirTeamComp() || !dataset()) {
@@ -127,7 +134,9 @@ export function createBuildContext() {
 
             return await fetchBuildData(
                 queryClient,
+                fetchLolalyticsBuild,
                 dataset()!,
+                config.eloBracket,
                 championKey()!,
                 championRole()!,
                 theirTeamComp()!,
@@ -167,6 +176,25 @@ export function createBuildContext() {
         );
     });
 
+    // Each choice against the one most players make in its slot
+    const buildComparison = createMemo(() => {
+        const analysis = buildAnalysisResult();
+        if (!analysis || !query.data || !dataset()) return;
+        return compareBuild(
+            dataset()!,
+            query.data[0],
+            analysis,
+            config.pickrateHalf ?? 0,
+        );
+    });
+
+    // The build to copy: one choice per block
+    const recommendedBuild = createMemo(() => {
+        const comparison = buildComparison();
+        if (!comparison || !query.data || !dataset()) return;
+        return recommendBuild(dataset()!.runeData, query.data[0], comparison);
+    });
+
     return {
         query,
         championKey,
@@ -174,6 +202,8 @@ export function createBuildContext() {
         partialBuildDataset,
         fullBuildDataset,
         buildAnalysisResult,
+        buildComparison,
+        recommendedBuild,
         buildPick,
         setBuildPick,
         selectedEntity,

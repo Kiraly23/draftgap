@@ -7,7 +7,7 @@ export function FAQDialog() {
                 <DialogTitle>FAQ</DialogTitle>
             </DialogHeader>
             <div>
-                <h2 class="text-2xl uppercase">What is DraftGap?</h2>
+                <h2 class="text-[15px] font-semibold">What is DraftGap?</h2>
                 <p class="font-body">
                     DraftGap is a tool to help you pick the best champion for
                     each situation. In the table, you can see all possible
@@ -17,7 +17,7 @@ export function FAQDialog() {
             </div>
 
             <div>
-                <h2 class="text-2xl uppercase">How does this work?</h2>
+                <h2 class="text-[15px] font-semibold">How does this work?</h2>
                 <p class="font-body">
                     DraftGap analyzes a couple of statistics, the base winrates
                     of champions, the winrates of duo's within each team and
@@ -45,7 +45,28 @@ export function FAQDialog() {
             </div>
 
             <div>
-                <h2 class="text-2xl uppercase">
+                <h2 class="text-[15px] font-semibold">
+                    How sure is it about the best pick?
+                </h2>
+                <p class="font-body">
+                    Less sure than a ranking suggests. Each winrate carries a ±
+                    figure: the sampling noise on that estimate. The top
+                    suggestions are usually separated by less than their own
+                    noise, so their order is not meaningful — the ones marked
+                    with a blue bar cannot be told apart from the best available
+                    pick. Treat them as a shortlist and pick the one you play
+                    best, rather than trusting the first row.
+                    <br />
+                    <br />
+                    Turning on 'weight by your own record' in settings goes
+                    further: it compares your winrate on a champion to your own
+                    overall winrate, so the shortlist reflects what works for
+                    you rather than for the average player who picks it.
+                </p>
+            </div>
+
+            <div>
+                <h2 class="text-[15px] font-semibold">
                     Does DraftGap have any shortcomings?
                 </h2>
                 <p class="font-body">
@@ -57,6 +78,13 @@ export function FAQDialog() {
                     not used in the calculation (but it is shown, above the team
                     winrate), so you need to keep this in mind on you own.
                     <br />
+                    <br />
+                    Duo and matchup effects are added up as if they were
+                    independent, which overstates them when they overlap — the
+                    'duo & matchup weight' setting damps this, and the backtest
+                    app measures what it should be set to.
+                    <br />
+                    <br />
                     These shortcomings result from the fact that there is not
                     enough data to make a perfect prediction. And we do not want
                     to incorporate opinions like 'malphite is an engage
@@ -66,7 +94,9 @@ export function FAQDialog() {
             </div>
 
             <div>
-                <h2 class="text-2xl uppercase">Where is the data from?</h2>
+                <h2 class="text-[15px] font-semibold">
+                    Where is the data from?
+                </h2>
                 <p class="font-body">
                     The data used are the current Emerald+{" "}
                     <a
@@ -82,7 +112,7 @@ export function FAQDialog() {
             </div>
 
             <div>
-                <h2 class="text-2xl uppercase">
+                <h2 class="text-[15px] font-semibold">
                     Why can I not filter data based on rank?
                 </h2>
                 <p class="font-body">
@@ -97,7 +127,7 @@ export function FAQDialog() {
             </div>
 
             <div>
-                <h2 class="text-2xl uppercase" id="faq-risk-level">
+                <h2 class="text-[15px] font-semibold" id="faq-risk-level">
                     How does the risk level work?
                 </h2>
                 <p class="font-body">

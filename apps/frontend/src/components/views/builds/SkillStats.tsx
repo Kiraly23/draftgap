@@ -5,12 +5,16 @@ import { VerticalEntityStats } from "./EntityStats";
 import { For, Show } from "solid-js";
 import { Icon } from "solid-heroicons";
 import { chevronRight } from "solid-heroicons/solid";
-import { formatPercentage, getRatingClass } from "../../../utils/rating";
-import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
+import { formatPercentage } from "../../../utils/rating";
+import { ChoiceDelta, choiceSortValue } from "./ChoiceDelta";
 
 export function SkillStats() {
-    const { buildAnalysisResult, partialBuildDataset, setSelectedEntity } =
-        useBuild();
+    const {
+        buildAnalysisResult,
+        buildComparison,
+        partialBuildDataset,
+        setSelectedEntity,
+    } = useBuild();
 
     const totalOrderGames = () =>
         Object.values(partialBuildDataset()!.skills.order).reduce(
@@ -26,7 +30,7 @@ export function SkillStats() {
     return (
         <div class="flex gap-4">
             <Panel>
-                <PanelHeader>Skill Priority</PanelHeader>
+                <PanelHeader>Priorité des compétences</PanelHeader>
                 <VerticalEntityStats
                     data={(
                         Object.keys(
@@ -42,10 +46,10 @@ export function SkillStats() {
                         partialBuildDataset()!.skills.order[id].games
                     }
                     getRating={(id) =>
-                        buildAnalysisResult()!.skills.order[id].totalRating
+                        choiceSortValue(buildComparison()?.skills.order[id])
                     }
                 >
-                    {([id, games, rating]) => (
+                    {([id, games]) => (
                         <tr
                             onClick={() =>
                                 setSelectedEntity({
@@ -55,7 +59,7 @@ export function SkillStats() {
                                 })
                             }
                         >
-                            <td class="py-3 pl-3 text-3xl flex gap-1 items-center">
+                            <td class="py-3 pl-3 flex gap-1 items-center text-[22px] font-semibold tabular-nums">
                                 <For
                                     each={id
                                         .split("")
@@ -79,8 +83,12 @@ export function SkillStats() {
                                     )}
                                 </For>
                             </td>
-                            <td class={`${getRatingClass(rating)} text-right`}>
-                                {formatPercentage(ratingToWinrate(rating))}
+                            <td class="text-right">
+                                <ChoiceDelta
+                                    comparison={
+                                        buildComparison()?.skills.order[id]
+                                    }
+                                />
                             </td>
                             <td class={"text-neutral-500 text-right pr-3"}>
                                 {formatPercentage(games / totalOrderGames())}
@@ -90,20 +98,20 @@ export function SkillStats() {
                 </VerticalEntityStats>
             </Panel>
             <Panel class="w-full">
-                <PanelHeader>Skill Order</PanelHeader>
-                <table class="bg-[#141414] rounded-md">
+                <PanelHeader>Ordre par niveau</PanelHeader>
+                <table class="bg-surface rounded-md">
                     <thead>
                         <tr>
-                            <th class="text-center uppercase pt-3 pr-1.5 pl-3 font-normal">
+                            <th class="text-center pt-3 pr-1.5 pl-3 font-normal">
                                 Level
                             </th>
-                            <th class="text-center uppercase pt-3 px-1.5 font-normal">
+                            <th class="text-center pt-3 px-1.5 font-normal">
                                 Q
                             </th>
-                            <th class="text-center uppercase pt-3 px-1.5 font-normal">
+                            <th class="text-center pt-3 px-1.5 font-normal">
                                 W
                             </th>
-                            <th class="text-center uppercase pt-3 pl-1.5 pr-3 font-normal">
+                            <th class="text-center pt-3 pl-1.5 pr-3 font-normal">
                                 E
                             </th>
                         </tr>
@@ -116,7 +124,7 @@ export function SkillStats() {
                         >
                             {([data, i]) => (
                                 <tr>
-                                    <td class="text-center text-xl pl-3 pr-1.5 py-[0.6rem]">
+                                    <td class="text-center pl-3 pr-1.5 py-[0.6rem] text-[15px]">
                                         {i + 1}
                                     </td>
                                     <For each={["Q", "W", "E"] as const}>
@@ -138,14 +146,14 @@ export function SkillStats() {
                                                 }
                                             >
                                                 <div class="flex flex-col gap-1 items-center">
-                                                    <span
-                                                        class={`${getRatingClass(
-                                                            buildAnalysisResult()!
-                                                                .skills.levels[
+                                                    <ChoiceDelta
+                                                        comparison={
+                                                            buildComparison()
+                                                                ?.skills.levels[
                                                                 i
-                                                            ][skill]
-                                                                .totalRating,
-                                                        )} text-right ${
+                                                            ]?.[skill]
+                                                        }
+                                                        class={`text-right ${
                                                             data[skill].games /
                                                                 totalGamesByLevel()[
                                                                     i
@@ -154,17 +162,7 @@ export function SkillStats() {
                                                                 ? ""
                                                                 : "opacity-20"
                                                         }`}
-                                                    >
-                                                        {formatPercentage(
-                                                            ratingToWinrate(
-                                                                buildAnalysisResult()!
-                                                                    .skills
-                                                                    .levels[i][
-                                                                    skill
-                                                                ].totalRating,
-                                                            ),
-                                                        )}
-                                                    </span>
+                                                    />
                                                     <span
                                                         class={
                                                             "text-neutral-500 text-right"

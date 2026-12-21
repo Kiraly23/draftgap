@@ -11,19 +11,25 @@ import {
 } from "@draftgap/core/src/models/dataset/Dataset";
 import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
 import { useUser } from "./UserContext";
-
-// Public URL of the bucket the dataset app uploads to (see apps/dataset).
-const DATASET_BASE_URL = (
-    import.meta.env.VITE_DATASET_URL ||
-    "https://draftgap-kiraly-datasets-451971655562-eu-north-1-an.s3.eu-north-1.amazonaws.com"
-).replace(/\/+$/, "");
+import {
+    getCachedDataset,
+    setCachedDataset,
+    pruneDatasetCache,
+} from "../utils/datasetCache";
 
 type DatasetKey = { tier: EloBracket; name: "30-days" | "current-patch" };
+
+const DATASET_BASE_URL =
+    import.meta.env.VITE_DATASET_BASE_URL || "https://bucket.draftgap.com";
+
+const datasetCacheKey = ({ tier, name }: DatasetKey) =>
+    `v${DATASET_VERSION}/${tier}/${name}`;
 
 const fetchDataset = async ({ tier, name }: DatasetKey) => {
     try {
         const response = await fetch(
             `${DATASET_BASE_URL}/datasets/v${DATASET_VERSION}/${tier}/${name}.json`,
+            { cache: "no-store" },
         );
         const json = await response.json();
         return json as Dataset;
@@ -36,24 +42,62 @@ const fetchDataset = async ({ tier, name }: DatasetKey) => {
 function createDatasetContext() {
     const { config } = useUser();
 
-    const [dataset] = createResource(
-        () => ({ tier: config.eloBracket, name: "current-patch" as const }),
-        fetchDataset,
-    );
+    pruneDatasetCache(`v${DATASET_VERSION}/`);
 
-    const [dataset30Days] = createResource(
-        () => ({ tier: config.eloBracket, name: "30-days" as const }),
-        fetchDataset,
-    );
+    // Serve the cached copy instantly (if any) and refresh it from the
+    // network in the background, so startup never waits on the download.
+    function createCachedDatasetResource(name: DatasetKey["name"]) {
+        let requestId = 0;
+        const [resource, { mutate }] = createResource(
+            () => ({ tier: config.eloBracket, name }),
+            async (key: DatasetKey) => {
+                const id = ++requestId;
+                const cached = await getCachedDataset(datasetCacheKey(key));
+
+                const refresh = fetchDataset(key).then(async (fresh) => {
+                    if (fresh)
+                        await setCachedDataset(datasetCacheKey(key), fresh);
+                    return fresh;
+                });
+
+                if (!cached) return refresh;
+
+                refresh.then((fresh) => {
+                    // Drop the response if the elo bracket changed meanwhile
+                    if (fresh && id === requestId) mutate(() => fresh);
+                });
+                return cached;
+            },
+        );
+
+        /** Downloads the published dataset now, for after a sync. */
+        async function reload() {
+            const key = { tier: config.eloBracket, name };
+            const id = ++requestId;
+            const fresh = await fetchDataset(key);
+            if (!fresh) throw new Error("Téléchargement du dataset impossible.");
+            await setCachedDataset(datasetCacheKey(key), fresh);
+            if (id === requestId) mutate(() => fresh);
+        }
+
+        return [resource, reload] as const;
+    }
+
+    const [dataset, reloadCurrentPatch] =
+        createCachedDatasetResource("current-patch");
+    const [dataset30Days, reload30Days] =
+        createCachedDatasetResource("30-days");
+
+    async function reloadDataset() {
+        await Promise.all([reloadCurrentPatch(), reload30Days()]);
+    }
 
     const isLoaded = () =>
         dataset() !== undefined && dataset30Days() !== undefined;
 
     createEffect(() => {
         (window as any).DRAFTGAP_DEBUG = (window as any).DRAFTGAP_DEBUG || {};
-        // eslint-disable-next-line solid/reactivity
         (window as any).DRAFTGAP_DEBUG.dataset = dataset;
-        // eslint-disable-next-line solid/reactivity
         (window as any).DRAFTGAP_DEBUG.dataset30Days = dataset30Days;
     });
 
@@ -61,6 +105,7 @@ function createDatasetContext() {
         dataset,
         dataset30Days,
         isLoaded,
+        reloadDataset,
     };
 }
 

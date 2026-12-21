@@ -16,7 +16,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
 
     const rowVirtualizer = createVirtualizer<Element, Element>({
         getScrollElement: () => tableEl!,
-        estimateSize: () => 57,
+        estimateSize: () => 39,
         get count() {
             return rows().length;
         },
@@ -24,6 +24,11 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
     });
 
     const virtualRows = createMemo(() => rowVirtualizer.getVirtualItems());
+    // Each row keeps its own element across scrolls: a fresh object per
+    // render would rebuild every row and swallow clicks landing meanwhile
+    const positionOf = createMemo(
+        () => new Map(rows().map((row, i) => [row.id, i])),
+    );
 
     const paddingTop = () =>
         virtualRows().length > 0 ? virtualRows()?.[0]?.start || 0 : 0;
@@ -43,12 +48,12 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
             )}
         >
             <table
-                class="min-w-full text-lg md:text-xl lg:text-2xl"
+                class="min-w-full text-[13px]"
                 classList={{
-                    "divide-y divide-neutral-700": rows.length > 0,
+                    "divide-y divide-line": rows.length > 0,
                 }}
             >
-                <thead class="bg-neutral-900 sticky top-0 z-1">
+                <thead class="bg-bg sticky top-0 z-1">
                     <For each={props.table.getHeaderGroups()}>
                         {(headerGroup) => (
                             <tr>
@@ -57,7 +62,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                                         <th
                                             scope="col"
                                             class={cn(
-                                                "py-3 px-2 text-left font-normal uppercase w-full whitespace-nowrap transition-colors",
+                                                "py-2 px-2 text-left text-[11px] font-medium text-ink-2 w-full whitespace-nowrap transition-colors",
                                                 {
                                                     "pl-4": i() === 0,
                                                     "pr-4":
@@ -65,7 +70,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                                                         headerGroup.headers
                                                             .length -
                                                             1,
-                                                    "hover:bg-neutral-800 cursor-default":
+                                                    "hover:text-ink-2 cursor-default":
                                                         header.column.getCanSort(),
                                                 },
                                                 (
@@ -89,7 +94,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                                                         false
                                                     }
                                                 >
-                                                    <span class="text-base mr-">
+                                                    <span class="text-[9px]">
                                                         {
                                                             {
                                                                 asc: " ▲",
@@ -108,23 +113,30 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                         )}
                     </For>
                 </thead>
-                <tbody class="divide-y divide-neutral-800 bg-primary">
+                <tbody class="divide-y divide-line-soft bg-bg">
                     <Show when={paddingTop() > 0}>
                         <tr>
                             <td style={{ height: `${paddingTop()}px` }} />
                         </tr>
                     </Show>
                     <For
-                        each={rowVirtualizer
-                            .getVirtualItems()
-                            .map((i: any) => rows()[i.index])
-                            .filter((r: any) => r)}
+                        each={virtualRows()
+                            .map((v) => rows()[v.index])
+                            .filter((row) => row)}
                     >
                         {(row) => (
                             <tr
-                                class="transition duration-200 ease-out group/row"
+                                // Rows are not all the same height (a duo hint
+                                // adds a line): measure them so scroll is exact
+                                data-index={positionOf().get(row.id)}
+                                ref={(el) =>
+                                    queueMicrotask(() =>
+                                        rowVirtualizer.measureElement(el),
+                                    )
+                                }
+                                class="transition-colors duration-150 group/row"
                                 classList={{
-                                    "hover:bg-neutral-800": Boolean(
+                                    "hover:bg-raised": Boolean(
                                         props.onClickRow,
                                     ),
                                     [props.rowClassName?.(row) ?? ""]: true,
@@ -142,7 +154,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                                     {(cell, i) => (
                                         <td
                                             class={cn(
-                                                "whitespace-nowrap py-3 px-2 group/cell transition-colors",
+                                                "whitespace-nowrap py-1.5 px-2 group/cell transition-colors",
                                                 {
                                                     "pl-4": i() === 0,
                                                     "pr-4":
@@ -150,7 +162,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                                                         row.getVisibleCells()
                                                             .length -
                                                             1,
-                                                    "hover:bg-neutral-800 cursor-default":
+                                                    "hover:bg-raised cursor-default":
                                                         Boolean(
                                                             (
                                                                 cell.column
@@ -192,7 +204,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                     <Show when={rows().length === 0}>
                         <tr>
                             <td
-                                class="py-6 px-2 text-center uppercase text-lg text-neutral-500"
+                                class="py-6 px-2 text-center text-[13px] text-ink-3"
                                 colspan="100%"
                             >
                                 No results
@@ -206,7 +218,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                         .flatMap((g) => g.headers)
                         .some((h) => h.column.columnDef.footer)}
                 >
-                    <tfoot class="bg-neutral-900">
+                    <tfoot class="bg-bg">
                         <For each={props.table.getFooterGroups()}>
                             {(footerGroup) => (
                                 <tr>
@@ -215,7 +227,7 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                                             <th
                                                 scope="col"
                                                 class={cn(
-                                                    "py-3 px-2 text-left font-normal uppercase w-full",
+                                                    "py-2 px-2 text-left text-[12px] font-medium text-ink-2 w-full",
                                                     {
                                                         "pl-4": i() === 0,
                                                         "pr-4":

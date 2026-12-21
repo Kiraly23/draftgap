@@ -142,21 +142,6 @@ export type Stats = {
     count: number;
 };
 
-// `stats.stats` is a list of [name, flag, average, percentile, rank] tuples
-// (order is not guaranteed), e.g. ["kills", 0, 6.21, 50, 54].
-export function getKdaFromStats(stats: Stats) {
-    function getAverage(name: string) {
-        const stat = stats.stats.find((s) => s[0] === name);
-        return typeof stat?.[2] === "number" ? stat[2] : 0;
-    }
-
-    return {
-        kills: getAverage("kills"),
-        deaths: getAverage("deaths"),
-        assists: getAverage("assists"),
-    };
-}
-
 export type Time = {
     time: { [key: string]: number };
     timeWin: { [key: string]: number };
@@ -245,16 +230,18 @@ export type Sums = {
     wr: number;
 };
 
-function getDataId(objs: any) {
-    return objs
-        .findIndex(
-            (obj: any) =>
-                obj != undefined &&
-                obj["analysed"] !== undefined &&
-                obj["avgWr"] !== undefined &&
-                obj["enemy"] !== undefined,
-        )
-        .toString(36);
+/** A champion page's stats: the only object with these three fields. */
+function isChampionPageRoot(obj: any) {
+    return (
+        obj != undefined &&
+        obj["analysed"] !== undefined &&
+        obj["avgWr"] !== undefined &&
+        obj["enemy"] !== undefined
+    );
+}
+
+function getDataId(objs: any, isRoot: (obj: any) => boolean) {
+    return objs.findIndex(isRoot).toString(36);
 }
 
 function parseObj(objs: any[], id: string): any {
@@ -285,7 +272,14 @@ function parseObj(objs: any[], id: string): any {
     return obj;
 }
 
-function extractData(text: string): QwikLolalyticsData {
+/**
+ * The stats embedded in a lolalytics page. `isRoot` picks the object they
+ * hang from; a matchup page has no `enemy` field, so it needs another test.
+ */
+export function extractData(
+    text: string,
+    isRoot: (obj: any) => boolean = isChampionPageRoot,
+): QwikLolalyticsData {
     const regex =
         /<script\s+type=["']qwik\/json["'][^>]*>([\s\S]*?)<\/script>/i;
     const match = text.match(regex);
@@ -295,7 +289,7 @@ function extractData(text: string): QwikLolalyticsData {
 
     const innerText = match[1]; // The inner content
     const json = JSON.parse(innerText);
-    const parsedData = parseObj(json.objs, getDataId(json.objs));
+    const parsedData = parseObj(json.objs, getDataId(json.objs, isRoot));
 
     return parsedData;
 }
@@ -324,7 +318,10 @@ export async function getLolalyticsQwikChampion(
 
     const queryParams = new URLSearchParams();
     queryParams.append("tier", tier);
-    queryParams.append("region", "all");
+    // A matchup page answers 404 when the region is given, even as "all"
+    if (!matchupId) {
+        queryParams.append("region", "all");
+    }
     queryParams.append("patch", patch);
     if (role) {
         queryParams.append("lane", role);
@@ -336,7 +333,14 @@ export async function getLolalyticsQwikChampion(
     }
 
     const url = `https://lolalytics.com/lol/${championId}/${vsUrl}build/?${queryParams.toString()}`;
-    const res = await retry(() => fetch(url));
+    const res = await retry(() =>
+        fetch(url, {
+            headers: {
+                "User-Agent":
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            },
+        }),
+    );
     if (!res.ok) {
         throw new Error(
             "Failed to fetch lolalytics champion " + url + " " + res.status,

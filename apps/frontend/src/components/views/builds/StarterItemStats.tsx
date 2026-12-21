@@ -2,16 +2,17 @@ import { Component, For, Show } from "solid-js";
 import { Panel, PanelHeader } from "../../common/Panel";
 import { HorizontalEntityStats } from "./EntityStats";
 import { useBuild } from "../../../contexts/BuildContext";
-import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
-import { getRatingClass, formatPercentage } from "../../../utils/rating";
+import { formatPercentage } from "../../../utils/rating";
+import { ChoiceDelta, choiceSortValue } from "./ChoiceDelta";
 import { useDataset } from "../../../contexts/DatasetContext";
 
 export const StarterItemStats: Component = () => {
-    const { buildAnalysisResult, partialBuildDataset } = useBuild();
+    const { buildAnalysisResult, buildComparison, partialBuildDataset } =
+        useBuild();
 
     return (
         <Panel>
-            <PanelHeader>Starting Items</PanelHeader>
+            <PanelHeader>Objets de départ</PanelHeader>
             <HorizontalEntityStats
                 data={Object.keys(
                     buildAnalysisResult()!.items.startingSets,
@@ -25,7 +26,7 @@ export const StarterItemStats: Component = () => {
                     partialBuildDataset()!.items.startingSets[id].games
                 }
                 getRating={(id) =>
-                    buildAnalysisResult()!.items.startingSets[id].totalRating
+                    choiceSortValue(buildComparison()?.items.startingSets[id])
                 }
             >
                 {([id]) => <StarterItem setId={id} />}
@@ -36,10 +37,10 @@ export const StarterItemStats: Component = () => {
 
 const StarterItem: Component<{ setId: string }> = (props) => {
     const { dataset } = useDataset();
-    const { partialBuildDataset, buildAnalysisResult, setSelectedEntity } =
+    const { partialBuildDataset, buildComparison, setSelectedEntity } =
         useBuild();
 
-    const result = () => buildAnalysisResult()!.items.startingSets[props.setId];
+    const comparison = () => buildComparison()?.items.startingSets[props.setId];
     const data = () => partialBuildDataset()!.items.startingSets[props.setId];
 
     const items = () =>
@@ -61,7 +62,7 @@ const StarterItem: Component<{ setId: string }> = (props) => {
 
     return (
         <button
-            class="flex flex-col shrink-0 gap-1 text-sm items-center justify-between"
+            class="flex flex-col shrink-0 gap-1 items-center justify-between text-[13px]"
             classList={{
                 "opacity-20":
                     data().games / partialBuildDataset()!.games < 0.01,
@@ -92,7 +93,7 @@ const StarterItem: Component<{ setId: string }> = (props) => {
                             />
 
                             <Show when={number > 1}>
-                                <div class="absolute text-sm -bottom-1 -right-1 leading-none p-1 rounded-full bg-neutral-700 w-[22px]">
+                                <div class="absolute -bottom-1 -right-1 leading-none p-1 rounded-full bg-neutral-700 w-[22px] text-[13px]">
                                     {number}
                                 </div>
                             </Show>
@@ -101,9 +102,7 @@ const StarterItem: Component<{ setId: string }> = (props) => {
                 </For>
             </div>
             <div>
-                <div class={`${getRatingClass(result().totalRating)}`}>
-                    {formatPercentage(ratingToWinrate(result().totalRating))}
-                </div>
+                <ChoiceDelta comparison={comparison()} class="block" />
                 <div class={"text-neutral-500"}>
                     {formatPercentage(
                         data().games / partialBuildDataset()!.games,

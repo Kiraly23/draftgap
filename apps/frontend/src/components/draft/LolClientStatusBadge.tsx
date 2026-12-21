@@ -29,17 +29,20 @@ export const LolClientStatusBadge: Component<Props> = (props) => {
                     theme="primary"
                     class="hidden md:block hover:opacity-70 transition"
                 >
-                    Sync with league client
+                    Synchroniser avec le client
                 </Badge>
             </Match>
             <Match when={clientState() === ClientState.Disabled}>
-                <Badge theme="secondary">Disabled</Badge>
+                <Badge theme="secondary">Désactivé</Badge>
             </Match>
             <Match when={clientState() === ClientState.MainMenu}>
-                <Badge theme="primary">Connected</Badge>
+                <Badge theme="primary">Connecté</Badge>
             </Match>
             <Match when={clientState() === ClientState.InChampSelect}>
-                <Badge theme="primary">Champ Select</Badge>
+                <Badge theme="primary">Sélection</Badge>
+            </Match>
+            <Match when={clientState() === ClientState.InGame}>
+                <Badge theme="primary">En partie</Badge>
             </Match>
             <Match when={clientState() === ClientState.NotFound}>
                 <Dialog>
@@ -70,7 +73,7 @@ export const LolClientStatusBadge: Component<Props> = (props) => {
                             Admin error:
                             <br />
                             <span
-                                class="bg-neutral-800 px-2 py-1 rounded-sm"
+                                class="bg-raised px-2 py-1 rounded-sm"
                                 style={{ "font-family": "monospace" }}
                             >
                                 {clientError() ?? "No error"}

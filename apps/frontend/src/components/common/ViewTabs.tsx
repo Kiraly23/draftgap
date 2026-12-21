@@ -14,19 +14,14 @@ type Props<T> = {
 
 export const ViewTabs = <T,>(props: Props<T>) => {
     return (
-        <div
-            class={cn(
-                "bg-primary w-full border-b border-neutral-700",
-                props.class,
-            )}
-        >
+        <div class={cn("bg-bg w-full border-b border-line", props.class)}>
             <For each={props.tabs}>
                 {(tab) => (
                     <button
                         class={cn(
-                            "px-4 py-3 text-neutral-500 uppercase font-semibold hover:text-neutral-400",
+                            "px-3 py-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:text-ink",
                             {
-                                "text-neutral-50 hover:text-neutral-50":
+                                "text-ink hover:text-ink shadow-[inset_0_-2px_0_var(--color-ink)]":
                                     props.equals
                                         ? props.equals(
                                               tab.value,

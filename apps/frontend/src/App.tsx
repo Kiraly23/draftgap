@@ -3,12 +3,15 @@ import {
     Component,
     createEffect,
     createSignal,
+    ErrorBoundary,
     For,
     Match,
+    on,
     Show,
     Switch,
 } from "solid-js";
 import DraftTable from "./components/draft/DraftTable";
+import { SupportPairing } from "./components/draft/SupportPairing";
 import { RoleFilter } from "./components/draft/RoleFilter";
 import { Search } from "./components/draft/Search";
 import { TeamSelector } from "./components/draft/TeamSelector";
@@ -16,21 +19,22 @@ import { TeamSidebar } from "./components/draft/TeamSidebar";
 import { cog_6Tooth } from "solid-heroicons/solid";
 import AnalysisView from "./components/views/analysis/AnalysisView";
 import { LolClientStatusBadge } from "./components/draft/LolClientStatusBadge";
-import { useLolClient } from "./contexts/LolClientContext";
+import { ClientState, useLolClient } from "./contexts/LolClientContext";
 import { Badge } from "./components/common/Badge";
 import { FilterMenu } from "./components/draft/FilterMenu";
 import { formatDistance } from "date-fns";
+import { fr } from "date-fns/locale";
 import { ViewTabs } from "./components/common/ViewTabs";
 import { BuildsView } from "./components/views/builds/BuildsView";
 import { useDraftView } from "./contexts/DraftViewContext";
 import { useUser } from "./contexts/UserContext";
 import { useDataset } from "./contexts/DatasetContext";
+import { DatasetSyncButton } from "./components/DatasetSyncButton";
 import { LoadingIcon } from "./components/icons/LoadingIcon";
 import { DialogTrigger, Dialog } from "./components/common/Dialog";
 import SettingsDialog from "./components/dialogs/SettingsDialog";
 import { FAQDialog } from "./components/dialogs/FAQDialog";
 import { DesktopAppDialog } from "./components/dialogs/DesktopAppDialog";
-import { UpdateDialog } from "./components/dialogs/UpdateDialog";
 import { OptionsDropdownMenu } from "./components/OptionsMenu";
 import { useDraftAnalysis } from "./contexts/DraftAnalysisContext";
 import { ChampionDraftAnalysisDialog } from "./components/dialogs/ChampionDraftAnalysisDialog";
@@ -38,8 +42,14 @@ import { AnalyzeHoverToggle } from "./components/draft/AnalyzeHoverToggle";
 import { useMedia } from "./hooks/useMedia";
 import { buttonVariants } from "./components/common/Button";
 import { cn } from "./utils/style";
-import { LanguageDropdownMenu } from "./components/LanguageMenu";
-import { DuoView } from "./components/views/duo/DuoView";
+import FocusView from "./components/views/focus/FocusView";
+import NuzlockeView from "./components/views/nuzlocke/NuzlockeView";
+import LiveGameView from "./components/views/live/LiveGameView";
+import DuoView from "./components/views/duo/DuoView";
+import ReviewView from "./components/views/review/ReviewView";
+import { championName } from "./utils/i18n";
+import { CrashScreen } from "./components/common/CrashScreen";
+import logo from "./assets/logo.png";
 
 const App: Component = () => {
     const { config } = useUser();
@@ -47,8 +57,12 @@ const App: Component = () => {
     const { dataset, isLoaded } = useDataset();
     const { analysisPick, setAnalysisPick, showAnalysisPick } =
         useDraftAnalysis();
-    const { startLolClientIntegration, stopLolClientIntegration } =
-        useLolClient();
+    const {
+        startLolClientIntegration,
+        stopLolClientIntegration,
+        clientState,
+        liveGame,
+    } = useLolClient();
     const { isDesktop } = useMedia();
 
     createEffect(() => {
@@ -59,21 +73,48 @@ const App: Component = () => {
         }
     });
 
+    // A game that starts opens its tab, once: going back to another tab
+    // during the game is up to you
+    let openedGameId: number | undefined;
+    createEffect(
+        on(
+            () => liveGame()?.gameId,
+            (gameId) => {
+                if (gameId === undefined || gameId === openedGameId) return;
+                openedGameId = gameId;
+                setCurrentDraftView({ type: "live" });
+            },
+        ),
+    );
+    // The draft's teams have nothing to do with a past game: the review
+    // takes the whole width for its video
+    const fullWidth = () => currentDraftView().type === "review";
+    const showLiveTab = () =>
+        clientState() === ClientState.InGame ||
+        currentDraftView().type === "live";
+
     const [showSettings, setShowSettings] = createSignal(false);
     const [showFAQ, setShowFAQ] = createSignal(false);
     const [showDownloadModal, setShowDownloadModal] = createSignal(false);
+
+    const focusTabLabel = () => {
+        const champion =
+            config.focus && dataset()?.championData[config.focus.championKey];
+        return champion ? `Focus ${championName(champion, config)}` : "Focus";
+    };
 
     const timeAgo = () =>
         dataset()
             ? formatDistance(new Date(dataset()!.date), new Date(), {
                   addSuffix: true,
+                  locale: fr,
               })
             : "";
 
     const MainView = () => {
         return (
             <div
-                class="bg-[#101010] flex-1 overflow-auto overflow-x-hidden h-full flex flex-col"
+                class="bg-bg flex-1 overflow-auto overflow-x-hidden h-full flex flex-col"
                 style={{
                     "scroll-behavior": "smooth",
                 }}
@@ -119,20 +160,36 @@ const App: Component = () => {
                                             value: "draft",
                                         },
                                         {
-                                            label: "Draft Analysis",
+                                            label: "Analyse",
                                             value: "analysis",
+                                        },
+                                        {
+                                            label: focusTabLabel(),
+                                            value: "focus",
+                                        },
+                                        {
+                                            label: "Builds",
+                                            value: "builds",
+                                        },
+                                        {
+                                            label: "Nuzlocke",
+                                            value: "nuzlocke",
                                         },
                                         {
                                             label: "Duo",
                                             value: "duo",
                                         },
-                                        ...(config.enableBetaFeatures
-                                            ? ([
+                                        {
+                                            label: "Review",
+                                            value: "review",
+                                        },
+                                        ...(showLiveTab()
+                                            ? [
                                                   {
-                                                      label: "Builds",
-                                                      value: "builds",
-                                                  },
-                                              ] as const)
+                                                      label: "En partie",
+                                                      value: "live",
+                                                  } as const,
+                                              ]
                                             : []),
                                     ] as const
                                 }
@@ -145,52 +202,105 @@ const App: Component = () => {
                                 }
                                 class="xl:px-8"
                             />
-                            <Switch>
-                                <Match
-                                    when={currentDraftView().type == "draft"}
-                                >
-                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-hidden flex flex-col">
-                                        <div class="mb-4 flex gap-4">
-                                            <Search />
-                                            <TeamSelector />
-                                            <RoleFilter class="hidden lg:inline-flex" />
-                                            <div class="hidden lg:inline-flex gap-3">
-                                                <FilterMenu />
-                                                <Show when={isDesktop}>
-                                                    <AnalyzeHoverToggle />
-                                                </Show>
+                            <ErrorBoundary
+                                fallback={(error, reset) => (
+                                    <CrashScreen
+                                        error={error}
+                                        context={`view:${currentDraftView().type}`}
+                                        reset={reset}
+                                    />
+                                )}
+                            >
+                                <Switch>
+                                    <Match
+                                        when={
+                                            currentDraftView().type == "draft"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-hidden flex flex-col">
+                                            <div class="mb-4 flex gap-4">
+                                                <Search />
+                                                <TeamSelector />
+                                                <RoleFilter class="hidden lg:inline-flex" />
+                                                <div class="hidden lg:inline-flex gap-3">
+                                                    <FilterMenu />
+                                                    <Show when={isDesktop}>
+                                                        <AnalyzeHoverToggle />
+                                                    </Show>
+                                                </div>
                                             </div>
+                                            <div class="flex justify-end mb-4 gap-4 lg:hidden">
+                                                <RoleFilter class="w-full" />
+                                                <FilterMenu />
+                                                <AnalyzeHoverToggle />
+                                            </div>
+                                            <SupportPairing />
+                                            <DraftTable />
                                         </div>
-                                        <div class="flex justify-end mb-4 gap-4 lg:hidden">
-                                            <RoleFilter class="w-full" />
-                                            <FilterMenu />
-                                            <AnalyzeHoverToggle />
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type ===
+                                            "analysis"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <AnalysisView />
                                         </div>
-                                        <DraftTable />
-                                    </div>
-                                </Match>
-                                <Match
-                                    when={
-                                        currentDraftView().type === "analysis"
-                                    }
-                                >
-                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
-                                        <AnalysisView />
-                                    </div>
-                                </Match>
-                                <Match
-                                    when={currentDraftView().type === "duo"}
-                                >
-                                    <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
-                                        <DuoView />
-                                    </div>
-                                </Match>
-                                <Match
-                                    when={currentDraftView().type === "builds"}
-                                >
-                                    <BuildsView />
-                                </Match>
-                            </Switch>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "builds"
+                                        }
+                                    >
+                                        <BuildsView />
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "focus"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <FocusView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type ===
+                                            "nuzlocke"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <NuzlockeView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={currentDraftView().type === "duo"}
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <DuoView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "review"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <ReviewView />
+                                        </div>
+                                    </Match>
+                                    <Match
+                                        when={
+                                            currentDraftView().type === "live"
+                                        }
+                                    >
+                                        <div class="py-5 px-4 xl:px-8 h-full overflow-y-auto">
+                                            <LiveGameView />
+                                        </div>
+                                    </Match>
+                                </Switch>
+                            </ErrorBoundary>
                         </div>
                     </Match>
                 </Switch>
@@ -213,19 +323,20 @@ const App: Component = () => {
                 height: "calc(var(--vh, 1vh) * 100)",
             }}
         >
-            <UpdateDialog />
             <Dialog open={showFAQ()} onOpenChange={setShowFAQ}>
                 <FAQDialog />
             </Dialog>
-            <header class="bg-primary px-1 py-0 border-b-2 border-neutral-700 flex justify-between">
-                <h1 class="text-4xl sm:text-5xl mr-2 ml-1 mt-1 mb-[0.4rem] font-semibold tracking-wide">
-                    DRAFTGAP
-                </h1>
+            <header class="bg-bg px-2 py-1.5 border-b border-line flex justify-between">
+                <div class="flex items-center gap-2 ml-1">
+                    <img src={logo} alt="" class="h-7 w-7 shrink-0" />
+                    <h1 class="text-[15px] mr-2 font-semibold tracking-tight text-ink">
+                        DraftGap
+                    </h1>
+                </div>
                 <div class="flex items-center gap-4">
-                    <div class="text-xs text-neutral-400 hidden md:flex flex-col text-right uppercase">
-                        <span>Patch {dataset()?.version ?? ""}</span>
-                        <span>Last updated {timeAgo()}</span>
-                    </div>
+                    <Show when={isDesktop}>
+                        <DatasetSyncButton />
+                    </Show>
                     <Dialog
                         open={showDownloadModal()}
                         onOpenChange={setShowDownloadModal}
@@ -236,7 +347,6 @@ const App: Component = () => {
                         setShowDownloadModal={setShowDownloadModal}
                     />
                     <div class="flex gap-1">
-                        <LanguageDropdownMenu />
                         <Dialog
                             open={showSettings()}
                             onOpenChange={setShowSettings}
@@ -249,13 +359,14 @@ const App: Component = () => {
                                     "px-1 py-2",
                                 )}
                             >
-                                <Icon path={cog_6Tooth} class="w-7" />
+                                <Icon path={cog_6Tooth} class="w-5" />
                             </DialogTrigger>
                             <SettingsDialog />
                         </Dialog>
                         <OptionsDropdownMenu
                             setShowSettings={setShowSettings}
                             setShowFAQ={setShowFAQ}
+                            dataLabel={`Patch ${dataset()?.version ?? ""} · mis à jour ${timeAgo()}`}
                         />
                     </div>
                 </div>
@@ -264,15 +375,21 @@ const App: Component = () => {
             <main
                 class="h-full lg:grid overflow-hidden hidden"
                 style={{
-                    "grid-template-columns": "1fr 4fr 1fr",
+                    "grid-template-columns": fullWidth()
+                        ? "1fr"
+                        : "1fr 4fr 1fr",
                     "grid-template-rows": "100%",
                 }}
             >
-                <TeamSidebar team="ally" />
+                <Show when={!fullWidth()}>
+                    <TeamSidebar team="ally" />
+                </Show>
 
                 <MainView />
 
-                <TeamSidebar team="opponent" />
+                <Show when={!fullWidth()}>
+                    <TeamSidebar team="opponent" />
+                </Show>
             </main>
 
             {/* Mobile main */}
@@ -292,7 +409,7 @@ const App: Component = () => {
 
             {/* Mobile footers */}
             <Show when={mobileTab() !== undefined}>
-                <footer class="bg-primary px-4 py-2 border-t-2 border-neutral-700 flex justify-evenly lg:hidden gap-4">
+                <footer class="bg-bg px-4 py-2 border-t border-line flex justify-evenly lg:hidden gap-4">
                     <For each={["ally", "draft", "opponent"] as const}>
                         {(view) => (
                             <Badge

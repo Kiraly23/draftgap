@@ -2,8 +2,9 @@ import { ChampionData } from "./ChampionData";
 import { deleteChampionRoleDataMatchupSynergyData } from "./ChampionRoleData";
 import { RuneData, RunePathData, StatShardData } from "./RuneData";
 import { ItemData } from "./ItemData";
-import { ratingToWinrate, winrateToRating } from "../../rating/ratings";
+import { observedWinrate, ratingToWinrate, winrateToRating } from "../../rating/ratings";
 import { SummonerSpellData } from "./SummonerSpellData";
+import { PriorGames } from "../../risk/risk-level";
 
 export const DATASET_VERSION = "6";
 
@@ -11,6 +12,15 @@ export interface Dataset {
     version: string;
     date: string;
     championData: Record<string, ChampionData>;
+
+    /**
+     * Prior strengths measured on this dataset, so the analysis shrinks each
+     * kind of effect by what the current meta actually supports rather than by
+     * constants baked into the client. Absent on datasets published before this
+     * existed, and on ones with the matchup data stripped out — the client
+     * falls back to its own reference values.
+     */
+    priorGames?: Partial<PriorGames>;
 
     itemData: Record<number, ItemData>;
     runeData: Record<number, RuneData>;
@@ -29,9 +39,10 @@ export function deleteDatasetMatchupSynergyData(dataset: Dataset) {
 
 export function removeRankBias(dataset: Dataset) {
     function getNewWins(wins: number, games: number, rankRating: number) {
-        return (
-            ratingToWinrate(winrateToRating(wins / games) - rankRating) * games
-        );
+        if (games <= 0 || !Number.isFinite(wins)) return 0;
+        // Keep actual counts here. Smooth boundaries once, at scoring time.
+        if (wins <= 0 || wins >= games) return Math.max(0, Math.min(games, wins));
+        return ratingToWinrate(winrateToRating(wins / games) - rankRating) * games;
     }
 
     const rankWins = Object.values(dataset.championData).reduce(
@@ -52,7 +63,7 @@ export function removeRankBias(dataset: Dataset) {
             ),
         0,
     );
-    const rankWinrate = rankWins / rankGames;
+    const rankWinrate = observedWinrate({ wins: rankWins, games: rankGames });
     const rankRating = winrateToRating(rankWinrate);
 
     for (const championData of Object.values(dataset.championData)) {

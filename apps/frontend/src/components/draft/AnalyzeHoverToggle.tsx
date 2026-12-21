@@ -14,13 +14,13 @@ export function AnalyzeHoverToggle() {
         <button
             // @ts-ignore
             use:tooltip={{
-                content: "Analyze hovered champions in the draft",
+                content: "Compter les pré-locks de tes alliés dans l'analyse",
             }}
             onClick={() => setAnalyzeHovers((v) => !v)}
             class={cn(
                 buttonVariants({ variant: "transparent" }),
                 "px-1 text-neutral-50",
-                !analyzeHovers() && "text-neutral-700",
+                !analyzeHovers() && "text-ink-3",
             )}
         >
             <Icon path={analyzeHovers() ? eye : eyeSlash} class="w-6 h-6" />

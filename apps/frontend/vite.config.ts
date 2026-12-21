@@ -8,6 +8,16 @@ export default defineConfig({
     },
     server: {
         port: 3000,
+        // lolalytics build pages, which the desktop app fetches itself; this
+        // lets the builds view work in the browser during development
+        proxy: {
+            "/lolalytics": {
+                target: "https://lolalytics.com",
+                changeOrigin: true,
+                rewrite: (path) => path.replace(/^\/lolalytics/, ""),
+                headers: { "User-Agent": "DraftGap (personal draft analyzer)" },
+            },
+        },
         watch: {
             ignored: ['**/src-tauri/target/**'],
         },

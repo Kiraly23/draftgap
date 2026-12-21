@@ -13,7 +13,7 @@ type Props<T extends keyof ChartTypeRegistry> = {
 ChartJs.defaults.backgroundColor = "#00ff00";
 ChartJs.defaults.borderColor = "#404040";
 ChartJs.defaults.color = "#fff";
-ChartJs.defaults.font.family = "Oswald, sans-serif";
+ChartJs.defaults.font.family = "'Inter Variable', system-ui, sans-serif";
 ChartJs.defaults.font.size = 16;
 
 export function Chart<T extends keyof ChartTypeRegistry>(props: Props<T>) {

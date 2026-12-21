@@ -11,6 +11,8 @@ import type {
     RunePathData,
 } from "@draftgap/core/src/models/dataset/RuneData";
 import { storeDataset } from "./storage/storage";
+import { getChampionsChangedThisPatch } from "./patch-changes";
+import { estimatePriorGames } from "@draftgap/core/src/risk/empirical-prior";
 import {
     getVersions,
     getChampions,
@@ -23,9 +25,12 @@ import {
     type RiotSummonerSpell,
 } from "./riot";
 import type { SummonerSpellData } from "@draftgap/core/src/models/dataset/SummonerSpellData";
-import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
+import {
+    EloBracket,
+    isEloBracket,
+} from "@draftgap/core/src/models/rank/elo-bracket";
 
-const BATCH_SIZE = 10;
+const BATCH_SIZE = 5;
 
 // TODO: Move to Riot API if exists?
 const STAT_SHARD_DATA = {
@@ -60,9 +65,9 @@ const STAT_SHARD_DATA = {
         ],
     },
     5010: {
-        id: 5011,
-        key: "Flex",
-        name: "Flex",
+        id: 5010,
+        key: "MovementSpeed",
+        name: "Move Speed",
         positions: [{ slot: 1, index: 1 }],
     },
     5011: {
@@ -74,12 +79,29 @@ const STAT_SHARD_DATA = {
     5013: {
         id: 5013,
         key: "TenacityAndSlowResist",
-        name: "Tenactiy and Slow Resist",
+        name: "Tenacity and Slow Resist",
         positions: [{ slot: 2, index: 1 }],
     },
 };
 
+/**
+ * `--elo emerald_plus` (or a comma-separated list) builds those brackets only,
+ * which is what the app's sync button asks for: one bracket is half the time.
+ */
+function bracketsToBuild(): readonly EloBracket[] {
+    const flag = process.argv.indexOf("--elo");
+    if (flag < 0) return EloBracket;
+
+    const wanted = (process.argv[flag + 1] ?? "").split(",");
+    const brackets = wanted.filter(isEloBracket);
+    if (brackets.length === 0) {
+        throw new Error(`Unknown elo bracket: ${wanted.join(",")}`);
+    }
+    return brackets;
+}
+
 async function main() {
+    const brackets = bracketsToBuild();
     const currentVersion = (await getVersions())[0];
     console.log("Patch:", currentVersion);
 
@@ -101,7 +123,11 @@ async function main() {
         },
     }));
 
-    for (const eloBracket of EloBracket) {
+    // A champion changed in this patch is a different champion from the one the
+    // 30-day window measured, so the analysis should lean on its history less.
+    const changedChampions = await getChampionsChangedThisPatch(currentVersion);
+
+    for (const eloBracket of brackets) {
         console.log("Building dataset for elo bracket", eloBracket);
 
         const datasetCurrentPatch = await getDataset(
@@ -111,6 +137,7 @@ async function main() {
             items,
             summonerSpells,
             eloBracket,
+            changedChampions,
         );
         const dataset30days = await getDataset(
             "30",
@@ -119,7 +146,33 @@ async function main() {
             items,
             summonerSpells,
             eloBracket,
+            changedChampions,
         );
+
+        // How much to trust duo and matchup data is a property of the meta, so
+        // it is measured here and shipped with the data rather than hardcoded
+        // in the client. Must run before the matchup data is stripped out.
+        const { priorGames, laneMatchup, crossMatchup, duo } =
+            estimatePriorGames(dataset30days);
+        dataset30days.priorGames = priorGames;
+        datasetCurrentPatch.priorGames = priorGames;
+
+        console.log(
+            `Prior games for ${eloBracket}: lane matchup ${priorGames.laneMatchup ?? "n/a"}, cross matchup ${priorGames.crossMatchup ?? "n/a"}, duo ${priorGames.duo ?? "n/a"}`,
+        );
+        for (const [label, estimate] of [
+            ["lane matchup", laneMatchup],
+            ["cross matchup", crossMatchup],
+            ["duo", duo],
+        ] as const) {
+            if (!estimate) {
+                console.log(`  ${label}: no signal above the noise`);
+                continue;
+            }
+            console.log(
+                `  ${label}: true spread ${estimate.trueSpread.toFixed(1)} rating points, ${(estimate.signalShare * 100).toFixed(1)}% of the observed spread is real (${estimate.cells} cells)`,
+            );
+        }
 
         deleteDatasetMatchupSynergyData(datasetCurrentPatch);
 
@@ -219,6 +272,7 @@ async function getDataset(
     items: Record<string, RiotItem>,
     summonerSpells: Record<string, RiotSummonerSpell>,
     eloBracket: EloBracket,
+    changedChampions?: Set<string>,
 ) {
     console.log("Getting dataset for version", version);
     const dataset: Dataset = {
@@ -262,7 +316,17 @@ async function getDataset(
                 continue;
             }
 
-            dataset.championData[champion.key] = champion;
+            dataset.championData[champion.key] = {
+                ...champion,
+                // Class and range come from Riot, not from lolalytics, and let
+                // the client reason about team structure without hardcoding
+                // what each champion is.
+                attributes: {
+                    tags: c.tags,
+                    attackRange: c.attackRange,
+                    changedThisPatch: changedChampions?.has(c.key),
+                },
+            };
         }
     }
 

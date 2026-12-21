@@ -1,4 +1,5 @@
 import { useBuild } from "../../contexts/BuildContext";
+import { shardIconUrl } from "../../utils/shardIcon";
 import { displayNameByRole } from "@draftgap/core/src/models/Role";
 import { BuildSummaryCards } from "../views/builds/BuildSummaryCards";
 import { BuildMatchupTable } from "../views/builds/BuildMatchupTable";
@@ -84,7 +85,7 @@ export function BuildAnalysisDialog() {
             case "rune":
                 if (selected.runeType.startsWith("shard-")) {
                     const shard = dataset()!.statShardData[selected.id];
-                    return `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/statmods/statmods${shard.key.toLocaleLowerCase()}icon.png`;
+                    return shardIconUrl(shard.key);
                 }
                 return `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/${dataset()!.runeData[
                     selectedEntity()!.id as any
@@ -138,8 +139,8 @@ export function BuildAnalysisDialog() {
 
     return (
         <DialogContent class="max-w-3xl">
-            <div class="h-24 bg-[#101010] -m-6 mb-0" />
-            <div class="flex gap-4 -mt-[62px] items-center">
+            <div class="h-24 bg-bg -m-5 mb-0" />
+            <div class="flex gap-4 -mt-[58px] items-center">
                 <Show when={imageSrc()}>
                     <div class="rounded-full border-primary border-8 bg-primary shrink-0 relative">
                         <img
@@ -189,7 +190,7 @@ export function BuildAnalysisDialog() {
                 </Show>
                 <div class="flex flex-col justify-center w-full min-w-0">
                     <DialogTitle class="mb-1 truncate">{title()}</DialogTitle>
-                    <span class="text-xl text-neutral-300 uppercase mb-[16px]">
+                    <span class="text-neutral-300 mb-[16px] text-[15px] font-semibold">
                         {subTitle()}
                     </span>
                 </div>
@@ -197,7 +198,7 @@ export function BuildAnalysisDialog() {
             <BuildSummaryCards />
             <div class="w-full overflow-x-hidden -m-2 p-2">
                 <h3
-                    class="text-3xl uppercase ml-4"
+                    class="ml-4 text-[16px] font-semibold"
                     // @ts-ignore
                     use:tooltip={{
                         content: <>Winrates of all {title()} matchups</>,
@@ -206,7 +207,7 @@ export function BuildAnalysisDialog() {
                     Matchups
                 </h3>
                 <p
-                    class="text-neutral-500 uppercase mb-1 ml-4"
+                    class="text-neutral-500 mb-1 ml-4"
                     // @ts-ignore
                     use:tooltip={{
                         content: (

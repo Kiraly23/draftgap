@@ -8,7 +8,7 @@ import { cn } from "../../utils/style";
 
 export function RoleFilter(props: ComponentProps<"span">) {
     const { selection, draftFinished } = useDraft();
-    const { roleFilter, setRoleFilter } = useDraftFilters();
+    const { roleFilter, chooseRole } = useDraftFilters();
     const { getFilledRoles } = useDraftAnalysis();
 
     const filledRoles = () =>
@@ -17,27 +17,25 @@ export function RoleFilter(props: ComponentProps<"span">) {
     return (
         <span
             {...props}
-            class={cn("isolate inline-flex rounded-md shadow-xs", props.class)}
+            class={cn("isolate inline-flex rounded-md", props.class)}
         >
             <For each={ROLES}>
                 {(role, i) => (
                     <button
                         type="button"
-                        class="w-full text-lg relative inline-flex justify-center items-center border text-neutral-300 border-neutral-700 bg-primary px-1 sm:px-3 py-1 font-medium hover:enabled:bg-neutral-800 focus:z-10 disabled:text-neutral-700"
+                        class="w-full relative inline-flex justify-center items-center border text-ink-3 border-line bg-surface px-1 sm:px-3 py-1 hover:enabled:bg-raised hover:enabled:text-ink-2 focus:z-10 disabled:text-neutral-600 transition-colors"
                         classList={{
                             "rounded-r-md": i() === ROLES.length - 1,
                             "rounded-l-md": i() === 0,
                             "-ml-px": i() !== 0,
-                            "text-white bg-neutral-700!": roleFilter() === role,
+                            "text-ink! bg-raised!": roleFilter() === role,
                         }}
                         onClick={() =>
-                            roleFilter() === role
-                                ? setRoleFilter(undefined)
-                                : setRoleFilter(role)
+                            chooseRole(roleFilter() === role ? undefined : role)
                         }
                         disabled={filledRoles().has(role) || draftFinished()}
                     >
-                        <RoleIcon role={role} class="h-7" />
+                        <RoleIcon role={role} class="h-5" />
                     </button>
                 )}
             </For>

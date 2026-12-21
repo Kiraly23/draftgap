@@ -3,156 +3,695 @@ import {
     createContext,
     createEffect,
     createMemo,
+    createSignal,
+    on,
+    onCleanup,
     useContext,
 } from "solid-js";
-import { createStore } from "solid-js/store";
 import { Role } from "@draftgap/core/src/models/Role";
-import { getDuoSuggestions } from "@draftgap/core/src/draft/duo";
-import { useDataset } from "./DatasetContext";
-import { useDraft } from "./DraftContext";
-import { useDraftAnalysis } from "./DraftAnalysisContext";
-import { useLolClient } from "./LolClientContext";
+import {
+    Ally,
+    DEFAULT_RULES,
+    DuoGame,
+    DuoPlayer,
+    DuoQueue,
+    RankSnapshot,
+    SessionRules,
+    addSnapshot,
+    currentSession,
+    findFriend,
+    findPlayer,
+    frequentAllies,
+    parseDuoGame,
+    parseRankedStats,
+    pendingDuoGameIds,
+    queueOf,
+    sameRiotId,
+    sessionVerdict,
+} from "@draftgap/core/src/duo/duo";
+import {
+    DuoGameAnalysis,
+    GAME_ANALYSIS_VERSION,
+    analyzeDuoGame,
+} from "@draftgap/core/src/duo/game-analysis";
+import { LcuGame } from "@draftgap/core/src/focus/lcu-games";
+import { ClientState, useLolClient } from "./LolClientContext";
+import { useNuzlocke } from "./NuzlockeContext";
+import { useMedia } from "../hooks/useMedia";
+import { logError } from "../utils/log";
+import { LolSummonerSummoner } from "../types/Lcu";
+import { isPresetPartner, RUSH_PRESET } from "./duoPreset";
+import {
+    getCurrentSummoner,
+    getFriends,
+    getMatch,
+    getMatchHistory,
+    getMatchTimeline,
+    getRankedStats,
+} from "../api/lcu-api";
 
-export type DuoSlot = "me" | "duo";
+const DUO_KEY = "draftgap-duo";
+/** Older games read per sync: each costs two requests to the client. */
+const ANALYSES_PER_SYNC = 5;
 
-type DuoSettings = {
-    me: { role: Role; pool: string[] };
-    duo: { role: Role; pool: string[] };
+/** What can be noted about a game, to see what keeps losing them. */
+export const CAUSES = [
+    "Draft",
+    "Lane",
+    "Jungle early",
+    "Objectifs",
+    "Teamfights",
+    "Équipe (AFK, tilt)",
+] as const;
+export type Cause = (typeof CAUSES)[number];
+
+export type GameNote = { cause?: Cause; note?: string };
+
+export type DuoSetup = {
+    /**
+     * The account the climb is played on: another one logged in is not read,
+     * so a main account's rank never mixes into the rush's. Absent on a duo
+     * set up before this existed, until its first sync.
+     */
+    me?: DuoPlayer;
+    partner: DuoPlayer;
+    myRole: Role;
+    partnerRole: Role;
+    /** Games from then on count. */
+    since: number;
+    rules: SessionRules;
 };
 
-const DUO_SETTINGS_KEY = "draftgap-duo";
-
-const DEFAULT_DUO_SETTINGS: DuoSettings = {
-    me: { role: Role.Bottom, pool: [] },
-    duo: { role: Role.Support, pool: [] },
+type Stored = {
+    setup?: DuoSetup;
+    /** Games played together, by game id. */
+    games: Record<string, DuoGame>;
+    /** Your solo/duo games without the partner, not read again. */
+    solo: number[];
+    notes: Record<string, GameNote>;
+    /** What each game together says, read from its timeline, by game id. */
+    analyses: Record<string, DuoGameAnalysis>;
+    ranks: { me: RankSnapshot[]; partner: RankSnapshot[] };
+    /** What the duo works on, by week start. */
+    themes: Record<string, string>;
 };
 
-const LCU_ROLES: Record<string, Role> = {
-    top: Role.Top,
-    jungle: Role.Jungle,
-    middle: Role.Middle,
-    bottom: Role.Bottom,
-    utility: Role.Support,
-};
+const emptyStored = (): Stored => ({
+    games: {},
+    solo: [],
+    notes: {},
+    analyses: {},
+    ranks: { me: [], partner: [] },
+    themes: {},
+});
 
-function loadSettings(): DuoSettings {
+function readStored(): Stored {
     try {
-        const saved = JSON.parse(localStorage.getItem(DUO_SETTINGS_KEY) ?? "");
+        const raw = localStorage.getItem(DUO_KEY);
+        if (!raw) return emptyStored();
+        const parsed = JSON.parse(raw) as Partial<Stored>;
         return {
-            me: { ...DEFAULT_DUO_SETTINGS.me, ...saved.me },
-            duo: { ...DEFAULT_DUO_SETTINGS.duo, ...saved.duo },
+            ...emptyStored(),
+            ...parsed,
+            ranks: {
+                me: parsed.ranks?.me ?? [],
+                partner: parsed.ranks?.partner ?? [],
+            },
         };
     } catch {
-        return structuredClone(DEFAULT_DUO_SETTINGS);
+        return emptyStored();
     }
 }
 
-function createDuoContext() {
-    const { isLoaded, dataset, dataset30Days } = useDataset();
-    const { bans, ownedChampions } = useDraft();
-    const { draftAnalysisConfig, allyTeamComp, opponentTeamComp } =
-        useDraftAnalysis();
-    const { champSelectSession } = useLolClient();
+/** Two weeks back, at midnight: a new duo sees its last games at once. */
+export function defaultSince() {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - 14);
+    return date.getTime();
+}
 
-    const [settings, setSettings] = createStore<DuoSettings>(loadSettings());
+/** The logged-in account, by Riot ID. */
+function accountOf(
+    summoner: Partial<LolSummonerSummoner> | null | undefined,
+): DuoPlayer | undefined {
+    if (!summoner?.puuid) return undefined;
+    const name = summoner.gameName
+        ? summoner.tagLine
+            ? `${summoner.gameName}#${summoner.tagLine}`
+            : summoner.gameName
+        : summoner.displayName || "Ce compte";
+    return { puuid: summoner.puuid, name };
+}
+
+export function createDuoContext() {
+    const { clientState, currentSummoner } = useLolClient();
+    const nuzlocke = useNuzlocke();
+    const { isDesktop } = useMedia();
+
+    const [stored, setStored] = createSignal<Stored>(readStored());
     createEffect(() => {
-        localStorage.setItem(DUO_SETTINGS_KEY, JSON.stringify(settings));
-    });
-
-    /** The role the League client assigned to the local player, if any. */
-    const clientRole = createMemo(() => {
-        const session = champSelectSession;
-        const me = session.myTeam.find(
-            (c) => c.cellId === session.localPlayerCellId,
-        );
-        return me?.assignedPosition
-            ? LCU_ROLES[me.assignedPosition]
-            : undefined;
-    });
-
-    const myRole = () => {
-        const role = clientRole();
-        return role !== undefined && role !== settings.duo.role
-            ? role
-            : settings.me.role;
-    };
-
-    function setRole(slot: DuoSlot, role: Role) {
-        const other: DuoSlot = slot === "me" ? "duo" : "me";
-        if (settings[other].role === role) {
-            // Swap instead of letting both players share a role.
-            setSettings(other, "role", settings[slot].role);
+        try {
+            localStorage.setItem(DUO_KEY, JSON.stringify(stored()));
+        } catch {
+            // A full or blocked storage loses the journal; nothing to do here
         }
-        setSettings(slot, "role", role);
-    }
-
-    function togglePoolChampion(slot: DuoSlot, championKey: string) {
-        const pool = settings[slot].pool;
-        setSettings(
-            slot,
-            "pool",
-            pool.includes(championKey)
-                ? pool.filter((c) => c !== championKey)
-                : [...pool, championKey],
-        );
-    }
-
-    function clearPool(slot: DuoSlot) {
-        setSettings(slot, "pool", []);
-    }
-
-    function swapPlayers() {
-        setSettings({ me: settings.duo, duo: settings.me });
-    }
-
-    const result = createMemo(() => {
-        if (!isLoaded()) return undefined;
-
-        // Only keep champions I actually own when the client tells us.
-        const owned = ownedChampions();
-        const myPool =
-            owned.size > 0
-                ? settings.me.pool.filter((c) => owned.has(c))
-                : [...settings.me.pool];
-
-        return getDuoSuggestions(
-            dataset()!,
-            dataset30Days()!,
-            allyTeamComp(),
-            opponentTeamComp(),
-            draftAnalysisConfig(),
-            {
-                me: { role: myRole(), pool: myPool },
-                duo: { role: settings.duo.role, pool: [...settings.duo.pool] },
-                bans: [...bans],
-                limit: 30,
-            },
-        );
     });
 
-    return {
-        settings,
-        myRole,
-        clientRole,
-        setRole,
-        togglePoolChampion,
-        clearPool,
-        swapPlayers,
-        result,
+    // One memo per part of the store: a note or a theme written leaves the
+    // games, and everything computed from them, alone
+    const setup = createMemo(() => stored().setup);
+    const gameMap = createMemo(() => stored().games);
+    const notes = createMemo(() => stored().notes);
+    const analyses = createMemo(() => stored().analyses);
+    const ranks = createMemo(() => stored().ranks);
+    const themes = createMemo(() => stored().themes);
+    const partnerPuuid = createMemo(() => setup()?.partner.puuid);
+
+    const allGames = createMemo(() =>
+        Object.values(gameMap()).sort((a, b) => b.playedAt - a.playedAt),
+    );
+    const gamesIn = (queue: DuoQueue) =>
+        allGames().filter((g) => queueOf(g) === queue);
+    const rankedGames = createMemo(() => gamesIn("ranked"));
+    const normalGames = createMemo(() => gamesIn("normal"));
+
+    // The queue the page shows: the one picked, else ranked once there is any
+    const [pickedQueue, setQueue] = createSignal<DuoQueue>();
+    const queue = (): DuoQueue =>
+        pickedQueue() ??
+        (rankedGames().length || !normalGames().length ? "ranked" : "normal");
+    /** The games of the queue shown, latest first. */
+    const games = createMemo(() =>
+        queue() === "ranked" ? rankedGames() : normalGames(),
+    );
+
+    // The session's verdict moves with the clock: a pause runs out
+    const [now, setNow] = createSignal(Date.now());
+    const clock = setInterval(() => setNow(Date.now()), 30_000);
+    onCleanup(() => clearInterval(clock));
+
+    const session = createMemo(() => currentSession(games(), now()));
+    const verdict = createMemo(() =>
+        sessionVerdict(session(), setup()?.rules ?? DEFAULT_RULES, now()),
+    );
+
+    async function start(next: Omit<DuoSetup, "rules" | "me">) {
+        const me = await myAccount().catch(() => undefined);
+        setStored((s) => {
+            const sameAccount =
+                !s.setup?.me || !me || s.setup.me.puuid === me.puuid;
+            const samePartner =
+                sameAccount && s.setup?.partner.puuid === next.partner.puuid;
+            return {
+                ...s,
+                setup: {
+                    ...next,
+                    me: me ?? s.setup?.me,
+                    rules: s.setup?.rules ?? DEFAULT_RULES,
+                },
+                // A new partner or an earlier start: the games are read again
+                games:
+                    samePartner && next.since >= (s.setup?.since ?? 0)
+                        ? Object.fromEntries(
+                              Object.entries(s.games).filter(
+                                  ([, g]) => g.playedAt >= next.since,
+                              ),
+                          )
+                        : {},
+                solo:
+                    samePartner && next.since >= (s.setup?.since ?? 0)
+                        ? s.solo
+                        : [],
+                analyses: samePartner ? s.analyses : {},
+                ranks: samePartner
+                    ? s.ranks
+                    : { me: sameAccount ? s.ranks.me : [], partner: [] },
+            };
+        });
+        void sync();
+    }
+
+    function stop() {
+        setStored(emptyStored());
+    }
+
+    function setRules(rules: SessionRules) {
+        setStored((s) =>
+            s.setup ? { ...s, setup: { ...s.setup, rules } } : s,
+        );
+    }
+
+    function setNote(gameId: number, note: GameNote) {
+        setStored((s) => {
+            const notes = { ...s.notes };
+            const merged = { ...notes[gameId], ...note };
+            if (!merged.cause && !merged.note?.trim()) delete notes[gameId];
+            else notes[gameId] = merged;
+            return { ...s, notes };
+        });
+    }
+
+    function setTheme(weekStart: number, theme: string) {
+        setStored((s) => {
+            const themes = { ...s.themes };
+            if (theme.trim()) themes[weekStart] = theme;
+            else delete themes[weekStart];
+            return { ...s, themes };
+        });
+    }
+
+    const [syncing, setSyncing] = createSignal(false);
+    const [syncError, setSyncError] = createSignal<string>();
+    const [lastSync, setLastSync] = createSignal<number>();
+    // Games that could not be read this session, not asked for again
+    const unreadable = new Set<number>();
+
+    async function myAccount() {
+        const account =
+            accountOf(currentSummoner) ?? accountOf(await getCurrentSummoner());
+        if (!account) throw new Error("Le client League n'est pas prêt.");
+        return account;
+    }
+
+    async function myPuuid() {
+        return (await myAccount()).puuid;
+    }
+
+    /** The account logged in, when it is not the one the rush is played on. */
+    const [otherAccount, setOtherAccount] = createSignal<DuoPlayer>();
+
+    async function readRank(puuid: string) {
+        try {
+            return parseRankedStats(await getRankedStats(puuid));
+        } catch (e) {
+            logError("duo-rank", e);
+            return undefined;
+        }
+    }
+
+    /** Set when the preset's partner was found nowhere yet. */
+    const [presetMissing, setPresetMissing] = createSignal(false);
+    // Games already searched for the preset's partner, not read again
+    const searched = new Set<number>();
+
+    /** The other half of the preset: in the friend list, or in the last games. */
+    async function findPresetPartner(riotId: string) {
+        try {
+            const friend = findFriend(await getFriends(), riotId);
+            if (friend) return friend;
+        } catch (e) {
+            logError("duo-friends", e);
+        }
+        const history = (await getMatchHistory(0, 19))?.games?.games ?? [];
+        for (const g of history) {
+            if (!g.gameId || searched.has(g.gameId)) continue;
+            searched.add(g.gameId);
+            const game = await getMatch(g.gameId);
+            const found = game && findPlayer(game, riotId);
+            if (found) return found;
+        }
+        return undefined;
+    }
+
+    /**
+     * A Riot ID can change while the puuid stays: the duo set up under the
+     * old names keeps working, and takes the new ones for display.
+     */
+    async function refreshNames(
+        current: DuoSetup,
+        account: DuoPlayer,
+        partnerName: string,
+    ) {
+        const me =
+            current.me && current.me.name !== account.name
+                ? { ...current.me, name: account.name }
+                : current.me;
+        let partner = current.partner;
+        if (!sameRiotId(partner.name, partnerName)) {
+            const found = await findPresetPartner(partnerName);
+            if (found?.puuid === partner.puuid) {
+                partner = { ...partner, name: found.name };
+            }
+        }
+        if (me === current.me && partner === current.partner) return;
+        setStored((s) =>
+            s.setup?.me?.puuid === current.me?.puuid
+                ? { ...s, setup: { ...s.setup!, me, partner } }
+                : s,
+        );
+    }
+
+    /**
+     * On either of the preset's accounts, sets the duo up by itself, from
+     * that player's side: the partner's app gets the roles the other way
+     * round. Not when it already is set up on this account (by the preset,
+     * or on the setup screen). Returns whether it did: the new duo then
+     * syncs on its own.
+     */
+    async function applyPreset() {
+        try {
+            const account = await myAccount();
+            const side = sameRiotId(account.name, RUSH_PRESET.me)
+                ? {
+                      partner: RUSH_PRESET.partner,
+                      myRole: RUSH_PRESET.myRole,
+                      partnerRole: RUSH_PRESET.partnerRole,
+                  }
+                : isPresetPartner(account.name)
+                  ? {
+                        partner: RUSH_PRESET.me,
+                        myRole: RUSH_PRESET.partnerRole,
+                        partnerRole: RUSH_PRESET.myRole,
+                    }
+                  : undefined;
+            if (!side) return false;
+            const current = setup();
+            if (current?.me?.puuid === account.puuid) {
+                await refreshNames(current, account, side.partner);
+                return false;
+            }
+            const partner = await findPresetPartner(side.partner);
+            setPresetMissing(!partner);
+            if (!partner) return false;
+            const samePartner = current?.partner.puuid === partner.puuid;
+            await start({
+                partner,
+                myRole: side.myRole,
+                partnerRole: side.partnerRole,
+                since: samePartner ? current!.since : defaultSince(),
+            });
+            return true;
+        } catch (e) {
+            logError("duo-preset", e);
+            return false;
+        }
+    }
+
+    // Games whose analysis could not be read this session, not asked again
+    const unanalyzable = new Set<number>();
+    const [analyzing, setAnalyzing] = createSignal<ReadonlySet<number>>(
+        new Set(),
+    );
+
+    async function readAnalysis(
+        gameId: number,
+        me: string,
+        partner: string,
+        game?: LcuGame | null,
+    ) {
+        try {
+            const full = game ?? (await getMatch(gameId));
+            if (!full) return undefined;
+            const timeline = await getMatchTimeline(gameId).catch(() => null);
+            return analyzeDuoGame(full, timeline ?? undefined, me, partner);
+        } catch (e) {
+            logError("duo-analysis", e);
+            return undefined;
+        }
+    }
+
+    function keepAnalyses(found: Record<string, DuoGameAnalysis>) {
+        if (!Object.keys(found).length) return;
+        setStored((s) => ({
+            ...s,
+            analyses: { ...s.analyses, ...found },
+        }));
+    }
+
+    const needsAnalysis = (gameId: number) => {
+        const a = stored().analyses[gameId];
+        return (
+            (!a || a.version < GAME_ANALYSIS_VERSION) &&
+            !unanalyzable.has(gameId)
+        );
     };
+
+    /** Reads one game's analysis now, when its panel is opened. */
+    async function analyze(gameId: number) {
+        const current = setup();
+        if (!isDesktop || !current?.me || analyzing().has(gameId)) return;
+        if (!needsAnalysis(gameId)) return;
+        setAnalyzing((ids) => new Set([...ids, gameId]));
+        try {
+            const analysis = await readAnalysis(
+                gameId,
+                current.me.puuid,
+                current.partner.puuid,
+            );
+            if (analysis) keepAnalyses({ [gameId]: analysis });
+            else unanalyzable.add(gameId);
+        } finally {
+            setAnalyzing((ids) => {
+                const next = new Set(ids);
+                next.delete(gameId);
+                return next;
+            });
+        }
+    }
+
+    // One sync at a time: a call during one asks for another right after, so
+    // the duo set up by the preset in the middle of a sync is read too
+    let running: Promise<void> | undefined;
+    let again = false;
+
+    /** Reads the new games played together, and both players' rank. */
+    function sync() {
+        if (running) {
+            again = true;
+            return running;
+        }
+        running = (async () => {
+            try {
+                for (let round = 0; round < 3; round++) {
+                    again = false;
+                    await syncOnce();
+                    if (!again) break;
+                }
+            } finally {
+                running = undefined;
+            }
+        })();
+        return running;
+    }
+
+    async function syncOnce() {
+        if (!isDesktop) return;
+        if (await applyPreset()) return;
+        const current = setup();
+        if (!current) return;
+        setSyncing(true);
+        setSyncError(undefined);
+        try {
+            const account = await myAccount();
+            if (current.me && current.me.puuid !== account.puuid) {
+                setOtherAccount(account);
+                return;
+            }
+            setOtherAccount(undefined);
+            if (!current.me) {
+                // A duo set up before accounts were kept takes this one
+                setStored((s) =>
+                    s.setup && !s.setup.me
+                        ? { ...s, setup: { ...s.setup, me: account } }
+                        : s,
+                );
+            }
+            const me = account.puuid;
+            const history = (await getMatchHistory())?.games?.games ?? [];
+            const known = new Set([
+                ...Object.keys(stored().games).map(Number),
+                ...stored().solo,
+                ...unreadable,
+            ]);
+            const found: Record<string, DuoGame> = {};
+            const analyses: Record<string, DuoGameAnalysis> = {};
+            const solo: number[] = [];
+            for (const gameId of pendingDuoGameIds(
+                history,
+                current.since,
+                known,
+            )) {
+                const game = await getMatch(gameId);
+                const parsed = game
+                    ? parseDuoGame(game, me, current.partner.puuid)
+                    : undefined;
+                if (parsed) {
+                    found[gameId] = parsed;
+                    const analysis = await readAnalysis(
+                        gameId,
+                        me,
+                        current.partner.puuid,
+                        game,
+                    );
+                    if (analysis) analyses[gameId] = analysis;
+                } else if (parsed === null) solo.push(gameId);
+                else unreadable.add(gameId);
+            }
+            // A few older games a sync, latest first, until all are read
+            const older = allGames()
+                .map((g) => g.gameId)
+                .filter((id) => !found[id] && needsAnalysis(id))
+                .slice(0, ANALYSES_PER_SYNC);
+            for (const gameId of older) {
+                const analysis = await readAnalysis(
+                    gameId,
+                    me,
+                    current.partner.puuid,
+                );
+                if (analysis) analyses[gameId] = analysis;
+                else unanalyzable.add(gameId);
+            }
+
+            const [myRank, partnerRank] = await Promise.all([
+                readRank(me),
+                readRank(current.partner.puuid),
+            ]);
+            const at = Date.now();
+
+            setStored((s) => {
+                // The duo may have changed while the games were read
+                if (s.setup?.partner.puuid !== current.partner.puuid) return s;
+                // Only what changed is replaced, and nothing at all when the
+                // sync found nothing: the page then recomputes nothing
+                const next = { ...s };
+                let changed = false;
+                if (Object.keys(found).length) {
+                    next.games = { ...s.games, ...found };
+                    changed = true;
+                }
+                if (Object.keys(analyses).length) {
+                    next.analyses = { ...s.analyses, ...analyses };
+                    changed = true;
+                }
+                if (solo.length) {
+                    next.solo = [...s.solo, ...solo];
+                    changed = true;
+                }
+                const me = myRank
+                    ? addSnapshot(s.ranks.me, myRank, at)
+                    : s.ranks.me;
+                const partner = partnerRank
+                    ? addSnapshot(s.ranks.partner, partnerRank, at)
+                    : s.ranks.partner;
+                if (me !== s.ranks.me || partner !== s.ranks.partner) {
+                    next.ranks = { me, partner };
+                    changed = true;
+                }
+                return changed ? next : s;
+            });
+            setLastSync(at);
+        } catch (e) {
+            setSyncError(e instanceof Error ? e.message : String(e));
+            logError("duo-sync", e);
+        } finally {
+            setSyncing(false);
+        }
+    }
+
+    /**
+     * The players you queued with lately, to pick the duo from: the allies
+     * seen more than once in your last games, and the premades whose
+     * Nuzlocke you follow.
+     */
+    async function findAllies(): Promise<Ally[]> {
+        const me = await myPuuid();
+        const history = (await getMatchHistory(0, 49))?.games?.games ?? [];
+        // Every queue: two accounts under level 30 play normals together
+        const recent = history.slice(0, 20);
+        const full: LcuGame[] = [];
+        for (const g of recent) {
+            const game = g.gameId ? await getMatch(g.gameId) : null;
+            if (game) full.push(game);
+        }
+        const allies = frequentAllies(full, me);
+        for (const entry of Object.values(nuzlocke.followed())) {
+            if (!allies.some((a) => a.puuid === entry.owner.puuid)) {
+                allies.push({ ...entry.owner, games: 0, lastPlayed: 0 });
+            }
+        }
+        return allies;
+    }
+
+    // The last game is in the history by the time you are back in the menu
+    createEffect(
+        on(
+            () =>
+                [
+                    clientState(),
+                    // The memo, not the store: a note written must not sync
+                    partnerPuuid(),
+                    currentSummoner.puuid,
+                ] as const,
+            ([client]) => {
+                if (
+                    client === ClientState.MainMenu ||
+                    client === ClientState.InChampSelect
+                ) {
+                    void sync();
+                }
+            },
+        ),
+    );
+
+    const ctx = {
+        setup,
+        games,
+        allGames,
+        /** Only ranked moves the LP: the forecast reads these. */
+        rankedGames,
+        normalGames,
+        queue,
+        setQueue,
+        notes,
+        analyses,
+        analyze,
+        analyzing,
+        ranks,
+        themes,
+        session,
+        verdict,
+        now,
+        start,
+        stop,
+        setRules,
+        setNote,
+        setTheme,
+        sync,
+        syncing,
+        syncError,
+        lastSync,
+        findAllies,
+        /** The account logged in now, if the client is. */
+        account: () => accountOf(currentSummoner),
+        otherAccount,
+        preset: RUSH_PRESET,
+        presetMissing,
+    };
+
+    const debug = ((window as any).DRAFTGAP_DEBUG ??= {});
+    debug.duo = {
+        ...ctx,
+        /** Fills the page by hand, to try it without the client. */
+        fake: (fake: Partial<Stored>) => setStored((s) => ({ ...s, ...fake })),
+    };
+
+    return ctx;
 }
 
 const DuoContext = createContext<ReturnType<typeof createDuoContext>>();
 
 export function DuoProvider(props: { children: JSXElement }) {
-    const ctx = createDuoContext();
     return (
-        <DuoContext.Provider value={ctx}>{props.children}</DuoContext.Provider>
+        <DuoContext.Provider value={createDuoContext()}>
+            {props.children}
+        </DuoContext.Provider>
     );
 }
 
 export function useDuo() {
-    const ctx = useContext(DuoContext);
-    if (!ctx) throw new Error("No DuoContext found");
-    return ctx;
+    const useCtx = useContext(DuoContext);
+    if (!useCtx) throw new Error("No DuoContext found");
+
+    return useCtx;
 }

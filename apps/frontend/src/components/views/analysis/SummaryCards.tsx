@@ -9,11 +9,12 @@ import { JSX } from "solid-js/jsx-runtime";
 import { Team } from "@draftgap/core/src/models/Team";
 import { tooltip } from "../../../directives/tooltip";
 import { RatingText } from "../../common/RatingText";
-import { Component, Show } from "solid-js";
+import { Component, For, Show } from "solid-js";
 import { capitalize } from "../../../utils/strings";
 import { useDraftAnalysis } from "../../../contexts/DraftAnalysisContext";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { cn } from "../../../utils/style";
+import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
 // eslint-disable-next-line
 tooltip;
 
@@ -32,12 +33,6 @@ export const SummaryCard = (
         tooltip: JSX.Element;
     } & JSX.HTMLAttributes<HTMLDivElement>,
 ) => {
-    const colorClasses = () => {
-        if (!props.team) return "bg-[#101010]";
-
-        return props.team === "ally" ? "bg-[#3c82f6]" : "bg-opponent";
-    };
-
     return (
         <a
             {...props}
@@ -50,17 +45,20 @@ export const SummaryCard = (
                 content: props.tooltip,
             }}
         >
-            <div
-                class={`rounded-full h-[48px] w-[48px] flex items-center justify-center ${colorClasses()}`}
-            >
-                <Icon path={props.icon} class="w-6" />
-            </div>
             <div>
-                <div class="text-lg text-neutral-400 uppercase">
+                <div class="flex items-center gap-1.5 text-neutral-400 text-[13px] font-medium">
+                    <Icon
+                        path={props.icon}
+                        class={cn(
+                            "w-3.5",
+                            props.team === "ally" && "text-ally",
+                            props.team === "opponent" && "text-opponent",
+                        )}
+                    />
                     {props.title}
                 </div>
                 <div class="flex items-baseline justify-between md:block lg:flex -mt-1">
-                    <div class="flex items-baseline text-3xl">
+                    <div class="flex items-baseline text-[22px] font-semibold tabular-nums">
                         <Show
                             when={props.rating !== undefined}
                             fallback={props.number}
@@ -74,77 +72,60 @@ export const SummaryCard = (
     );
 };
 
-export const DraftSummaryCards = (
-    props: { team: Team } & JSX.HTMLAttributes<HTMLDivElement>,
-) => {
+/** A winrate as a French percentage, one decimal. */
+const percent = (rating: number) =>
+    `${(ratingToWinrate(rating) * 100).toFixed(1).replace(".", ",")} %`;
+
+/**
+ * The top of the analysis: the two teams' winrates in large type, and under
+ * each the three parts it is built from, in one quiet line.
+ */
+export const DraftVerdict = () => {
     const { allyDraftAnalysis, opponentDraftAnalysis } = useDraftAnalysis();
 
-    const draftResult = () =>
-        props.team === "ally" ? allyDraftAnalysis()! : opponentDraftAnalysis()!;
-
-    const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+    const side = (team: Team) => {
+        const result =
+            team === "ally" ? allyDraftAnalysis() : opponentDraftAnalysis();
+        if (!result) return null;
+        const parts = [
+            ["Champions", result.allyChampionRating.totalRating],
+            ["Matchups", result.matchupRating.totalRating],
+            ["Duos", result.allyDuoRating.totalRating],
+        ] as const;
+        return (
+            <div class={team === "opponent" ? "text-right" : ""}>
+                <div class="text-[12px] text-ink-3">
+                    {team === "ally" ? "Alliés" : "Adversaires"}
+                </div>
+                <div
+                    class="text-[34px] leading-tight font-semibold tabular-nums"
+                    classList={{
+                        "text-ally": team === "ally",
+                        "text-opponent": team === "opponent",
+                    }}
+                >
+                    {percent(result.totalRating)}
+                </div>
+                <div
+                    class="flex flex-wrap gap-x-2 text-[12px] text-ink-3 tabular-nums"
+                    classList={{ "justify-end": team === "opponent" }}
+                >
+                    <For each={parts}>
+                        {([label, rating]) => (
+                            <span class="whitespace-nowrap">
+                                {label} {percent(rating)}
+                            </span>
+                        )}
+                    </For>
+                </div>
+            </div>
+        );
+    };
 
     return (
-        <div
-            {...props}
-            class={cn(
-                "grid divide-neutral-700 overflow-hidden rounded-lg bg-primary grid-cols-2 md:grid-cols-4 md:divide-x",
-                props.class,
-            )}
-        >
-            <SummaryCard
-                team={props.team}
-                icon={user}
-                title="Champions"
-                rating={draftResult().allyChampionRating.totalRating}
-                href="#champions-result"
-                tooltip={
-                    <>
-                        {capitalize(props.team)} estimated winrate when only
-                        taking into account {props.team} champions
-                    </>
-                }
-            />
-            <SummaryCard
-                team={props.team}
-                icon={arrowsRightLeft}
-                title="Matchups"
-                rating={draftResult().matchupRating.totalRating}
-                href="#matchup-result"
-                tooltip={
-                    <>
-                        {capitalize(props.team)} estimated winrate when only
-                        taking into account matchups between the two teams
-                    </>
-                }
-            />
-            <SummaryCard
-                team={props.team}
-                icon={users}
-                title="Duos"
-                rating={draftResult().allyDuoRating.totalRating}
-                href="#duo-result"
-                tooltip={
-                    <>
-                        {capitalize(props.team)} estimated winrate when only
-                        taking into account {props.team} duos
-                    </>
-                }
-            />
-            <SummaryCard
-                team={props.team}
-                icon={presentationChartLine}
-                title="Winrate"
-                rating={draftResult().totalRating}
-                href="#total-result"
-                tooltip={
-                    <>
-                        {capitalize(props.team)} estimated winrate, taking into
-                        account all factors: ally champions and duos, as well as
-                        opponent champions and duos and all matchups
-                    </>
-                }
-            />
+        <div class="mb-6 flex items-end justify-between gap-6 px-1">
+            {side("ally")}
+            {side("opponent")}
         </div>
     );
 };

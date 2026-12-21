@@ -86,7 +86,7 @@ export function DesktopAppDialog(props: Props) {
                     <Show
                         when={!isMac}
                         fallback={
-                            <p class="font-body text-neutral-400 text-sm">
+                            <p class="font-body text-neutral-400 text-[13px]">
                                 You may get a 'macOS cannot verify that this app
                                 is free from malware' warning, but you can
                                 safely ignore it (check{" "}
@@ -109,7 +109,7 @@ export function DesktopAppDialog(props: Props) {
                             </p>
                         }
                     >
-                        <p class="font-body text-neutral-400 text-sm">
+                        <p class="font-body text-neutral-400 text-[13px]">
                             You may get a 'Windows protected your PC' warning,
                             but you can safely ignore it (check{" "}
                             <a
@@ -145,7 +145,7 @@ export function DesktopAppDialog(props: Props) {
                                             ? "primary"
                                             : "secondary",
                                     }),
-                                    "w-full text-lg flex justify-center",
+                                    "w-full flex justify-center text-[14px]",
                                     {
                                         "border-neutral-700 text-neutral-300":
                                             isMac,
@@ -165,7 +165,7 @@ export function DesktopAppDialog(props: Props) {
                                             ? "primary"
                                             : "secondary",
                                     }),
-                                    "w-full text-lg flex justify-center",
+                                    "w-full flex justify-center text-[14px]",
                                     {
                                         "border-neutral-700 text-neutral-300":
                                             !isMac,
@@ -186,7 +186,7 @@ export function DesktopAppDialog(props: Props) {
                 </Match>
 
                 <Match when={releaseQuery.error}>
-                    <p class="font-body text-neutral-400 text-sm">
+                    <p class="font-body text-neutral-400 text-[13px]">
                         Failed to load download links. Please visit{" "}
                         <a
                             href="https://github.com/vigovlugt/draftgap/releases/latest"

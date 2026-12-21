@@ -21,13 +21,17 @@ export const useEntityStats = <T,>(props: Props<T>) => {
             case "rating-asc":
                 return props.data.sort(
                     // eslint-disable-next-line solid/reactivity
-                    (a, b) => props.getRating(a) - props.getRating(b),
+                    (a, b) =>
+                        props.getRating(a) - props.getRating(b) ||
+                        props.getGames(a) - props.getGames(b),
                 );
             case "rating-desc":
             default:
                 return props.data.sort(
                     // eslint-disable-next-line solid/reactivity
-                    (a, b) => props.getRating(b) - props.getRating(a),
+                    (a, b) =>
+                        props.getRating(b) - props.getRating(a) ||
+                        props.getGames(b) - props.getGames(a),
                 );
             case "pickrate-asc":
                 return props.data.sort(
@@ -65,13 +69,10 @@ export const HorizontalEntityStats = <T,>(props: Props<T>) => {
     const { currentSort, onSortClick, data } = useEntityStats(props);
 
     return (
-        <div class="flex gap-4 p-3 bg-[#141414] rounded-md items-end h-full">
-            <div class="flex flex-col text-sm -mr-3 shrink-0">
-                <button
-                    onClick={() => onSortClick("rating")}
-                    class="text-left uppercase"
-                >
-                    Winrate
+        <div class="flex gap-4 p-3 bg-surface rounded-md items-end h-full">
+            <div class="flex flex-col -mr-3 shrink-0 text-[13px]">
+                <button onClick={() => onSortClick("rating")} class="text-left">
+                    vs plus pris
                     <Switch fallback={<span class="opacity-0"> ◀</span>}>
                         <Match when={currentSort() === "rating-asc"}> ◀</Match>
                         <Match when={currentSort() === "rating-desc"}> ▶</Match>
@@ -79,9 +80,9 @@ export const HorizontalEntityStats = <T,>(props: Props<T>) => {
                 </button>
                 <button
                     onClick={() => onSortClick("pickrate")}
-                    class="text-left uppercase"
+                    class="text-left"
                 >
-                    Pickrate
+                    Pris
                     <Switch fallback={<span class="opacity-0"> ◀</span>}>
                         <Match when={currentSort() === "pickrate-asc"}>
                             {" "}
@@ -112,14 +113,14 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
     const { currentSort, onSortClick, data } = useEntityStats(props);
 
     return (
-        <table class="bg-[#141414] rounded-md">
-            <thead class="text-sm">
+        <table class="bg-surface rounded-md">
+            <thead class="text-[13px]">
                 <tr>
                     <th />
-                    <th class="text-left uppercase pt-3 font-normal">
+                    <th class="text-left pt-3 font-normal">
                         <button
                             onClick={() => onSortClick("rating")}
-                            class="text-left uppercase"
+                            class="text-left"
                         >
                             <Switch
                                 fallback={<span class="opacity-0"> ▲</span>}
@@ -133,13 +134,13 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
                                     ▼
                                 </Match>
                             </Switch>
-                            Winrate
+                            vs plus pris
                         </button>
                     </th>
-                    <th class="text-left uppercase pr-3 pt-3 font-normal">
+                    <th class="text-left pr-3 pt-3 font-normal">
                         <button
                             onClick={() => onSortClick("pickrate")}
-                            class="text-left uppercase"
+                            class="text-left"
                         >
                             <Switch
                                 fallback={<span class="opacity-0"> ▲</span>}
@@ -153,7 +154,7 @@ export const VerticalEntityStats = <T,>(props: Props<T>) => {
                                     ▼
                                 </Match>
                             </Switch>
-                            Pickrate
+                            Pris
                         </button>
                     </th>
                 </tr>

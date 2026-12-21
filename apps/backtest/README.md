@@ -1,0 +1,43 @@
+# Évaluer le modèle de draft
+
+Les commandes se lancent depuis la racine du dépôt sous Bun. Les deux parcours utilisent des parties classées solo/duo, file 420. Ils mesurent les probabilités après verrouillage. Le bénéfice causal d’un conseil de pick demande une expérience distincte.
+
+## Prédictions enregistrées dans l’application
+
+Dans la version de bureau, ouvrir **Analyse**, puis **L’app avait-elle raison ?** et **Copier le JSON**. Enregistrer le tableau dans `apps/backtest/records.json`. Le fichier contient les matchs terminés du compte actif. Il exclut le PUUID mais contient les identifiants des matchs, leur date et les champions. Le conserver localement.
+
+```sh
+bun run --filter @draftgap/backtest start run --records records.json --elo emerald_plus --risk medium
+```
+
+Le modèle 3.13.0 enregistre avant le résultat les trois contributions de la draft, les poids, les hypothèses de rôle et les dates des deux sources. Le calcul vérifie que les contributions reproduisent la prédiction initiale. Le dernier conseil pendant la sélection est joint lorsque le client fournit le même identifiant de partie. Le journal conserve les 500 entrées les plus récentes. Les enregistrements plus anciens sans contributions restent disponibles dans l’application mais ne peuvent pas servir à réajuster les poids.
+
+Le rapport filtre la version, la file, le rang des données et le réglage de risque. Il écarte les fiches sans issue, les remakes et les parties où la force individuelle était désactivée. Le point de vue est celui du joueur. Les fichiers de comptes différents doivent rester séparés.
+
+Avec `--records`, le compteur `replayMismatches` détaille une partie des exclusions déjà comptées dans `excluded`. Une fiche présentant un terme ou un poids non numérique, ou un écart de probabilité supérieur à `1e-8` au rejeu, est écartée. Le calcul continue avec les fiches valides. Si le compteur est élevé, vérifier la provenance de l’export avant d’interpréter les résultats. Les contrôles sur les doublons et les trois journées minimales restent bloquants.
+
+## Parties Riot et archives datées
+
+Ce deuxième parcours fonctionne sans le journal de l’application. Il exprime le résultat du côté bleu et utilise les rôles finaux fournis par Riot. Ces rôles peuvent différer des hypothèses disponibles pendant la draft.
+
+1. Définir `DATASET_BASE_URL` dans `apps/backtest/.env` pour utiliser le même dépôt public de données que `VITE_DATASET_BASE_URL` côté client. Le serveur historique reste le choix par défaut.
+2. Capturer les deux fichiers avant les parties à évaluer. Répéter après les mises à jour. La capture écrit localement dans `apps/backtest/snapshots/`.
+3. Définir `RIOT_API_KEY` localement pour la collecte. Les commandes de calcul et de capture n’en ont pas besoin.
+
+```sh
+bun run --filter @draftgap/backtest start capture --elo emerald_plus
+bun run --filter @draftgap/backtest start fetch --riot-id "Nom#TAG" --count 500
+bun run --filter @draftgap/backtest start run --drafts drafts.json --archive snapshots --elo emerald_plus
+```
+
+La commande de collecte conserve l’identifiant, l’heure de démarrage, la durée et la version de chaque partie complète. Elle exclut les abandons précoces signalés et les matchs de moins de cinq minutes. Pour chaque rencontre, le calcul charge la dernière capture strictement antérieure et vérifie le patch majeur et mineur. Les deux horodatages des données doivent précéder ou coïncider avec la capture. Sans source compatible, la partie est exclue. Une capture réalisée aujourd’hui ne permet donc pas de reconstituer les prévisions d’hier. Les anciens fichiers sans dates doivent être régénérés.
+
+## Interpréter le rapport
+
+- Les journées UTC sont réparties chronologiquement entre apprentissage, validation et test, environ 60 %, 20 % et 20 %. Trois journées distinctes sont le minimum technique. Les doublons sont refusés.
+- Huit modèles sont comparés. Ils incluent la référence à 50 %, la fréquence empirique du côté observé sur l’apprentissage, les poids fixes, trois variantes sans certains termes, les 216 combinaisons de la grille et une régression logistique régularisée vers les poids initiaux.
+- Le modèle `ridge` minimise la somme des pertes logarithmiques augmentée de `2 × Σ (poids − 1)²`. Pour une perte moyenne sur N parties, la pénalité équivalente vaut `(2/N) × Σ (poids − 1)²`. Son influence dépend aussi de l’amplitude des scores et des corrélations entre les trois termes. Aucun nombre de parties ne garantit à lui seul que cette influence est négligeable.
+- La validation sélectionne un modèle par perte logarithmique. Le test mesure ensuite le choix figé. Les autres résultats de test sont descriptifs. Si le test sert à choisir une autre variante, réserver une nouvelle période à l’évaluation.
+- Pour Brier et la perte logarithmique, les petites valeurs sont préférables. Les références à 50 % valent 0,25 et environ 0,6931. Les tranches donnent le nombre de parties, la prédiction moyenne et la fréquence observée.
+- Un écart négatif de `selectedMinusFixedLogLoss.delta` favorise le modèle sélectionné. Dès dix journées de test, l’intervalle indicatif à 95 % rééchantillonne les journées par paires, 2 000 fois. En dessous, sa valeur est `null`.
+- Une courte série personnelle reste exploratoire. Les résultats ne changent jamais automatiquement les réglages du joueur.

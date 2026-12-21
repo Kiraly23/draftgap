@@ -2,7 +2,7 @@ import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
 import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
 import { winrateToRating } from "../rating/ratings";
-import { priorGamesByRiskLevel } from "../risk/risk-level";
+import { getPriorGames } from "../risk/risk-level";
 import { addStats } from "../stats";
 import { AnalyzeDraftConfig } from "./analysis";
 
@@ -13,7 +13,8 @@ export function analyzeDraftExtra(
     enemy: Map<Role, string>,
     config: AnalyzeDraftConfig,
 ) {
-    const priorGames = priorGamesByRiskLevel[config.riskLevel];
+    // Time slices of a champion's own winrate, so the champion prior applies
+    const priorGames = getPriorGames(config.riskLevel).champion;
 
     const ally = [...team.entries()];
     const teamChampions = ally.map(
