@@ -29,7 +29,7 @@ export function Search() {
         const el = inputEl as HTMLInputElement;
 
         const onControlF = (e: KeyboardEvent) => {
-            if (e.ctrlKey && (e.key === "f" || e.key == "k")) {
+            if (el.getClientRects().length && e.ctrlKey && (e.key === "f" || e.key == "k")) {
                 e.preventDefault();
                 el.focus();
             }
@@ -37,11 +37,13 @@ export function Search() {
         window.addEventListener("keydown", onControlF);
 
         const onTabOrEnter = (e: KeyboardEvent) => {
-            if (e.key === "Tab" || e.key === "Enter") {
-                e.preventDefault();
-                const firstTableRow = document.querySelector("table tbody tr");
-                if (firstTableRow) {
-                    (firstTableRow as HTMLElement).focus();
+            if ((e.key === "Tab" && !e.shiftKey) || e.key === "Enter") {
+                const first = el.closest("main")?.querySelector<HTMLElement>(
+                    "#draft-table tbody tr[data-index], [data-express-pick]",
+                );
+                if (first) {
+                    e.preventDefault();
+                    first.focus();
                 }
             }
         };

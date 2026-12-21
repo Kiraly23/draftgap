@@ -22,6 +22,8 @@ import { anticipateEnemyResponse } from "./anticipation";
 import { PersonalStats, personalStatsKey } from "./personal-stats";
 import { rolePickrates, transferableShare } from "./pickrate";
 import { championTerm } from "./explain";
+import { compareChoices, rankedChoices, resolvePair } from "./choices";
+import { recommend, type PickRules } from "./recommendation";
 
 // Deterministic PRNG so the synthetic dataset is stable across runs
 function createRandom(seed: number) {
@@ -194,6 +196,85 @@ const baseConfig: AnalyzeDraftConfig = {
     riskLevel: "medium",
     minGames: 0,
 };
+
+describe("draft choices", () => {
+    const data = createSyntheticDataset(42);
+    const history = createSyntheticDataset(1337);
+    const rows = getSuggestions(data, history, new Map(), new Map(), baseConfig);
+    const picks = rows.filter((s) => s.role === Role.Top);
+    const rules: PickRules = {
+        bans: new Set(), playerRole: Role.Top, objective: "solid",
+        favourite: () => false, mastery: () => 0,
+    };
+
+    it("keeps the recommended pick first and offers distinct alternatives in its role", () => {
+        const [one, two, three] = picks;
+        const pick = { suggestion: three, reason: "favourite" as const, contenderCount: 3 };
+        const choices = rankedChoices([...rows].reverse(), pick);
+        expect(choices.slice(0, 3)).toEqual([three, one, two]);
+        expect(choices.every((s) => s.role === Role.Top)).toBe(true);
+        expect(choices).toHaveLength(picks.length);
+    });
+
+    it("uses only legal picks and handles zero or one remaining option", () => {
+        const owned = new Set(picks.slice(0, 2).map((s) => s.championKey));
+        const bans = new Set([picks[0].championKey]);
+        const one = recommend(picks, { ...rules, owned, bans });
+        const choices = rankedChoices(one.legal, one.pick);
+        expect(choices).toEqual([picks[1]]);
+        expect(resolvePair(choices)).toBeUndefined();
+        bans.add(picks[1].championKey);
+        const none = recommend(picks, { ...rules, owned, bans });
+        expect(rankedChoices(none.legal, none.pick)).toEqual([]);
+    });
+
+    it("replaces an unavailable choice and keeps the remaining pick on its side", () => {
+        const [a, b, c] = picks;
+        const refreshed = { ...b };
+        const pair = resolvePair([refreshed, c], a.championKey, b.championKey)!;
+        expect(pair[0]).toBe(c);
+        expect(pair[1]).toBe(refreshed);
+        expect(resolvePair([a, b], a.championKey, a.championKey)).toEqual([a, b]);
+    });
+
+    it("accounts for all weighted terms across role assignments, even with a personal bonus", () => {
+        const pool = getMarginalizedSuggestions(data, history,
+            singleTeamComp(new Map([[Role.Jungle, "1"]])),
+            [
+                { comp: new Map([[Role.Middle, "3"]]), probability: 0.6 },
+                { comp: new Map([[Role.Support, "3"]]), probability: 0.4 },
+            ],
+            {
+                ...baseConfig, playerRole: Role.Top,
+                weights: { champion: 0.8, duo: 0.35, matchup: 1.1 },
+                personalStats: {
+                    overall: { games: 100, wins: 50 }, priorGames: 30,
+                    byChampionRole: { "2:0": { games: 25, wins: 16 } },
+                },
+            },
+        ).filter((s) => s.role === Role.Top);
+        const a = pool.find((s) => s.championKey === "2")!;
+        const b = pool.find((s) => s.championKey === "4")!;
+        const result = compareChoices(a, b)!;
+        expect(result.champion + result.duo + result.matchup).toBeCloseTo(
+            a.draftResult.totalRating - b.draftResult.totalRating, 9,
+        );
+        expect(result.gap).toBeCloseTo((a.draftResult.winrate - b.draftResult.winrate) * 100, 9);
+        const reverse = compareChoices(b, a)!;
+        for (const key of ["champion", "duo", "matchup", "gap"] as const)
+            expect(result[key]).toBeCloseTo(-reverse[key], 9);
+        expect(result.close).toBe(reverse.close);
+    });
+
+    it("refuses a breakdown for a duplicate, a different role or mismatched scenarios", () => {
+        const [a, b] = picks;
+        expect(compareChoices(a, a)).toBeUndefined();
+        expect(compareChoices(a, { ...b, role: Role.Jungle })).toBeUndefined();
+        expect(compareChoices(a, { ...b, effects: undefined })).toBeUndefined();
+        const effect = b.effects![0];
+        expect(compareChoices(a, { ...b, effects: [effect, { ...effect, scenario: 9 }] })).toBeUndefined();
+    });
+});
 
 describe("getSuggestions", () => {
     const dataset = createSyntheticDataset(42);

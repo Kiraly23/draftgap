@@ -61,7 +61,7 @@ function floor(pick: Suggestion) {
     return mean - Math.sqrt(variance);
 }
 
-type Advice = {
+export type Advice = {
     suggestion: Suggestion;
     reason: TieBreak | "favourite" | "best";
     contenderCount: number;
@@ -71,7 +71,7 @@ type Advice = {
 export function recommend(rows: Suggestion[], rules: PickRules) {
     const legal = rows.filter((s) => playable(s, rules));
     const tied = new Set<string>();
-    const result = (pick?: Advice) => ({ pick, tied });
+    const result = (pick?: Advice) => ({ pick, tied, legal });
     if (!legal.length) return result();
 
     const best = legal.reduce((a, b) =>

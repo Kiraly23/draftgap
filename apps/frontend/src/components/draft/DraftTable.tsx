@@ -4,7 +4,6 @@ import {
     createSolidTable,
     getCoreRowModel,
     getSortedRowModel,
-    Row,
     SortingState,
 } from "@tanstack/solid-table";
 import { useDraft } from "../../contexts/DraftContext";
@@ -12,6 +11,8 @@ import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
 import { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { useDraftRecords } from "../../contexts/DraftRecordsContext";
 import { useDraftView } from "../../contexts/DraftViewContext";
+import { rankedChoices } from "@draftgap/core/src/draft/choices";
+import { ChoiceComparison, ExpressChoices } from "./DraftChoices";
 import { playable, recommend } from "@draftgap/core/src/draft/recommendation";
 import { TieBreak } from "@draftgap/core/src/models/user/Config";
 import { Table } from "../common/Table";
@@ -26,6 +27,8 @@ import {
     createMemo,
     createSignal,
     Match,
+    For,
+    on,
     onCleanup,
     onMount,
     Show,
@@ -73,12 +76,20 @@ function formatGames(games: number) {
     return String(Math.round(games));
 }
 
+type DraftMode = "table" | "express" | "compare";
+const modes = [
+    ["table", "Tableau"],
+    ["express", "Express"],
+    ["compare", "Comparer"],
+] as const;
+
 export default function DraftTable() {
     const { dataset } = useDataset();
     const { selection, pickChampion, select, bans, ownedChampions } =
         useDraft();
     const {
-        search,
+        search, setSearch,
+        expressMode, setExpressMode,
         roleFilter,
         setRoleFilter,
         favouriteFilter,
@@ -109,29 +120,10 @@ export default function DraftTable() {
     const forMe = () =>
         selection.team === "ally" &&
         (roleFilter() === undefined || roleFilter() === playerRole());
-    const filteredSuggestions = () => {
+    const pool = createMemo(() => {
         let filtered = suggestions();
         if (!dataset()) {
             return filtered;
-        }
-
-        if (search()) {
-            const str = search()
-                .replaceAll(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "")
-                .toLowerCase();
-            filtered = filtered.filter((s) => {
-                const champion = dataset()!.championData[s.championKey];
-                return (
-                    champion.name
-                        .replaceAll(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "")
-                        .toLowerCase()
-                        .includes(str) ||
-                    championName(champion, config)
-                        .replaceAll(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "")
-                        .toLowerCase()
-                        .includes(str)
-                );
-            });
         }
 
         const box = boxFilter();
@@ -207,12 +199,38 @@ export default function DraftTable() {
         }
 
         return filtered;
-    };
+    });
+
+    // Text search only changes the rows on screen. Never let a query
+    // rewrite the recommendation, its alternatives, or the match journal.
+    const filteredSuggestions = createMemo(() => {
+        let filtered = pool();
+        if (search() && dataset()) {
+            const str = search()
+                .replaceAll(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "")
+                .toLowerCase();
+            filtered = filtered.filter((s) => {
+                const champion = dataset()!.championData[s.championKey];
+                return (
+                    champion.name
+                        .replaceAll(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "")
+                        .toLowerCase()
+                        .includes(str) ||
+                    championName(champion, config)
+                        .replaceAll(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "")
+                        .toLowerCase()
+                        .includes(str)
+                );
+            });
+        }
+
+        return filtered;
+    });
 
     // Table visibility is a preference. Availability is a hard constraint on
     // advice, even when a banned champion is displayed at the bottom.
     const advice = createMemo(() => {
-        const rows = filteredSuggestions();
+        const rows = pool();
         const candidates = forMe()
             ? rows.filter((s) => s.role === playerRole())
             : rows;
@@ -226,6 +244,32 @@ export default function DraftTable() {
         });
     });
     const recommendedPick = () => advice().pick;
+    const choices = createMemo(() => rankedChoices(advice().legal, recommendedPick()));
+    // A search temporarily shows the table. Keep the two keys here so
+    // clearing the search restores the pair against the latest legal pool.
+    const [compared, setCompared] = createSignal<[string?, string?]>();
+    const visibleMode = () => {
+        if (search()) return "table";
+        if (compared()) return "compare";
+        return expressMode() ? "express" : "table";
+    };
+    function changeMode(next: DraftMode, other?: string) {
+        batch(() => {
+            if (next === "compare") {
+                if (!compared() || other)
+                    setCompared([choices()[0]?.championKey, other ?? choices()[1]?.championKey]);
+            } else {
+                setCompared(undefined);
+                setExpressMode(next === "express");
+            }
+            setSearch("");
+        });
+    }
+    createEffect(on(
+        () => [selection.team, selection.index, roleFilter(), playerRole()] as const,
+        () => setCompared(undefined),
+        { defer: true },
+    ));
     const { rememberAdvice } = useDraftRecords();
     const { currentDraftView } = useDraftView();
     createEffect(() => {
@@ -233,7 +277,6 @@ export default function DraftTable() {
         const pick = recommendedPick();
         if (!pick) return rememberAdvice();
         const role = playerRole();
-        const rules = { bans: new Set(bans), owned: ownedChampions() };
         rememberAdvice({
             at: Date.now(),
             role,
@@ -243,9 +286,7 @@ export default function DraftTable() {
             minGames: config.minGames,
             minPickrate: config.minPickrate,
             pickrateHalf: config.pickrateHalf,
-            candidates: filteredSuggestions()
-                .filter((s) => s.role === role && playable(s, rules))
-                .map((s) => s.championKey),
+            candidates: advice().legal.map((s) => s.championKey),
         });
     });
     const tiedWithBest = () => advice().tied;
@@ -635,77 +676,49 @@ export default function DraftTable() {
         getSortedRowModel: getSortedRowModel(),
     });
 
-    function pick(row: Row<Suggestion>) {
+    function pick(s: Suggestion) {
         if (!selection.team) {
             createMustSelectToast();
             return;
         }
 
-        if (bans.includes(row.original.championKey) ||
-            (forMe() && row.original.role === playerRole() &&
-                !ownsChampion(row.original.championKey))) return;
-        pickChampion(
-            selection.team,
-            selection.index,
-            row.original.championKey,
-            row.original.role,
-        );
-
-        document.getElementById("draftTableSearch")?.focus();
+        if (!suggestions().includes(s) || !playable(s, {
+            bans: new Set(bans),
+            owned: forMe() && s.role === playerRole() ? ownedChampions() : undefined,
+        })) return;
+        pickChampion(selection.team, selection.index, s.championKey, s.role);
+        visibleSearch()?.focus();
     }
 
+    // Desktop and mobile can mount two draft views. Scope shortcuts to the
+    // visible one and leave native selects and buttons in charge of their keys.
+    let toolbar!: HTMLDivElement;
+    const visibleSearch = () => toolbar.closest("main")?.querySelector<HTMLInputElement>("#draftTableSearch");
     onMount(() => {
-        const draftTable = document.getElementById("draft-table");
-
         const onKeyDown = (e: KeyboardEvent) => {
-            const activeElement = document.activeElement;
-            if (
-                activeElement?.tagName === "INPUT" &&
-                e.key !== "ArrowUp" &&
-                e.key !== "ArrowDown"
-            ) {
-                return;
-            }
-
-            const selectFirstRow = () => {
-                (
-                    draftTable!.querySelector("tbody tr") as HTMLTableRowElement
-                )?.focus();
-            };
-
+            if (!toolbar.getClientRects().length || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+            const active = document.activeElement;
+            if (active?.closest("select, textarea, [contenteditable=true], [role=dialog]")) return;
+            if (active?.tagName === "INPUT" && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
             if (e.key === "ArrowLeft" || e.key === "h") {
                 e.preventDefault();
                 select("ally");
             } else if (e.key === "ArrowRight" || e.key === "l") {
                 e.preventDefault();
                 select("opponent");
-            } else if (e.key === "ArrowUp" || e.key === "k") {
+            } else if (["ArrowUp", "ArrowDown", "k", "j"].includes(e.key)) {
+                const rows = toolbar.closest("main")?.querySelectorAll<HTMLElement>(
+                    "#draft-table tbody tr[data-index], [data-express-pick]",
+                );
+                if (!rows?.length) return;
                 e.preventDefault();
-                if (!activeElement || activeElement.tagName !== "TR") {
-                    selectFirstRow();
-                    return;
-                }
-                const previous =
-                    activeElement.previousSibling as HTMLTableRowElement;
-                if (previous.tagName === "TR") {
-                    previous.focus();
-                }
-            } else if (e.key === "ArrowDown" || e.key === "j") {
-                e.preventDefault();
-                if (!activeElement || activeElement.tagName !== "TR") {
-                    selectFirstRow();
-                    return;
-                }
-                const next = activeElement.nextSibling as HTMLTableRowElement;
-                if (next.tagName === "TR") {
-                    next.focus();
-                }
+                const current = Array.from(rows).findIndex((el) => el === active);
+                const step = e.key === "ArrowUp" || e.key === "k" ? -1 : 1;
+                rows[current < 0 ? 0 : current + step]?.focus();
             }
         };
         window.addEventListener("keydown", onKeyDown);
-        onCleanup(() => {
-            window.removeEventListener("keydown", onKeyDown);
-        });
+        onCleanup(() => window.removeEventListener("keydown", onKeyDown));
     });
 
     return (
@@ -736,7 +749,23 @@ export default function DraftTable() {
                     </div>
                 )}
             </Show>
-            <div class="mx-3 my-2 rounded-md border border-line bg-surface text-[13px]">
+            <div ref={toolbar} class="flex flex-wrap gap-2 items-center justify-between mb-1 text-[13px]">
+                <div role="group" aria-label="Affichage de la draft" class="inline-flex p-0.5 rounded-lg border border-line bg-surface">
+                    <For each={modes}>
+                        {([id, label]) => (
+                            <button type="button" aria-pressed={visibleMode() === id}
+                                class="px-3 py-1 rounded-md text-ink-2 hover:text-ink aria-pressed:bg-neutral-700 aria-pressed:text-ink transition-colors"
+                                onClick={() => changeMode(id)}>{label}</button>
+                        )}
+                    </For>
+                </div>
+                <Show when={favouriteFilter()}>
+                    <button class="text-ink-2 hover:text-ink" onClick={() => setFavouriteFilter(false)}>
+                        Favoris uniquement ×
+                    </button>
+                </Show>
+            </div>
+            <div class="my-2 rounded-md border border-line bg-surface text-[13px] max-h-[35%] overflow-y-auto shrink-0">
                 <div class="px-3 py-2 flex flex-wrap items-center gap-2">
                     <Show
                         when={recommendedPick()}
@@ -842,23 +871,41 @@ export default function DraftTable() {
                     </div>
                 </Show>
             </div>
-            <Table
-                table={table}
-                onClickRow={pick}
-                rowClassName={(r) =>
-                    cn(
-                        (bans.includes(r.original.championKey) ||
-                            (forMe() && r.original.role === playerRole() &&
-                                !ownsChampion(r.original.championKey))) &&
-                            "opacity-30",
-                        isTiedWithBest(r.original) &&
-                            "shadow-[inset_3px_0_0_var(--color-ink-2)]",
-                        isRecommended(r.original) &&
-                            "bg-raised shadow-[inset_3px_0_0_var(--color-ink)]",
-                    )
-                }
-                id="draft-table"
-            />
+            <Show when={visibleMode() === "table"} fallback={
+                <div class="min-h-0 overflow-y-auto text-[13px] text-ink">
+                    <Show when={choices().length} fallback={
+                        <p class="p-3 text-ink-2">{!selection.team
+                            ? "Sélectionne un emplacement libre pour afficher les choix."
+                            : "Aucun champion disponible. Choisis un rôle libre ou ajuste tes filtres."}</p>
+                    }>
+                        <Show when={visibleMode() === "express"} fallback={
+                            <ChoiceComparison choices={choices()} pick={pick}
+                                keys={compared()} onChange={(a, b) => setCompared([a, b])} />
+                        }>
+                            <ExpressChoices choices={choices()} reason={recommendedPick()?.reason} pick={pick}
+                                compare={(key) => changeMode("compare", key)} />
+                        </Show>
+                    </Show>
+                </div>
+            }>
+                <Table
+                    table={table}
+                    onClickRow={(row) => pick(row.original)}
+                    rowClassName={(r) =>
+                        cn(
+                            (bans.includes(r.original.championKey) ||
+                                (forMe() && r.original.role === playerRole() &&
+                                    !ownsChampion(r.original.championKey))) &&
+                                "opacity-30",
+                            isTiedWithBest(r.original) &&
+                                "shadow-[inset_3px_0_0_var(--color-ink-2)]",
+                            isRecommended(r.original) &&
+                                "bg-raised shadow-[inset_3px_0_0_var(--color-ink)]",
+                        )
+                    }
+                    id="draft-table"
+                />
+            </Show>
             <Dialog
                 open={showAnalysisPick()}
                 onOpenChange={(open) => {
