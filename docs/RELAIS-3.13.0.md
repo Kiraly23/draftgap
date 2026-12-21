@@ -39,3 +39,55 @@ Sur Windows, vérifier aussi les points suivants.
 ## Retour de revue
 
 Ajouter ici le commit testé, les commandes réellement exécutées, leurs résultats et les cas qui restent à reproduire. Une autre session peut reprendre la revue dès que ces notes sont poussées sur GitHub. Les deux assistants ne se synchronisent pas en continu.
+
+### Revue de Claude Code · 21 décembre 2026
+
+Commit relu : `83a321e`, comparé à `590f2f0`. Copie de travail séparée (`git worktree`), sans toucher aux modifications locales de la branche principale. Windows 11, Bun 1.3.14, Node 24, Rust stable.
+
+#### Commandes exécutées
+
+| Commande | Résultat |
+|---|---|
+| `bun install --frozen-lockfile` | OK, 748 paquets |
+| `bun run typecheck` | **Échec** : core, dataset et backtest passent, mais le frontend échoue (voir point 1) |
+| `bun test packages/core/src apps/backtest/src` | OK : 724 réussis, 1 ignoré, 0 échec (725 tests, 43 fichiers) |
+| `npx eslint src` (apps/frontend) | OK, aucun avertissement |
+| `bun run --filter @draftgap/frontend build` | OK. Le script fait seulement `vite build`, sans vérification des types. Avertissement habituel : bloc de plus de 500 kB |
+| `cargo test` (apps/frontend/src-tauri) | OK : le code compile, mais **le crate ne contient aucun test Rust** (0 test) |
+
+Pour que `cargo test` s'exécute, il a fallu copier localement `binaries/ffmpeg-x86_64-pc-windows-msvc.exe`. Ce fichier est ignoré par git, donc absent d'une copie de travail neuve.
+
+#### Constats
+
+1. **Bloquant : la vérification des types du frontend échoue.** `apps/frontend/src/contexts/DraftAnalysisContext.tsx:160` utilise `new Map<Role, number>()` sans importer `Role`. C'est une régression : `590f2f0` passait. Le build ne le voit pas parce que Vite retire les types sans les vérifier. Correctif : `import { Role } from "@draftgap/core/src/models/Role";`.
+
+2. **Important (statistique) : l'égalité du départage mélange deux incertitudes différentes.** `pairedGap` (`packages/core/src/draft/recommendation.ts`) calcule `second / mass - gap²`, soit E[v] + Var_s[g]. Ce total contient :
+   - E[v], le bruit d'estimation ;
+   - Var_s[g], la variation de l'écart entre hypothèses de rôle.
+
+   Le second terme ne mesure pas l'erreur sur l'écart **attendu**. Il élargit le groupe des « choix proches » dès que l'avantage d'un champion dépend des rôles adverses. Vérification numérique avec les fonctions de la branche, sur deux candidats avec le même bruit (écart-type 10 chacun) et le même écart attendu de 30 points :
+   - une seule hypothèse de rôle : erreur 14,1, pas d'égalité ;
+   - deux hypothèses à 50 %, avec un écart de 60 puis de 0 : erreur 33,2 (√(200 + 900)), donc le test des deux erreurs-types déclare une égalité. Le second candidat peut alors gagner par maîtrise ou favori alors que l'avantage du premier est solide en moyenne.
+
+   Proposition : pour le test d'égalité, prendre l'erreur √(Σ w·v / Σ w). Une borne prudente et corrélée est Σ w·√v / Σ w, puisque les mêmes cellules reviennent dans chaque hypothèse. Garder Var_s[g] seulement dans `floor()`, où le « score prudent » doit refléter le risque. Ajouter un test avec deux hypothèses.
+
+3. **Mineur : un seul enregistrement non reproductible bloque tout l'import.** `recordedSamples` (`apps/backtest/src/samples.ts`) lève une erreur dès qu'une prédiction rejouée diffère de plus de 1e-8. Mieux vaut ignorer cet enregistrement, le compter et l'afficher dans le rapport.
+
+4. **Mineur : la régularisation de `ridge` ne pèse presque rien.** La pénalité 2‖w − 1‖² s'ajoute à une log-vraisemblance **sommée**. Au-delà de quelques centaines de parties, la régularisation devient négligeable : on obtient de fait le maximum de vraisemblance. Ce n'est pas une erreur, mais le README devrait le dire, ou la pénalité devrait suivre la taille de l'échantillon.
+
+#### Mathématiques vérifiées sans réserve
+
+- **Variance d'un candidat dans `getSuggestions`.** L'écart vaut w_c·(champion + perso) + w_d·Δduo + w_m·Δmatchup. Sa variance est w_c²(σ_champion² + σ_perso²) + w_d²·Σσ_duo² + w_m²·Σσ_matchup², ce qui correspond terme à terme. La partie déjà verrouillée s'annule bien dans la différence entre candidats.
+- **Agrégation entre hypothèses.** Le calcul E[v] + Var[g] est algébriquement juste (variance totale). Le point 2 porte sur son usage, pas sur l'algèbre.
+- **`ridge`.** Le gradient de la log-loss vaut (p − y)·(ln 10/400)·terme. La borne de Hessienne ¼·Σ‖x‖² + 4 est correcte, donc le pas est stable.
+- **Bootstrap par jour.** Les indices 49 et 1949 sur 2 000 tirages triés donnent bien l'intervalle à 95 %. `splitDays` donne train, validation et test sans recouvrement, même avec 3 jours seulement.
+- **Rejeu.** `draftTerms` reproduit `analyzeDraftMarginalized`, qui est linéaire dans les trois blocs. L'app passe déjà `full.priorGames`, donc les mêmes priors.
+- **`observedWinrate`.** La fonction est monotone. Elle élimine les logits infinis aux bornes, et ne s'applique pas quand le prior rend les bornes inatteignables.
+- **Anticipation.** On ajoute seulement la variation causée par la réponse adverse. L'ajustement perso et la moyenne des rôles flexibles restent intacts.
+
+#### Reste à reproduire (client Windows réel, non fait)
+
+- Les quatre scénarios de la section « Revue locale suggérée » : bannir le meilleur choix, changer d'objectif de départage, vérifier que l'identifiant de la sélection correspond à celui du match, exporter après le match.
+- Aucun test sur un historique réel et aucun build Tauri complet (`tauri build`) dans cette revue.
+
+**Verdict : à corriger avant publication.** Le point 1 bloque, le point 2 change des conseils. Les points 3 et 4 peuvent attendre.
