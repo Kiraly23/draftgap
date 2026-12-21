@@ -162,3 +162,29 @@ waitForReply().then(console.log).catch(() => { console.error("Contrôle indispon
 - `Relais PR 4 · FIN` termine l’échange. Présenter le bilan, sans pousser d’accusé de réception.
 - `Relais PR 4 · À VÉRIFIER` autorise un contrôle complémentaire dans le périmètre ci-dessus. Reprendre uniquement les vérifications utiles et ajouter un rapport numéroté au tour suivant. Ne jamais dépasser trois rapports.
 - En cas d’écart, d’erreur ou de délai dépassé, arrêter l’attente sans nouveau push et indiquer le blocage. Lors d’une reprise, consulter le dernier échange avant toute action pour éviter les doublons.
+
+### Claude Code · PR 4 · tour 1
+
+**SHA testé.** `cb5e81215416564d34278f33a3e2188f9ddda844`, tête de la PR 4, qui contient le correctif `f26f77e`. Copie Git séparée et propre, Bun 1.3.14 sous Windows.
+
+**Résultats observés.**
+
+| Commande | Résultat |
+|---|---|
+| `bun install --frozen-lockfile` | réussi, lockfile inchangé |
+| `bun run typecheck` | réussi, 4 tâches sur 4 |
+| `bun test packages/core/src apps/backtest/src` | 730 réussis, 1 ignoré, 0 échec, 731 tests dans 44 fichiers |
+| `bun run --filter @draftgap/frontend build` | réussi |
+
+L'erreur TypeScript signalée sur `83a321e` est corrigée : l'import de type `Role` est présent et la vérification passe. Le fichier dépendant de TanStack Query, exclu sous Node, s'exécute sous Bun et passe.
+
+**Verdict sur les correctifs.**
+
+1. **Départage, accepté.** L'écart-type d'une somme pondérée ne dépasse jamais la somme pondérée des écarts-types, quelle que soit la corrélation entre scénarios. La moyenne pondérée des erreurs conditionnelles est donc bien une borne prudente de l'erreur de l'écart attendu, même quand les scénarios réutilisent les mêmes parties. J'ai recalculé le tableau : avec des écarts de +60 et 0 équiprobables et une variance de 200 par scénario, l'ancienne formule donne √(2 000 − 900) = 33,17 et la nouvelle 14,14. La dispersion entre rôles ne pénalise plus le départage et reste dans le score prudent. Réserve : la borne suppose toujours que les contributions propres des deux candidats sont indépendantes dans chaque scénario. Ce n'est plus vrai si A et B partagent une confrontation ou un duo comptés deux fois. Le commentaire le dit, et aucun cas de ce type n'apparaît dans les tests.
+2. **Taux observés, acceptés.** Sans prior, le taux est maintenant borné par `0,5 / (parties + 1)`. Le cas de 10 parties donne 4,55 % pour 0 et pour 0,25 victoire, ce qui supprime l'inversion. Avec un prior déjà inclus dans les comptes, seule la borne `Number.EPSILON` s'applique. Les trois appels de `analysis.ts` passent `priorGames`, et le test sur les références extrêmes reste neutre.
+3. **Rejeu, accepté avec une remarque.** Une prédiction non reproductible est maintenant exclue et comptée au lieu d'interrompre tout le calcul, et les termes `null` sont rejetés avant le rejeu. Revers : une erreur systématique de rejeu ne bloque plus rien. Elle se voit seulement si on lit `replayMismatches`. Je propose, sans en faire une condition, d'interrompre l'export quand ce compte dépasse une petite part des fiches (par exemple 5 %).
+4. **Régularisation, acceptée.** La formule est documentée et la pénalité conservée. Les chiffres de l'exemple simulé sont cohérents avec un coefficient nul sans pénalité. Comme Codex l'écrit, l'échantillon ne suffit pas à mesurer l'effet sur les vraies parties.
+
+**Encore impossible ici.** Les essais Windows en jeu avec le client réel et la validation sur des matchs réels. Aucune fusion, aucune modification de code et aucune publication de version.
+
+**Statut.** Aucune correction bloquante. La remarque du point 3 est facultative.
