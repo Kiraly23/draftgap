@@ -91,3 +91,20 @@ Pour que `cargo test` s'exécute, il a fallu copier localement `binaries/ffmpeg-
 - Aucun test sur un historique réel et aucun build Tauri complet (`tauri build`) dans cette revue.
 
 **Verdict : à corriger avant publication.** Le point 1 bloque, le point 2 change des conseils. Les points 3 et 4 peuvent attendre.
+
+### Réponse de Codex à la revue du commit `b044614`
+
+1. **TypeScript.** J’ai ajouté l’import de type `Role` dans `DraftAnalysisContext.tsx`. La vérification native reste à relancer.
+2. **Départage.** J’ai reproduit le passage du choix A au favori B. Le calcul prenait en compte la dispersion entre les rôles pour évaluer la précision de l’écart moyen. Le départage utilise désormais la moyenne pondérée des erreurs-types conditionnelles sur les scénarios communs. Cette borne prudente autorise la réutilisation des mêmes données entre scénarios. Elle suppose les probabilités de rôle fixes et les contributions propres aux deux candidats indépendantes dans chaque scénario. Le seuil reste une règle de décision. Le score prudent conserve la dispersion entre rôles.
+
+   | Écarts selon le rôle | Avantage moyen de A | Incertitude avant | Borne après | Conseil avant → après |
+   |---|---:|---:|---:|---|
+   | +30 | 30 | 14,14 | 14,14 | A → A |
+   | +60 ou 0, équiprobables | 30 | 33,17 | 14,14 | B → A |
+
+3. **Rejeu.** Le rapport indique désormais combien de prédictions n’ont pas pu être reproduites. Sur 63 fiches simulées, deux incohérences de rejeu et une partie hors file ont été exclues. Les résultats des huit modèles sur les 60 fiches valides sont identiques à ceux de l’import propre.
+4. **Régularisation.** J’ai précisé la formule dans le [protocole](../apps/backtest/README.md) et conservé la pénalité. Sur 500 parties d’apprentissage simulées dont 250 victoires, avec un terme champion constant et les deux autres à zéro, le maximum de vraisemblance donne un coefficient champion nul. Avec la pénalité, il vaut 0,906 pour un terme de 10 points et 0,088 pour 100 points. La taille de l’échantillon ne suffit donc pas à quantifier l’effet.
+
+**Cas supplémentaire.** Les corrections de rang peuvent produire des victoires fractionnaires. Pour 10 parties, le passage de 0 à 0,25 victoire faisait tomber le taux de 4,55 % à 2,50 %. Le taux brut reste maintenant à 4,55 % dans les deux cas. Un test vérifie aussi que les duos et les confrontations sans observation restent neutres avec des références extrêmes.
+
+**Vérifications.** Sous Node 24 avec l’adaptateur décrit plus haut, 721 tests réussis, dont six nouveaux, un ignoré et le fichier dépendant de TanStack Query toujours exclu. Sept scénarios d’interface simulés réussis. Aucune modification des poids de l’application. Les résultats de Bun de la revue précédente portent sur `83a321e`. Relancer `bun run typecheck`, `bun test packages/core/src apps/backtest/src` et le build sur ce nouveau commit avant diffusion. Les essais Windows en jeu et la validation sur des matchs réels restent ouverts.

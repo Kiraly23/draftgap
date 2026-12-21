@@ -2,6 +2,7 @@ import { isDraftRecord, MIN_GAME_SECONDS, MODEL_VERSION } from "@draftgap/core/s
 import { ROLES, type Role } from "@draftgap/core/src/models/Role";
 import { singleTeamComp } from "@draftgap/core/src/draft/team-comp";
 import { draftTerms, predict, type Sample } from "@draftgap/core/src/backtest/temporal";
+import type { TermWeights } from "@draftgap/core/src/draft/analysis";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import type { RiskLevel } from "@draftgap/core/src/risk/risk-level";
 import { RANKED_SOLO_QUEUE, type DatedDraft } from "./riot";
@@ -18,10 +19,16 @@ function patchNumber(version: string) {
     return version.match(/^\d+\.\d+(?=\.|$)/)?.[0];
 }
 
+function finiteTerms(values: TermWeights) {
+    return Number.isFinite(values.champion) && Number.isFinite(values.duo) &&
+        Number.isFinite(values.matchup);
+}
+
 /** Exported predictions use the player's perspective. Never concatenate them
  * with the blue-side samples reconstructed from Riot's post-game positions. */
 export function recordedSamples(input: unknown[], cohort: Cohort) {
     const samples: Sample[] = [];
+    let replayMismatches = 0;
     for (const r of input) {
         if (!isDraftRecord(r) || r.void || typeof r.win !== "boolean" ||
             r.queueId !== RANKED_SOLO_QUEUE || r.ignoreChampionWinrates ||
@@ -31,12 +38,17 @@ export function recordedSamples(input: unknown[], cohort: Cohort) {
             !m.terms || !m.weights || !m.patch ||
             !(Date.parse(m.patchDataAt) <= r.recordedAt) ||
             !(Date.parse(m.fullDataAt) <= r.recordedAt)) continue;
-        const replay = predict(m.terms, m.weights);
-        if (!Number.isFinite(replay) || Math.abs(replay - r.winrate) > 1e-8)
-            throw new Error("Recorded terms do not reproduce the original prediction");
+        // JSON nulls can silently become zero in a product. Check before replay.
+        const replay = finiteTerms(m.terms) && finiteTerms(m.weights)
+            ? predict(m.terms, m.weights)
+            : NaN;
+        if (!Number.isFinite(replay) || Math.abs(replay - r.winrate) > 1e-8) {
+            replayMismatches++;
+            continue;
+        }
         samples.push({ id: String(r.gameId), at: r.recordedAt, won: r.win, terms: m.terms });
     }
-    return samples;
+    return { samples, replayMismatches };
 }
 
 function asComp(team: DatedDraft["allyTeam"], source: Archive) {

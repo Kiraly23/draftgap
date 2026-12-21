@@ -12,6 +12,7 @@ import { getTeamDamageDistribution } from "@draftgap/core/src/damage-distributio
 import { analyzeDraftMarginalized } from "@draftgap/core/src/draft/analysis";
 import { topTeamComps } from "@draftgap/core/src/draft/team-comp";
 import { analyzeTeamShape } from "@draftgap/core/src/draft/team-shape";
+import type { Role } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
 import { PickData } from "@draftgap/core/src/models/dataset/PickData";
 import predictRoles, {

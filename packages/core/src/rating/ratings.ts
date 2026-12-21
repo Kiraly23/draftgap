@@ -1,11 +1,17 @@
-/** Empty cells carry no signal. Use half a win and a loss at the
- * boundaries only, so a first win or loss cannot yield an infinite logit. */
-export function observedWinrate({ wins, games }: { wins: number; games: number }) {
+/** Rank corrections and averaging both sides can produce fractional counts.
+ * Clamp raw rates to the same bounds as a winless or undefeated record.
+ * If the counts already include a prior, only guard against logit singularities.
+ */
+export function observedWinrate(
+    { wins, games }: { wins: number; games: number },
+    priorGames = 0,
+) {
     if (!Number.isFinite(games) || !Number.isFinite(wins) || games <= 0)
         return 0.5;
-    if (wins <= 0) return 0.5 / (games + 1);
-    if (wins >= games) return 1 - 0.5 / (games + 1);
-    return wins / games;
+    const limit = priorGames > 0
+        ? Number.EPSILON
+        : Math.max(Number.EPSILON, 0.5 / (games + 1));
+    return Math.max(limit, Math.min(1 - limit, wins / games));
 }
 
 export function ratingToWinrate(d: number) {

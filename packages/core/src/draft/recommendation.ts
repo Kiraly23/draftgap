@@ -27,24 +27,25 @@ export function playable(
 /**
  * Compare on the additive rating scale. A locked ally is the same random
  * variable on both sides. Only the two candidates' own terms contribute
- * sampling noise. Remaining candidate terms are assumed independent.
+ * sampling noise. Remaining candidate terms are assumed independent within
+ * each scenario. With fixed role probabilities, the weighted mean of the
+ * conditional standard errors bounds the error of the expected gap even
+ * when scenarios reuse the same data. Role dispersion belongs in floor().
  */
 export function pairedGap(a: Suggestion, b: Suggestion) {
     if (a.role !== b.role || !a.effects || !b.effects) return;
     let mass = 0;
-    let first = 0;
-    let second = 0;
+    let weightedGap = 0;
+    let weightedError = 0;
     for (const x of a.effects) {
         const y = b.effects.find((v) => v.scenario === x.scenario);
         if (!y || x.weight <= 0) continue;
-        const gap = x.rating - y.rating;
         mass += x.weight;
-        first += x.weight * gap;
-        second += x.weight * (gap ** 2 + x.variance + y.variance);
+        weightedGap += x.weight * (x.rating - y.rating);
+        weightedError += x.weight * Math.sqrt(x.variance + y.variance);
     }
     if (!mass) return;
-    const gap = first / mass;
-    return { gap, error: Math.sqrt(Math.max(0, second / mass - gap ** 2)) };
+    return { gap: weightedGap / mass, error: weightedError / mass };
 }
 
 function floor(pick: Suggestion) {

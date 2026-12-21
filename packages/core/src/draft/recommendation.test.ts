@@ -3,7 +3,7 @@ import { Role, ROLES } from "../models/Role";
 import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
 import { type Dataset, removeRankBias } from "../models/dataset/Dataset";
 import type { ChampionData } from "../models/dataset/ChampionData";
-import { analyzeDraft, analyzeDuo, type AnalyzeDraftConfig } from "./analysis";
+import { analyzeDraft, analyzeDuo, analyzeMatchup, type AnalyzeDraftConfig } from "./analysis";
 import { getSuggestions, neutralConfig, type Suggestion } from "./suggestions";
 import { anticipateEnemyResponse } from "./anticipation";
 import { pairedGap, recommend, type PickRules } from "./recommendation";
@@ -90,7 +90,40 @@ describe("draft advice", () => {
         ];
         const delta = pairedGap(a, b)!;
         expect(delta.gap).toBeCloseTo(2, 8);
-        expect(delta.error).toBeCloseTo(Math.sqrt(6), 8);
+        expect(delta.error).toBeCloseTo(2, 8);
+    });
+
+    it("does not turn a clear mean advantage into a tie when roles are uncertain", () => {
+        const [a, b] = top(fixture().data);
+        const effects = (values: number[]) => values.map((rating, scenario) => ({
+            scenario, weight: 1 / values.length, variance: 100, rating,
+        }));
+        a.draftResult.totalRating = 30;
+        b.draftResult.totalRating = 0;
+        for (const ratings of [[30], [60, 0]]) {
+            a.effects = effects(ratings);
+            b.effects = effects(ratings.map(() => 0));
+            const delta = pairedGap(a, b)!;
+            expect(delta.gap).toBe(30);
+            expect(delta.error).toBeCloseTo(Math.sqrt(200), 8);
+            const advice = recommend([a, b], { ...rules, favourite: (key) => key === "B" });
+            expect(advice.pick?.suggestion.championKey).toBe("A");
+            expect(advice.tied.size).toBe(1);
+        }
+    });
+
+    it("keeps role risk in the prudent score for close contenders", () => {
+        const [a, b] = top(fixture().data);
+        a.draftResult.totalRating = 1;
+        b.draftResult.totalRating = 0;
+        a.effects = [
+            { scenario: 0, weight: 0.75, rating: 5, variance: 1 },
+            { scenario: 1, weight: 0.25, rating: -11, variance: 9 },
+        ];
+        b.effects = a.effects.map((e) => ({ ...e, rating: 0, variance: 0 }));
+        expect(pairedGap(a, b)!.error).toBeCloseTo(1.5, 8);
+        expect(pick([a, b], { objective: "solid" })).toBe("B");
+        expect(pick([a, b], { objective: "familiar" })).toBe("A");
     });
 
     it("keeps personal adjustments off other players and through a neutral response", () => {
@@ -123,5 +156,16 @@ describe("draft advice", () => {
             expect(analyzeDuo(data, 0, "A", 4, "X", 3700).wins).toBe(0);
             expect(data.championData.X.statsByRole[1].wins).toBe(0);
         }
+    });
+
+    it("keeps unobserved synergies and matchups neutral even with extreme priors", () => {
+        const { data, add } = fixture();
+        add("D", Role.Top, 100, 0);
+        add("E", Role.Jungle, 100, 0);
+        add("F", Role.Top, 100, 100);
+        expect(analyzeDuo(data, Role.Top, "D", Role.Jungle, "E", 3700).rating)
+            .toBeCloseTo(0, 8);
+        expect(analyzeMatchup(data, Role.Top, "D", Role.Top, "F", 590).rating)
+            .toBeCloseTo(0, 8);
     });
 });

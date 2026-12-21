@@ -65,19 +65,38 @@ describe("dated samples", () => {
         expect(sampleFromArchive(draft, src, cohort)).toBeUndefined();
     });
 
-    it("verifies the frozen terms, cohort and dates before fitting", () => {
+    function frozenRecord() {
         const date = new Date(t - 50).toISOString();
         const model = {
             version: MODEL_VERSION, bracket: cohort.bracket, patch: "16.24.1",
             patchDataAt: date, fullDataAt: date, weights: DEFAULT_TERM_WEIGHTS,
             terms: { champion: 0, duo: 0, matchup: 0 },
         };
-        const r = {
-            model, gameId: 123, recordedAt: t, winrate: 0.5, winrateStdError: 0.01,
+        return {
+            model, gameId: 1, recordedAt: t, winrate: 0.5, winrateStdError: 0.01,
             ally: [], enemy: [], queueId: 420, riskLevel: "medium", win: true,
         };
+    }
+
+    it("verifies the frozen terms, cohort and dates before fitting", () => {
+        const r = frozenRecord();
         const input = [r, { ...r, recordedAt: t - 100 }, { ...r, queueId: 440 }, { ...r, model: undefined }];
-        expect(recordedSamples(input, cohort)).toHaveLength(1);
-        expect(() => recordedSamples([{ ...r, winrate: 0.7 }], cohort)).toThrow();
+        const { samples, replayMismatches } = recordedSamples(input, cohort);
+        expect(samples).toHaveLength(1);
+        expect(replayMismatches).toBe(0);
+    });
+
+    it("counts failed replays without dropping the surrounding valid matches", () => {
+        const r = frozenRecord();
+        const { model } = r;
+        const result = recordedSamples([
+            r,
+            { ...r, gameId: 2, winrate: 0.7 },
+            { ...r, gameId: 3, model: { ...model, terms: { ...model.terms, duo: null } } },
+            { ...r, gameId: 4, winrate: 0.7, queueId: 440 },
+            { ...r, gameId: 5, winrate: 0.5 + 1e-10 },
+        ], cohort);
+        expect(result.samples.map((s) => s.id)).toEqual(["1", "5"]);
+        expect(result.replayMismatches).toBe(2);
     });
 });

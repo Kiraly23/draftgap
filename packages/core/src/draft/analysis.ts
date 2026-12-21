@@ -307,7 +307,7 @@ export function analyzeChampion(
         },
     );
 
-    const winrate = observedWinrate(stats);
+    const winrate = observedWinrate(stats, priorGames);
     const rating = winrateToRating(winrate);
 
     return {
@@ -378,7 +378,7 @@ export function analyzeDuo(
         wins: priorGames * expectedWinrate,
         games: priorGames,
     });
-    const winrate = observedWinrate(adjustedStats);
+    const winrate = observedWinrate(adjustedStats, priorGames);
 
     const actualRating = winrateToRating(winrate);
     const rating = actualRating - expectedRating;
@@ -515,7 +515,7 @@ export function analyzeMatchup(
             games: priorGames,
         },
     );
-    const winrate = observedWinrate(adjustedStats);
+    const winrate = observedWinrate(adjustedStats, priorGames);
 
     const actualRating = winrateToRating(winrate);
     const rating = actualRating - expectedRating;

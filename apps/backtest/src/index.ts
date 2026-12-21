@@ -131,16 +131,19 @@ async function run() {
     const path = records ?? arg("drafts", "drafts.json")!;
     const input: unknown = await Bun.file(path).json();
     if (!Array.isArray(input)) throw new Error("Expected an array of games");
-    const samples = records
+    const { samples, replayMismatches } = records
         ? recordedSamples(input, options)
-        : await replay(input, options);
+        : { samples: await replay(input, options), replayMismatches: undefined };
     console.error(`Eligible: ${samples.length}/${input.length}, excluded: ${input.length - samples.length}`);
+    if (replayMismatches)
+        console.error(`Excluded predictions that could not be reproduced: ${replayMismatches}`);
     if (samples.length < 500)
         console.error("Exploratory results only. Do not copy fitted weights into the app.");
     console.log(JSON.stringify({
         perspective: records ? "local player, frozen prediction" : "blue, final positions",
         ...options,
         excluded: input.length - samples.length,
+        replayMismatches,
         ...evaluateChronologically(samples),
     }, null, 2));
 }
