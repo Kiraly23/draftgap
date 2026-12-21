@@ -1,5 +1,39 @@
 import { LcuGame } from "../focus/lcu-games";
 import { RiskLevel } from "../risk/risk-level";
+import type { TermWeights } from "./analysis";
+import type { TieBreak } from "../models/user/Config";
+import type { PriorGames } from "../risk/risk-level";
+import type { Role } from "../models/Role";
+
+export const MODEL_VERSION = "3.13.0";
+
+export type PickSnapshot = {
+    at: number;
+    role: Role;
+    objective: TieBreak;
+    advised: string;
+    candidates: string[];
+    personal: boolean;
+    minGames: number;
+    minPickrate: number;
+    pickrateHalf: number;
+};
+
+type RecordedRoles = { probability: number; picks: [Role, string][] }[];
+
+export type RecordedModel = {
+    version: string;
+    patch: string;
+    bracket: string;
+    patchDataAt: string;
+    fullDataAt: string;
+    priors: PriorGames;
+    weights: TermWeights;
+    terms: TermWeights;
+    roles: { ally: RecordedRoles; enemy: RecordedRoles };
+    chosen: string;
+    pick?: PickSnapshot;
+};
 
 /** Below this, a game was a remake: it says nothing about the draft. */
 export const MIN_GAME_SECONDS = 5 * 60;
@@ -37,6 +71,7 @@ export const VERDICT_STD_ERRORS = 2;
 /** A draft as the app read it when the game started. */
 export type DraftRecord = {
     gameId: number;
+    model?: RecordedModel;
     /** Milliseconds. */
     recordedAt: number;
     /** Your side's predicted winrate and its uncertainty, 0 to 1. */
@@ -75,7 +110,7 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
         isNumber(r.winrate) &&
         r.winrate >= 0 &&
         r.winrate <= 1 &&
-        isNumber(r.winrateStdError) &&
+        isNumber(r.winrateStdError) && r.winrateStdError >= 0 &&
         isStrings(r.ally) &&
         isStrings(r.enemy) &&
         (r.queueId === undefined || isNumber(r.queueId)) &&
@@ -247,4 +282,24 @@ export function calibrationOf(
             };
         }),
     };
+}
+
+
+/** Keep the local account key out of the exported file. */
+export function exportRecords(records: DraftRecord[], puuid: string) {
+    return records
+        .filter((r) => puuid && r.puuid === puuid && !r.void && r.win !== undefined)
+        .map((r) => ({
+            gameId: r.gameId,
+            recordedAt: r.recordedAt,
+            queueId: r.queueId,
+            ally: r.ally,
+            enemy: r.enemy,
+            winrate: r.winrate,
+            winrateStdError: r.winrateStdError,
+            riskLevel: r.riskLevel,
+            ignoreChampionWinrates: r.ignoreChampionWinrates,
+            model: r.model,
+            win: r.win,
+        }));
 }

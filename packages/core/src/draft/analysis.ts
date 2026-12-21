@@ -1,7 +1,7 @@
 import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
 import { Dataset } from "../models/dataset/Dataset";
 import { Role } from "../models/Role";
-import { winrateToRating, ratingToWinrate } from "../rating/ratings";
+import { observedWinrate, winrateToRating, ratingToWinrate } from "../rating/ratings";
 import {
     ratingStandardError,
     ratingErrorToWinrateError,
@@ -80,6 +80,8 @@ export interface AnalyzeDraftConfig {
      * question is how *you* would do on it, not how your locked-in teammates do.
      */
     personalStats?: PersonalStats;
+    /** In the live table only the local role receives player adjustments. */
+    playerRole?: Role;
 }
 
 export const resolveWeights = (config: AnalyzeDraftConfig): TermWeights => ({
@@ -283,44 +285,29 @@ export function analyzeChampion(
 ) {
     // Get stats for this patch
     const championData = dataset.championData[championKey];
-    const roleData = championData.statsByRole[role];
+    const roleData = championData?.statsByRole[role] ?? defaultChampionRoleData();
 
-    if (championData.attributes?.changedThisPatch) {
+    if (championData?.attributes?.changedThisPatch) {
         priorGames *= CHANGED_CHAMPION_PRIOR_SCALE;
     }
 
     // Get stats for the full dataset (30days)
-    const fullChampionData = fullDataset.championData[championKey] ?? {
-        ...championData,
-        statsByRole: {
-            0: defaultChampionRoleData(),
-            1: defaultChampionRoleData(),
-            2: defaultChampionRoleData(),
-            3: defaultChampionRoleData(),
-            4: defaultChampionRoleData(),
-        },
-    };
-    const fullChampionRoleData = fullChampionData.statsByRole[role];
-    const fullChampionRoleWinrate =
-        fullChampionRoleData.games === 0
-            ? 0.5
-            : fullChampionRoleData.wins / fullChampionRoleData.games;
+    const fullChampionRoleData = getStats(fullDataset, championKey, role);
+    const fullChampionRoleWinrate = observedWinrate(fullChampionRoleData);
 
     const stats = addStats(
         {
             wins: roleData.wins,
             games: roleData.games,
         },
-        // Scale prior stats by winrate of expected rating, as we expect the champion to have a similar winrate to the expected rating
-        // We estimate the expected rating to be the rank winrate
+        // Anchor this patch to the champion's longer history in the same role.
         {
             wins: priorGames * fullChampionRoleWinrate,
             games: priorGames,
         },
-        // TOOD: if 30 days has no games, add other prior games
     );
 
-    const winrate = stats.wins / stats.games;
+    const winrate = observedWinrate(stats, priorGames);
     const rating = winrateToRating(winrate);
 
     return {
@@ -365,14 +352,8 @@ export function analyzeDuo(
     const roleStats = getStats(dataset, championKeyA, roleA);
     const champion2RoleStats = getStats(dataset, championKeyB, roleB);
     const expectedRating =
-        winrateToRating(
-            roleStats.games === 0 ? 0.5 : roleStats.wins / roleStats.games,
-        ) +
-        winrateToRating(
-            champion2RoleStats.games === 0
-                ? 0.5
-                : champion2RoleStats.wins / champion2RoleStats.games,
-        );
+        winrateToRating(observedWinrate(roleStats)) +
+        winrateToRating(observedWinrate(champion2RoleStats));
     const expectedWinrate = ratingToWinrate(expectedRating);
 
     const duoStats = getStats(
@@ -397,7 +378,7 @@ export function analyzeDuo(
         wins: priorGames * expectedWinrate,
         games: priorGames,
     });
-    const winrate = adjustedStats.wins / adjustedStats.games;
+    const winrate = observedWinrate(adjustedStats, priorGames);
 
     const actualRating = winrateToRating(winrate);
     const rating = actualRating - expectedRating;
@@ -410,7 +391,7 @@ export function analyzeDuo(
         rating,
         wins:
             ratingToWinrate(
-                winrateToRating(combinedStats.wins / combinedStats.games) -
+                winrateToRating(observedWinrate(combinedStats)) -
                     expectedRating,
             ) * combinedStats.games,
         games: combinedStats.games,
@@ -499,14 +480,8 @@ export function analyzeMatchup(
     const enemyRoleStats = getStats(dataset, enemyChampionKey, enemyRole);
 
     const expectedRating =
-        winrateToRating(
-            roleStats.games === 0 ? 0.5 : roleStats.wins / roleStats.games,
-        ) -
-        winrateToRating(
-            enemyRoleStats.games === 0
-                ? 0.5
-                : enemyRoleStats.wins / enemyRoleStats.games,
-        );
+        winrateToRating(observedWinrate(roleStats)) -
+        winrateToRating(observedWinrate(enemyRoleStats));
     const expectedWinrate = ratingToWinrate(expectedRating);
 
     const matchupStats = getStats(
@@ -540,7 +515,7 @@ export function analyzeMatchup(
             games: priorGames,
         },
     );
-    const winrate = adjustedStats.wins / adjustedStats.games;
+    const winrate = observedWinrate(adjustedStats, priorGames);
 
     const actualRating = winrateToRating(winrate);
     const rating = actualRating - expectedRating;
@@ -552,7 +527,7 @@ export function analyzeMatchup(
         championKeyB: enemyChampionKey,
         rating,
         wins:
-            ratingToWinrate(winrateToRating(wins / games) - expectedRating) *
+            ratingToWinrate(winrateToRating(observedWinrate({ wins, games })) - expectedRating) *
             games,
         games,
         ratingStdError: ratingStandardError(games, priorGames, winrate),

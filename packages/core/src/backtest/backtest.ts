@@ -25,7 +25,7 @@ const toMap = (team: Partial<Record<Role, string>>) => {
 };
 
 /**
- * Score the model against games it has never seen.
+ * Score a set of games. The caller must enforce historical availability.
  *
  * The datasets must cover the patch the games were played on: scoring old
  * drafts with today's winrates measures patch drift, not the model.
@@ -42,7 +42,7 @@ export function backtest(
             synergyMatchupDataset,
             toMap(draft.allyTeam),
             toMap(draft.enemyTeam),
-            config,
+            { ...config, priorGames: config.priorGames ?? synergyMatchupDataset.priorGames },
         ).winrate,
         won: draft.allyWon,
     }));
@@ -51,7 +51,8 @@ export function backtest(
 }
 
 /**
- * Fit one coefficient per block of terms.
+ * Fit one coefficient per block of terms. Training scores only.
+ * Use evaluateChronologically for model selection and reporting.
  *
  * This is the point of the harness: champion, duo and matchup effects are each
  * summed as if independent, and how much that overstates them differs by block

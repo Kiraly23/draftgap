@@ -1,8 +1,8 @@
 import { Role } from "../models/Role";
 import { Dataset } from "../models/dataset/Dataset";
 import { ratingToWinrate } from "../rating/ratings";
-import { AnalyzeDraftConfig } from "./analysis";
-import { getSuggestions, Suggestion } from "./suggestions";
+import { AnalyzeDraftConfig, analyzeDraft } from "./analysis";
+import { getSuggestions, neutralConfig, Suggestion } from "./suggestions";
 
 export type AnticipationOptions = {
     /** How many of your own suggestions to re-evaluate. */
@@ -68,6 +68,8 @@ export function anticipateEnemyResponse(
     for (let i = 0; i < suggestions.length && budget > 0; i++) {
         const suggestion = suggestions[i];
         if (eligible && !eligible(suggestion)) continue;
+        if (banned.has(suggestion.championKey) || allyComp.has(suggestion.role))
+            continue;
         budget--;
 
         const allyAfterPick = new Map(allyComp);
@@ -80,7 +82,7 @@ export function anticipateEnemyResponse(
             synergyMatchupDataset,
             enemyComp,
             allyAfterPick,
-            { ...config, personalStats: undefined, pickrateHalf: 0 },
+            neutralConfig(config),
         ).filter((response) => !banned.has(response.championKey));
         if (responses.length === 0) continue;
 
@@ -89,7 +91,15 @@ export function anticipateEnemyResponse(
             considered.reduce((sum, r) => sum + r.draftResult.totalRating, 0) /
             considered.length;
 
-        anticipatedByIndex.set(i, ratingToWinrate(-meanEnemyRating));
+        // Apply only the change caused by the reply. A neutral enemy pick
+        // must leave the player's original adjustment and flex average intact.
+        const beforeReply = analyzeDraft(
+            dataset, synergyMatchupDataset, allyAfterPick, enemyComp, config,
+        ).totalRating;
+        const change = -meanEnemyRating - beforeReply;
+        anticipatedByIndex.set(
+            i, ratingToWinrate(suggestion.draftResult.totalRating + change),
+        );
     }
 
     return suggestions.map((suggestion, i) => {

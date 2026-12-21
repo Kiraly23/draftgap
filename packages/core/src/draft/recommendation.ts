@@ -1,0 +1,114 @@
+import type { Role } from "../models/Role";
+import type { TieBreak } from "../models/user/Config";
+import type { Suggestion } from "./suggestions";
+
+export type PickRules = {
+    bans: ReadonlySet<string>;
+    /** Omit for another player or when the client has no inventory. */
+    owned?: ReadonlySet<string>;
+    playerRole?: Role;
+    objective: TieBreak;
+    favourite: (key: string, role: Role) => boolean;
+    mastery: (key: string) => number;
+};
+
+export function playable(
+    pick: Suggestion,
+    { bans, owned }: Pick<PickRules, "bans" | "owned">,
+) {
+    return !bans.has(pick.championKey) &&
+        (!owned?.size || owned.has(pick.championKey)) &&
+        Number.isFinite(pick.draftResult.totalRating) &&
+        Number.isFinite(pick.draftResult.ratingStdError) &&
+        Number.isFinite(pick.draftResult.winrate) &&
+        pick.draftResult.winrate >= 0 && pick.draftResult.winrate <= 1;
+}
+
+/**
+ * Compare on the additive rating scale. A locked ally is the same random
+ * variable on both sides. Only the two candidates' own terms contribute
+ * sampling noise. Remaining candidate terms are assumed independent within
+ * each scenario. With fixed role probabilities, the weighted mean of the
+ * conditional standard errors bounds the error of the expected gap even
+ * when scenarios reuse the same data. Role dispersion belongs in floor().
+ */
+export function pairedGap(a: Suggestion, b: Suggestion) {
+    if (a.role !== b.role || !a.effects || !b.effects) return;
+    let mass = 0;
+    let weightedGap = 0;
+    let weightedError = 0;
+    for (const x of a.effects) {
+        const y = b.effects.find((v) => v.scenario === x.scenario);
+        if (!y || x.weight <= 0) continue;
+        mass += x.weight;
+        weightedGap += x.weight * (x.rating - y.rating);
+        weightedError += x.weight * Math.sqrt(x.variance + y.variance);
+    }
+    if (!mass) return;
+    return { gap: weightedGap / mass, error: weightedError / mass };
+}
+
+function floor(pick: Suggestion) {
+    const effects = pick.effects;
+    if (!effects?.length)
+        return pick.draftResult.totalRating - pick.draftResult.ratingStdError;
+
+    const mass = effects.reduce((s, e) => s + e.weight, 0);
+    const mean = effects.reduce((s, e) => s + e.weight * e.rating, 0) / mass;
+    const variance = effects.reduce(
+        (s, e) => s + e.weight * (e.variance + (e.rating - mean) ** 2), 0,
+    ) / mass;
+    return mean - Math.sqrt(variance);
+}
+
+type Advice = {
+    suggestion: Suggestion;
+    reason: TieBreak | "favourite" | "best";
+    contenderCount: number;
+    masteryPoints?: number;
+};
+
+export function recommend(rows: Suggestion[], rules: PickRules) {
+    const legal = rows.filter((s) => playable(s, rules));
+    const tied = new Set<string>();
+    const result = (pick?: Advice) => ({ pick, tied });
+    if (!legal.length) return result();
+
+    const best = legal.reduce((a, b) =>
+        b.draftResult.totalRating > a.draftResult.totalRating ? b : a,
+    );
+    const contenders = legal.filter((s) => {
+        if (s === best) return true;
+        const delta = pairedGap(best, s);
+        return delta && Math.abs(delta.gap) <= 2 * delta.error;
+    });
+    for (const s of contenders) tied.add(`${s.championKey}:${s.role}`);
+    const contenderCount = contenders.length;
+    if (contenderCount === 1 || best.role !== rules.playerRole)
+        return result({ suggestion: best, reason: "best", contenderCount });
+
+    const strongest = (choices: Suggestion[]) =>
+        choices.reduce((a, b) => floor(b) > floor(a) ? b : a);
+    const favourites = contenders.filter((s) =>
+        rules.favourite(s.championKey, s.role),
+    );
+    if (favourites.length)
+        return result({
+            suggestion: strongest(favourites), reason: "favourite", contenderCount,
+        });
+
+    const points = (s: Suggestion) => rules.mastery(s.championKey);
+    if (rules.objective !== "solid" && contenders.some((s) => points(s) > 0)) {
+        const choose = rules.objective === "learn" ? Math.min : Math.max;
+        const target = choose(...contenders.map(points));
+        return result({
+            suggestion: strongest(contenders.filter((s) => points(s) === target)),
+            reason: rules.objective,
+            masteryPoints: target,
+            contenderCount,
+        });
+    }
+    return result({
+        suggestion: strongest(contenders), reason: "solid", contenderCount,
+    });
+}

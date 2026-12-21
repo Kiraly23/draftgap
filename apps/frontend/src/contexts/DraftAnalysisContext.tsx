@@ -12,6 +12,7 @@ import { getTeamDamageDistribution } from "@draftgap/core/src/damage-distributio
 import { analyzeDraftMarginalized } from "@draftgap/core/src/draft/analysis";
 import { topTeamComps } from "@draftgap/core/src/draft/team-comp";
 import { analyzeTeamShape } from "@draftgap/core/src/draft/team-shape";
+import type { Role } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
 import { PickData } from "@draftgap/core/src/models/dataset/PickData";
 import predictRoles, {
@@ -49,6 +50,9 @@ export function createDraftAnalysisContext() {
                 ...dataset()!.championData[pick.championKey || pick.hoverKey!],
                 role: pick.role,
             }));
+        // The current patch may lack a newly released champion. A draft
+        // missing a participant cannot safely be scored as a complete draft.
+        if (championData.some((champion) => !champion.statsByRole)) return [];
         return getTeamComps(championData);
     }
 
@@ -153,7 +157,8 @@ export function createDraftAnalysisContext() {
             const key = pick.championKey ?? pick.hoverKey!;
 
             const championData = dataset()!.championData[key];
-            const probabilityByRole = roles.get(key)!;
+            if (!championData) continue;
+            const probabilityByRole = roles.get(key) ?? new Map<Role, number>();
             teamData.set(key, {
                 ...championData,
                 probabilityByRole,

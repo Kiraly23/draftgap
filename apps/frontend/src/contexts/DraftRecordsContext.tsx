@@ -9,12 +9,18 @@ import {
 } from "solid-js";
 import {
     DraftRecord,
+    MODEL_VERSION,
+    type PickSnapshot,
+    exportRecords,
     draftMatchesGame,
     isCalibrationQueue,
     isDraftRecord,
     resultOf,
     shouldGiveUp,
 } from "@draftgap/core/src/draft/calibration";
+import { draftTerms } from "@draftgap/core/src/backtest/temporal";
+import { resolvePriorGames, resolveWeights } from "@draftgap/core/src/draft/analysis";
+import { useDataset } from "./DatasetContext";
 import { getMatch } from "../api/lcu-api";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
@@ -55,9 +61,21 @@ export function createDraftRecordsContext() {
     const { isDesktop } = useMedia();
     const { config } = useUser();
     const { allyTeam, opponentTeam } = useDraft();
-    const { allyDraftAnalysis } = useDraftAnalysis();
-    const { clientState, liveGame, currentSummoner } = useLolClient();
+    const { dataset, dataset30Days } = useDataset();
+    const { allyDraftAnalysis, draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
+        useDraftAnalysis();
+    const { clientState, liveGame, currentSummoner, champSelectSession } = useLolClient();
     const [records, setRecords] = createSignal(readRecords());
+
+    let lastPick: { id: number; snapshot: PickSnapshot } | undefined;
+
+    function rememberAdvice(snapshot?: PickSnapshot) {
+        const session = champSelectSession;
+        if (clientState() !== ClientState.InChampSelect || !session.gameId) return;
+        const me = session.myTeam.find((c) => c.cellId === session.localPlayerCellId);
+        if (!me || me.championId) return;
+        lastPick = snapshot ? { id: session.gameId, snapshot } : undefined;
+    }
 
     function save(next: DraftRecord[]) {
         const kept = next.slice(-MAX_RECORDS);
@@ -84,11 +102,43 @@ export function createDraftRecordsContext() {
             const ally = allyTeam.map((p) => p.championKey!);
             const enemy = opponentTeam.map((p) => p.championKey!);
             if (!draftMatchesGame({ ally, enemy }, game)) return;
+            const patch = dataset();
+            const full = dataset30Days();
+            if (
+                !patch || !full || !Number.isFinite(analysis.winrate) ||
+                !Number.isFinite(analysis.winrateStdError) ||
+                [...ally, ...enemy].some((key) => !patch.championData[key])
+            ) return;
+            const settings = draftAnalysisConfig();
+            const allies = allyWeightedComps();
+            const enemies = opponentWeightedComps();
+            const terms = draftTerms(patch, full, allies, enemies, settings);
+            if (!terms) return;
             save([
                 ...records(),
                 {
                     gameId: game.gameId,
                     recordedAt: Date.now(),
+                    model: {
+                        version: MODEL_VERSION,
+                        patch: patch.version,
+                        bracket: config.eloBracket,
+                        patchDataAt: patch.date,
+                        fullDataAt: full.date,
+                        priors: resolvePriorGames(settings),
+                        weights: resolveWeights(settings),
+                        terms,
+                        roles: {
+                            ally: allies.map(({ comp, probability }) => ({
+                                probability, picks: Array.from(comp.entries()),
+                            })),
+                            enemy: enemies.map(({ comp, probability }) => ({
+                                probability, picks: Array.from(comp.entries()),
+                            })),
+                        },
+                        chosen: game.me.championKey,
+                        pick: lastPick?.id === game.gameId ? lastPick.snapshot : undefined,
+                    },
                     winrate: analysis.winrate,
                     winrateStdError: analysis.winrateStdError,
                     ally,
@@ -169,7 +219,8 @@ export function createDraftRecordsContext() {
         }),
     );
 
-    return { records };
+    const exportable = () => exportRecords(records(), currentSummoner.puuid);
+    return { records, exportable, rememberAdvice };
 }
 
 const DraftRecordsContext =

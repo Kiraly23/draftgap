@@ -30,7 +30,7 @@ const DEFAULT_CONFIG: DraftGapConfig = {
     anticipateEnemyPicks: false,
     usePersonalStats: false,
     personalStatsPriorGames: 30,
-    tieBreak: "learn",
+    tieBreak: "familiar",
     focusFollowsPick: true,
     analyzeHovers: true,
 

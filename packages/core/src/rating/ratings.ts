@@ -1,3 +1,19 @@
+/** Rank corrections and averaging both sides can produce fractional counts.
+ * Clamp raw rates to the same bounds as a winless or undefeated record.
+ * If the counts already include a prior, only guard against logit singularities.
+ */
+export function observedWinrate(
+    { wins, games }: { wins: number; games: number },
+    priorGames = 0,
+) {
+    if (!Number.isFinite(games) || !Number.isFinite(wins) || games <= 0)
+        return 0.5;
+    const limit = priorGames > 0
+        ? Number.EPSILON
+        : Math.max(Number.EPSILON, 0.5 / (games + 1));
+    return Math.max(limit, Math.min(1 - limit, wins / games));
+}
+
 export function ratingToWinrate(d: number) {
     return 1 / (1 + Math.pow(10, -d / 400));
 }

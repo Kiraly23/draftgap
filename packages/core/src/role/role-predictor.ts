@@ -38,7 +38,7 @@ function getTeamCompsRecursive(
             continue;
         }
 
-        const roleProbability = roleData.games / totalGames;
+        const roleProbability = totalGames > 0 ? roleData.games / totalGames : 1 / ROLES.length;
 
         const newPartialTeamComp = new Map(partialTeamComp);
         newPartialTeamComp.set(role, champion.key);
@@ -73,7 +73,9 @@ export default function predictRoles(
             championProbabilities.set(
                 role,
                 (championProbabilities.get(role) ?? 0) +
-                    probability / totalProbability,
+                    (totalProbability > 0
+                        ? probability / totalProbability
+                        : 1 / teamComps.length),
             );
         }
     }
