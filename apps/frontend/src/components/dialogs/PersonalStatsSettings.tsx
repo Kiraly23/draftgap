@@ -132,11 +132,10 @@ export function PersonalStatsSettings() {
                 <div class="flex flex-col gap-1 w-full">
                     <span class="text-[13px] font-medium">Break ties by</span>
                     <p class="text-neutral-500 font-body mb-1 text-[13px]">
-                        Tied picks cost the same, so the margin can be spent
-                        elsewhere: on the estimate resting on the most data, on
-                        the champion you know best, or on the one you have
-                        played least — learning it costs nothing here. Uses
-                        mastery, which stays meaningful with few games.
+                        When the estimates are close, choose the strongest
+                        conservative estimate, your most familiar champion,
+                        or one to practise. Favourites take priority among
+                        close picks. Mastery is used only for your role.
                     </p>
                     <ButtonGroup
                         options={tieBreakOptions}

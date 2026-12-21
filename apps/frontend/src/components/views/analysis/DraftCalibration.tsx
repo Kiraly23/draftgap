@@ -29,7 +29,20 @@ export function DraftCalibration() {
 }
 
 function DraftCalibrationCard() {
-    const { records } = useDraftRecords();
+    const { records, exportable } = useDraftRecords();
+    const [exportText, setExportText] = createSignal("");
+    const [copied, setCopied] = createSignal(false);
+    async function copyHistory() {
+        const text = JSON.stringify(exportable());
+        setCopied(false);
+        try {
+            await navigator.clipboard.writeText(text);
+            setExportText("");
+            setCopied(true);
+        } catch {
+            setExportText(text);
+        }
+    }
     const [rankedOnly, setRankedOnly] = createSignal(false);
     const calibration = createMemo(() =>
         calibrationOf(records(), rankedOnly() ? RANKED_QUEUES : undefined),
@@ -57,6 +70,16 @@ function DraftCalibrationCard() {
                 <h3 class="text-[16px] font-semibold">
                     L'app avait-elle raison ?
                 </h3>
+                <Show when={exportable().length > 0}>
+                    <button
+                        type="button"
+                        class="rounded border border-line px-2 py-1 text-[13px] hover:bg-raised"
+                        title="Parties terminées de ce compte, toutes files, sans identifiant de joueur"
+                        onClick={() => void copyHistory()}
+                    >
+                        {copied() ? "Historique copié" : "Copier le JSON"}
+                    </button>
+                </Show>
                 <div class="flex gap-1 text-[13px]">
                     <For
                         each={
@@ -84,6 +107,15 @@ function DraftCalibrationCard() {
                     </For>
                 </div>
             </div>
+            <Show when={exportText()}>
+                <textarea
+                    class="w-full bg-surface text-ink"
+                    aria-label="Historique JSON à copier"
+                    readOnly
+                    value={exportText()}
+                    onFocus={(e) => e.currentTarget.select()}
+                />
+            </Show>
             <Show
                 when={calibration().games >= MIN_CALIBRATION_GAMES}
                 fallback={

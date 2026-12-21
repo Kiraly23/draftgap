@@ -42,12 +42,20 @@ export function personalRatingAdjustment(
     if (!personalStats) return none;
 
     const { overall, priorGames } = personalStats;
-    if (overall.games <= 0 || priorGames <= 0) return none;
+    // With only wins or only losses there is no within-player contrast.
+    if (
+        !Number.isFinite(overall.games) || !Number.isFinite(overall.wins) ||
+        !Number.isFinite(priorGames) || priorGames <= 0 ||
+        overall.wins <= 0 || overall.wins >= overall.games
+    ) return none;
 
     const record = personalStats.byChampionRole[
         personalStatsKey(championKey, role)
     ] ?? { games: 0, wins: 0 };
-    if (record.games <= 0) return none;
+    if (
+        !Number.isFinite(record.games) || !Number.isFinite(record.wins) ||
+        record.games <= 0 || record.wins < 0 || record.wins > record.games
+    ) return none;
 
     const baselineWinrate = overall.wins / overall.games;
     const shrunkWinrate =

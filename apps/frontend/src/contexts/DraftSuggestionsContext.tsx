@@ -1,6 +1,7 @@
 import { JSXElement, createContext, createMemo, useContext } from "solid-js";
 import {
     getMarginalizedSuggestions,
+    neutralConfig,
     Suggestion,
 } from "@draftgap/core/src/draft/suggestions";
 import { anticipateEnemyResponse } from "@draftgap/core/src/draft/anticipation";
@@ -9,13 +10,16 @@ import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDataset } from "./DatasetContext";
 import { useUser } from "./UserContext";
 import { useDraftFilters } from "./DraftFiltersContext";
+import { useDuo } from "./DuoContext";
 import { useDraft } from "./DraftContext";
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
     const { config } = useUser();
     const { roleFilter, myRole } = useDraftFilters();
-    const { bans } = useDraft();
+    const { bans, ownedChampions } = useDraft();
+    const duo = useDuo();
+    const playerRole = () => myRole(duo.setup()?.myRole);
     const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
         useDraftAnalysis();
 
@@ -31,17 +35,12 @@ export function createDraftSuggestionsContext() {
         if (forComps.length === 0 || againstComps.length === 0)
             return suggestions;
 
-        // Spend the budget on the rows the role filter shows, else, for your
-        // team, on the role you play: the table shows every role, but the one
-        // you will pick in is what the anticipation is for. The duo's role is
-        // out of reach here (its provider is nested below this one), so in
-        // blind pick this falls back to the stored preference. Once that role
-        // is filled the table only shows your teammates' roles, so every row
-        // is a candidate again.
+        // A role filter changes the view, never the player whose history we use.
         const mine =
-            team === "ally" && !forComps[0].comp.has(myRole())
-                ? myRole()
+            team === "ally" && !forComps[0].comp.has(playerRole())
+                ? playerRole()
                 : undefined;
+        const owned = ownedChampions();
         const role = roleFilter() ?? mine;
         return anticipateEnemyResponse(
             dataset()!,
@@ -49,11 +48,12 @@ export function createDraftSuggestionsContext() {
             suggestions,
             forComps[0].comp,
             againstComps[0].comp,
-            draftAnalysisConfig(),
+            neutralConfig(draftAnalysisConfig()),
             {
-                ...(role === undefined
-                    ? {}
-                    : { eligible: (s: Suggestion) => s.role === role }),
+                eligible: (s) =>
+                    (role === undefined || s.role === role) &&
+                    (team !== "ally" || s.role !== playerRole() ||
+                        !owned.size || owned.has(s.championKey)),
                 bans,
             },
         );
@@ -68,7 +68,7 @@ export function createDraftSuggestionsContext() {
                 dataset30Days()!,
                 allyWeightedComps(),
                 opponentWeightedComps(),
-                draftAnalysisConfig(),
+                { ...draftAnalysisConfig(), playerRole: playerRole() },
             ),
             allyWeightedComps(),
             opponentWeightedComps(),
@@ -85,7 +85,7 @@ export function createDraftSuggestionsContext() {
                 dataset30Days()!,
                 opponentWeightedComps(),
                 allyWeightedComps(),
-                draftAnalysisConfig(),
+                neutralConfig(draftAnalysisConfig()),
             ),
             opponentWeightedComps(),
             allyWeightedComps(),
@@ -93,7 +93,7 @@ export function createDraftSuggestionsContext() {
         );
     });
 
-    return { allySuggestions, opponentSuggestions };
+    return { allySuggestions, opponentSuggestions, playerRole };
 }
 
 export const DraftSuggestionsContext =

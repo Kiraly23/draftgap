@@ -49,6 +49,9 @@ export function createDraftAnalysisContext() {
                 ...dataset()!.championData[pick.championKey || pick.hoverKey!],
                 role: pick.role,
             }));
+        // The current patch may lack a newly released champion. A draft
+        // missing a participant cannot safely be scored as a complete draft.
+        if (championData.some((champion) => !champion.statsByRole)) return [];
         return getTeamComps(championData);
     }
 
@@ -153,7 +156,8 @@ export function createDraftAnalysisContext() {
             const key = pick.championKey ?? pick.hoverKey!;
 
             const championData = dataset()!.championData[key];
-            const probabilityByRole = roles.get(key)!;
+            if (!championData) continue;
+            const probabilityByRole = roles.get(key) ?? new Map<Role, number>();
             teamData.set(key, {
                 ...championData,
                 probabilityByRole,

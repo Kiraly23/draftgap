@@ -37,7 +37,24 @@ function keepTransferable<T extends { rating: number; ratingStdError: number }>(
     };
 }
 
+/** Candidate contribution conditional on a specific assignment of both teams.
+ * The already locked draft is shared and drops out of a paired comparison. */
+export type PickEffect = {
+    scenario: number;
+    weight: number;
+    rating: number;
+    variance: number;
+};
+
+export const neutralConfig = (config: AnalyzeDraftConfig): AnalyzeDraftConfig => ({
+    ...config,
+    personalStats: undefined,
+    playerRole: undefined,
+    pickrateHalf: 0,
+});
+
 export interface Suggestion {
+    effects?: PickEffect[];
     championKey: string;
     role: Role;
     draftResult: DraftResult;
@@ -96,8 +113,9 @@ export function getSuggestions(
 
             // Applied to the candidate only: this is the champion you would be
             // playing, unlike the rest of the draft.
+            const local = config.playerRole === undefined || config.playerRole === role;
             const personal = personalRatingAdjustment(
-                config.personalStats,
+                local ? config.personalStats : undefined,
                 championKey,
                 role,
             );
@@ -113,7 +131,7 @@ export function getSuggestions(
                       ),
                       transferableShare(
                           pickrate(championKey, role),
-                          pickrateHalf,
+                          local ? pickrateHalf : 0,
                       ),
                   )
                 : undefined;
@@ -225,7 +243,20 @@ export function getSuggestions(
             );
             const winrate = ratingToWinrate(totalRating);
 
+            if (!Number.isFinite(totalRating) || !Number.isFinite(ratingStdError))
+                continue;
+            const variance =
+                weights.champion ** 2 *
+                    ((championResult?.ratingStdError ?? 0) ** 2 + personal.ratingStdError ** 2) +
+                weights.duo ** 2 * duoDeltaVariance +
+                weights.matchup ** 2 * matchupDeltaVariance;
             suggestions.push({
+                effects: [{
+                    scenario: 0,
+                    weight: 1,
+                    rating: totalRating - base.totalRating,
+                    variance,
+                }],
                 championKey,
                 role,
                 draftResult: {
@@ -286,13 +317,16 @@ export function getMarginalizedSuggestions(
         ratingSquared: number;
         variance: number;
         best: { weight: number; suggestion: Suggestion };
+        effects: PickEffect[];
     };
     const accumulators = new Map<string, Accumulator>();
 
+    let scenario = 0;
     for (const ally of allyComps) {
         for (const enemy of enemyComps) {
             const weight = ally.probability * enemy.probability;
             if (weight <= 0) continue;
+            scenario++;
 
             for (const suggestion of getSuggestions(
                 dataset,
@@ -304,6 +338,7 @@ export function getMarginalizedSuggestions(
                 const key = `${suggestion.championKey}:${suggestion.role}`;
                 const rating = suggestion.draftResult.totalRating;
                 const accumulator = accumulators.get(key);
+                const effect = { ...suggestion.effects![0], scenario, weight };
 
                 if (!accumulator) {
                     accumulators.set(key, {
@@ -313,10 +348,12 @@ export function getMarginalizedSuggestions(
                         variance:
                             weight * suggestion.draftResult.ratingStdError ** 2,
                         best: { weight, suggestion },
+                        effects: [effect],
                     });
                     continue;
                 }
 
+                accumulator.effects.push(effect);
                 accumulator.weight += weight;
                 accumulator.rating += weight * rating;
                 accumulator.ratingSquared += weight * rating * rating;
@@ -345,6 +382,7 @@ export function getMarginalizedSuggestions(
 
         suggestions.push({
             ...suggestion,
+            effects: accumulator.effects,
             // The per-champion breakdown comes from the most likely comp; only
             // the headline rating is averaged across hypotheses.
             draftResult: {

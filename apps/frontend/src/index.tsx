@@ -65,10 +65,12 @@ const ClientViews = () => (
     <FocusProvider>
         <NuzlockeProvider>
             <DuoProvider>
-                <DraftRecordsProvider>
-                    <App />
-                    <GameRecorder />
-                </DraftRecordsProvider>
+                <DraftSuggestionsProvider>
+                    <DraftRecordsProvider>
+                        <App />
+                        <GameRecorder />
+                    </DraftRecordsProvider>
+                </DraftSuggestionsProvider>
             </DuoProvider>
         </NuzlockeProvider>
     </FocusProvider>
@@ -92,20 +94,18 @@ render(
                                     <DraftProvider>
                                         <DraftAnalysisProvider>
                                             <ExtraDraftAnalysisProvider>
-                                                <DraftSuggestionsProvider>
-                                                    <BuildProvider>
-                                                        <LolClientProvider>
-                                                            <ClientViews />
-                                                            <Toaster
-                                                                position="bottom-right"
-                                                                toastOptions={{
-                                                                    duration:
-                                                                        Infinity,
-                                                                }}
-                                                            />
-                                                        </LolClientProvider>
-                                                    </BuildProvider>
-                                                </DraftSuggestionsProvider>
+                                                <BuildProvider>
+                                                    <LolClientProvider>
+                                                        <ClientViews />
+                                                        <Toaster
+                                                            position="bottom-right"
+                                                            toastOptions={{
+                                                                duration:
+                                                                    Infinity,
+                                                            }}
+                                                        />
+                                                    </LolClientProvider>
+                                                </BuildProvider>
                                             </ExtraDraftAnalysisProvider>
                                         </DraftAnalysisProvider>
                                     </DraftProvider>

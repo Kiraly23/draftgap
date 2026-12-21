@@ -1,6 +1,6 @@
 import { Dataset } from "../models/dataset/Dataset";
 import { ROLES, Role } from "../models/Role";
-import { winrateToRating } from "../rating/ratings";
+import { observedWinrate, winrateToRating } from "../rating/ratings";
 import { getStats } from "../draft/utils";
 import { PriorGames } from "./risk-level";
 
@@ -126,7 +126,7 @@ export function estimatePriorGames(
 
             const own = getStats(dataset, key, role);
             if (own.games === 0) continue;
-            const ownRating = winrateToRating(own.wins / own.games);
+            const ownRating = winrateToRating(observedWinrate(own));
 
             for (const otherRole of ROLES) {
                 const collect = (
@@ -152,7 +152,7 @@ export function estimatePriorGames(
 
                         const expected =
                             ownRating +
-                            sign * winrateToRating(other.wins / other.games);
+                            sign * winrateToRating(observedWinrate(other));
 
                         into.push({
                             delta: winrateToRating(winrate) - expected,
