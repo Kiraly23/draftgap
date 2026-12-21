@@ -234,10 +234,10 @@ export default function SettingsDialog() {
                     <p class="text-neutral-500 font-body mb-1 text-[13px]">
                         A pick almost nobody makes in a role wins with the few
                         who chose it on purpose. This keeps only part of its
-                        champion advantage for you: half of it at 1%, 2% or 4%
-                        pickrate, nearly all of it for a pick everyone makes. A
-                        judgement call, not a measurement: the data cannot tell
-                        a strong pick from its specialists.
+                        champion advantage for your team: half of it at 1%, 2%
+                        or 4% pickrate, nearly all of it for a pick everyone
+                        makes. A judgement call, not a measurement: the data
+                        cannot tell a strong pick from its specialists.
                     </p>
                     <ButtonGroup
                         options={pickrateHalfOptions}

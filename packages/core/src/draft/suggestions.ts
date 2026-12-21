@@ -129,9 +129,12 @@ export function getSuggestions(
                           championKey,
                           priors.champion,
                       ),
+                      // Whoever of your team plays it is no more one of its
+                      // specialists than you: the enemy's side is scored with
+                      // neutralConfig, which turns this off
                       transferableShare(
                           pickrate(championKey, role),
-                          local ? pickrateHalf : 0,
+                          pickrateHalf,
                       ),
                   )
                 : undefined;

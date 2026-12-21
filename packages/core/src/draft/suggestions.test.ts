@@ -321,6 +321,35 @@ describe("getSuggestions", () => {
         expect(cut).toBeGreaterThan(0);
     });
 
+    it("weighs by pickrate in every role of your team, not only yours", () => {
+        const [, team, enemy] = drafts[1];
+        const key = (s: { championKey: string; role: Role }) =>
+            `${s.championKey}:${s.role}`;
+        const mine = Role.Bottom;
+        const plain = new Map(
+            getSuggestions(dataset, dataset30Days, team, enemy, {
+                ...baseConfig,
+                playerRole: mine,
+            }).map((s) => [key(s), s]),
+        );
+        const discounted = getSuggestions(dataset, dataset30Days, team, enemy, {
+            ...baseConfig,
+            playerRole: mine,
+            pickrateHalf: 0.2,
+        });
+        const others = discounted.filter(
+            (s) =>
+                s.role !== mine &&
+                championTerm(plain.get(key(s))!)!.rating > 0,
+        );
+        expect(others.length).toBeGreaterThan(0);
+        for (const s of others) {
+            expect(championTerm(s)!.rating).toBeLessThan(
+                championTerm(plain.get(key(s))!)!.rating,
+            );
+        }
+    });
+
     it("matches the brute-force implementation with a minGames threshold", () => {
         const [, team, enemy] = drafts[1];
         const config: AnalyzeDraftConfig = { ...baseConfig, minGames: 500 };
