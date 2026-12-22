@@ -448,8 +448,13 @@ fn sort_parts(parts: &[(PathBuf, Option<u64>, u64)]) -> (Vec<PathBuf>, Vec<PathB
         .map(|(path, ..)| path.clone())
         .collect();
     if kept.is_empty() {
-        // Nothing known to be long enough: the biggest file rather than nothing
-        kept.extend(parts.iter().max_by_key(|(_, _, bytes)| *bytes).map(|(path, ..)| path.clone()));
+        // Nothing known to be long enough: the longest rather than nothing, or
+        // the biggest file when a length is missing
+        let known = parts.iter().all(|(_, seconds, _)| seconds.is_some());
+        let best = parts
+            .iter()
+            .max_by_key(|(_, seconds, bytes)| if known { seconds.unwrap_or(0) } else { *bytes });
+        kept.extend(best.map(|(path, ..)| path.clone()));
     }
     // Unless the final file itself may not play: then the others stay too
     let sure = parts.iter().all(|(path, seconds, _)| seconds.is_some() || !kept.contains(path));
@@ -1198,6 +1203,17 @@ mod tests {
         ]);
         assert_eq!(kept, [part("game")]);
         assert_eq!(done, [part("desktop"), part("game")]);
+    }
+
+    #[test]
+    fn keeps_the_longest_of_short_parts() {
+        let part = |name: &str| PathBuf::from(name);
+        let (kept, done) = sort_parts(&[
+            (part("game"), Some(9), 2),
+            (part("desktop"), Some(3), 4),
+        ]);
+        assert_eq!(kept, [part("game")]);
+        assert_eq!(done, [part("game"), part("desktop")]);
     }
 
     #[test]

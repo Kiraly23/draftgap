@@ -440,6 +440,7 @@ export const createLolClientContext = () => {
                     setOwnedChampions(new Set<string>());
                 }
                 if (clientState() === ClientState.InChampSelect) {
+                    draftEntry++;
                     leaveChampSelect();
                 }
 

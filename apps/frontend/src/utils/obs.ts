@@ -12,6 +12,9 @@ const OPEN_TIMEOUT_MS = 5000;
 /** Stopping a long recording can take OBS a few seconds. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
+/** OBS answered, and said no: what was asked did not happen. */
+export class ObsRefusal extends Error {}
+
 /**
  * One connection to OBS's built-in WebSocket server, kept for the requests
  * of one game. Fails with a message to show when OBS is closed, the server
@@ -90,7 +93,7 @@ export async function connectObs(options: {
             waiting.resolve(message.d.responseData ?? {});
         } else {
             waiting.reject(
-                new Error(
+                new ObsRefusal(
                     `OBS a refusé ${message.d.requestType} : ${
                         message.d.requestStatus?.comment ??
                         message.d.requestStatus?.code

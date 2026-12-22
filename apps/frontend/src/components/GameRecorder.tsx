@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLolClient } from "../contexts/LolClientContext";
 import { useUser } from "../contexts/UserContext";
 import { useMedia } from "../hooks/useMedia";
-import { ObsConnection, connectObs, saveRecordedGame } from "../utils/obs";
+import { ObsConnection, ObsRefusal, connectObs, saveRecordedGame } from "../utils/obs";
 import { logError } from "../utils/log";
 import { createSerialQueue } from "../utils/serial";
 import { createErrorToast } from "../utils/toast";
@@ -79,10 +79,14 @@ export function GameRecorder() {
                 try {
                     await obs.request("StartRecord");
                 } catch (error) {
-                    // A late answer does not mean it did not start: one
-                    // that did must still be stopped after the game
-                    const after = await obs.request("GetRecordStatus");
-                    if (!after.outputActive) throw error;
+                    // Refused: a recording on now is yours, not ours
+                    if (error instanceof ObsRefusal) throw error;
+                    // No answer does not mean it did not start: unless OBS
+                    // says so, it must still be stopped after the game
+                    const after = await obs
+                        .request("GetRecordStatus")
+                        .catch(() => undefined);
+                    if (after && !after.outputActive) throw error;
                 }
             }
             current = { gameId, obs, startedByUs };
