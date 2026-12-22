@@ -39,7 +39,7 @@ import { ClientState, useLolClient } from "./LolClientContext";
 import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
-import { readStored, writeStored } from "../utils/storage";
+import { asRecord, readStored, writeStored } from "../utils/storage";
 import { LolSummonerSummoner } from "../types/Lcu";
 import { isPresetPartner, RUSH_PRESET } from "./duoPreset";
 import {
@@ -107,7 +107,7 @@ const emptyStored = (): Stored => ({
 });
 
 function parseJournal(value: unknown): Stored {
-    const parsed = value as Partial<Stored>;
+    const parsed: Partial<Stored> = asRecord(value);
     return {
         ...emptyStored(),
         ...parsed,

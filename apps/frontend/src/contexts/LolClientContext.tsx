@@ -250,7 +250,12 @@ export const createLolClientContext = () => {
                 ) {
                     championKey = selection.championPickIntent.toString();
                 }
-                if (teamPicks[index].hoverKey !== championKey) {
+                if (
+                    teamPicks[index].hoverKey !== championKey ||
+                    (championKey &&
+                        role !== undefined &&
+                        positionChanged(selection))
+                ) {
                     hoverChampion(team, index, championKey, role);
                 }
             }
@@ -311,6 +316,10 @@ export const createLolClientContext = () => {
         });
     };
 
+    // Changes with each champion select and each stop: an answer that comes
+    // back under another number is about a draft that is over
+    let draftEntry = 0;
+
     const checkImportFavourites = async () => {
         const DRAFTGAP_IMPORT_FAVOURITES_LAST_ASKED =
             "draftgap-import-favourites-last-asked";
@@ -326,7 +335,9 @@ export const createLolClientContext = () => {
             }
         }
 
+        const entry = draftEntry;
         const gridChampions = await getGridChampions();
+        if (entry !== draftEntry) return;
         if (!gridChampions) {
             console.error("Failed to get grid champions");
             return;
@@ -362,7 +373,9 @@ export const createLolClientContext = () => {
     };
 
     const updateUnownedChampions = async () => {
+        const entry = draftEntry;
         const ownedChampions = await getPickableChampionIds();
+        if (entry !== draftEntry) return;
         if (!ownedChampions) {
             console.error("Failed to get owned champions");
             return;
@@ -372,6 +385,10 @@ export const createLolClientContext = () => {
     };
 
     let stopPolling: (() => void) | undefined;
+    // In the menu, where the account can change, who is logged in is asked
+    // again now and then
+    const SUMMONER_REFRESH_MS = 15_000;
+    let summonerReadAt = 0;
 
     const startLolClientIntegration = () => {
         if (!isDesktop) return;
@@ -384,9 +401,14 @@ export const createLolClientContext = () => {
 
     const update = async (active: () => boolean) => {
         try {
-            if (!hasCurrentSummoner()) {
+            const inMenu = clientState() === ClientState.MainMenu;
+            if (
+                !hasCurrentSummoner() ||
+                (inMenu && Date.now() - summonerReadAt > SUMMONER_REFRESH_MS)
+            ) {
                 const summoner = await getCurrentSummoner();
                 if (!active()) return 0;
+                summonerReadAt = Date.now();
                 if (summoner) {
                     setCurrentSummoner(summoner);
                     setHasCurrentSummoner(true);
@@ -394,6 +416,7 @@ export const createLolClientContext = () => {
                     // Not logged in yet: the last account is no longer
                     // the one playing
                     setCurrentSummoner("puuid", "");
+                    setHasCurrentSummoner(false);
                 }
             }
 
@@ -429,6 +452,7 @@ export const createLolClientContext = () => {
             } else {
                 batch(() => {
                     if (clientState() !== ClientState.InChampSelect) {
+                        draftEntry++;
                         updateUnownedChampions();
                         checkImportFavourites();
                         resetAll();
@@ -463,6 +487,7 @@ export const createLolClientContext = () => {
                 leaveChampSelect();
             }
             // Another account may be logged in when the client is back
+            draftEntry++;
             setHasCurrentSummoner(false);
             setClientState(ClientState.NotFound);
 
@@ -483,6 +508,7 @@ export const createLolClientContext = () => {
     const stopLolClientIntegration = () => {
         stopPolling?.();
         stopPolling = undefined;
+        draftEntry++;
         leaveChampSelect();
         setHasCurrentSummoner(false);
         setClientState(ClientState.Disabled);

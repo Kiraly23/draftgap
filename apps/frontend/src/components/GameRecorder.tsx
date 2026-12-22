@@ -32,6 +32,8 @@ export function GameRecorder() {
     // One change at a time: a game ending while its recording starts waits
     // for it, and the next game waits for that one to be stopped
     const inTurn = createSerialQueue();
+    // The game on now: a start that waited its turn may come too late
+    let wanted: number | undefined;
 
     const fail = (error: unknown) => {
         logError("obs", error);
@@ -45,6 +47,7 @@ export function GameRecorder() {
     };
 
     async function start(gameId: number) {
+        if (gameId !== wanted || !config.recorder) return;
         if (config.recorder === "builtin") {
             if (!config.videoFolder) {
                 createErrorToast(
@@ -72,7 +75,16 @@ export function GameRecorder() {
             });
             const status = await obs.request("GetRecordStatus");
             const startedByUs = !status.outputActive;
-            if (startedByUs) await obs.request("StartRecord");
+            if (startedByUs) {
+                try {
+                    await obs.request("StartRecord");
+                } catch (error) {
+                    // A late answer does not mean it did not start: one
+                    // that did must still be stopped after the game
+                    const after = await obs.request("GetRecordStatus");
+                    if (!after.outputActive) throw error;
+                }
+            }
             current = { gameId, obs, startedByUs };
         } catch (error) {
             obs?.close();
@@ -114,13 +126,17 @@ export function GameRecorder() {
                 isDesktop && config.recorder ? liveGame()?.gameId : undefined,
             (gameId, previous) => {
                 if (gameId === previous) return;
+                wanted = gameId;
                 if (previous !== undefined) void inTurn(stop);
                 if (gameId !== undefined) void inTurn(() => start(gameId));
             },
         ),
     );
 
-    onCleanup(() => void inTurn(stop));
+    onCleanup(() => {
+        wanted = undefined;
+        void inTurn(stop);
+    });
 
     return null;
 }

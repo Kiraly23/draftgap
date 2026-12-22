@@ -43,9 +43,11 @@ const RETRY_MS = 60 * 1000;
 const readRecords = () =>
     readStored<DraftRecord[]>(
         STORAGE_KEY,
-        (value) => {
+        (value, keepCopy) => {
             if (!Array.isArray(value)) throw new Error("not a list");
-            return value.filter(isDraftRecord);
+            const records = value.filter(isDraftRecord);
+            if (records.length < value.length) keepCopy();
+            return records;
         },
         () => [],
     );

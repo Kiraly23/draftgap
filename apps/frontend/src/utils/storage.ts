@@ -1,39 +1,62 @@
 import { createSignal } from "solid-js";
 import { logError } from "./log";
 
-const [storageFailed, setStorageFailed] = createSignal(false);
-/** Whether something could not be saved: it is lost when the app closes. */
-export { storageFailed };
+const [failedKeys, setFailedKeys] = createSignal<ReadonlySet<string>>(
+    new Set(),
+);
+/** Whether something is not saved: it is lost when the app closes. */
+export const storageFailed = () => failedKeys().size > 0;
+
+function markSaved(key: string, saved: boolean) {
+    if (failedKeys().has(key) !== saved) return;
+    const next = new Set(failedKeys());
+    if (saved) next.delete(key);
+    else next.add(key);
+    setFailedKeys(next);
+}
 
 /** Keys whose content could be neither read nor set aside: never written. */
 const locked = new Set<string>();
 
+/** Copies content aside, next to earlier copies that differ from it. */
+function setAside(key: string, raw: string) {
+    for (let i = 1; ; i++) {
+        const copy = `${key}-unreadable${i === 1 ? "" : `-${i}`}`;
+        const existing = localStorage.getItem(copy);
+        if (existing === raw) return;
+        if (existing === null) {
+            localStorage.setItem(copy, raw);
+            return;
+        }
+    }
+}
+
 /**
  * Reads a saved value. One that cannot be read is copied to
  * `<key>-unreadable` before the fallback is used, since the next save would
- * otherwise erase it for good.
+ * otherwise erase it for good. `parse` calls `keepCopy` when it only takes
+ * part of the value.
  */
 export function readStored<T>(
     key: string,
-    parse: (value: unknown) => T,
+    parse: (value: unknown, keepCopy: () => void) => T,
     fallback: () => T,
 ): T {
     let raw: string | null = null;
-    try {
-        raw = localStorage.getItem(key);
-        return raw === null ? fallback() : parse(JSON.parse(raw));
-    } catch (e) {
-        logError("storage", `${key} could not be read: ${e}`);
+    const keepCopy = () => {
         try {
-            if (raw === null) throw e;
-            const copy = `${key}-unreadable`;
-            // The first copy is the one with the most in it
-            if (localStorage.getItem(copy) === null) {
-                localStorage.setItem(copy, raw);
-            }
+            if (raw === null) throw new Error("nothing to copy");
+            setAside(key, raw);
         } catch {
             locked.add(key);
         }
+    };
+    try {
+        raw = localStorage.getItem(key);
+        return raw === null ? fallback() : parse(JSON.parse(raw), keepCopy);
+    } catch (e) {
+        logError("storage", `${key} could not be read: ${e}`);
+        keepCopy();
         return fallback();
     }
 }
@@ -51,11 +74,11 @@ export function writeStored(key: string, value: unknown) {
     try {
         if (locked.has(key)) throw new Error("content could not be set aside");
         localStorage.setItem(key, JSON.stringify(value));
-        setStorageFailed(false);
+        markSaved(key, true);
         return true;
     } catch (e) {
         logError("storage", `${key} could not be saved: ${e}`);
-        setStorageFailed(true);
+        markSaved(key, false);
         return false;
     }
 }

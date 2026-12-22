@@ -120,11 +120,14 @@ export function createSnapshotter(src: () => string | undefined) {
         const job = queue.shift();
         if (!job) return;
         busy = true;
+        const from = current;
         try {
             if (video.readyState < 1) {
                 if (video.error) throw new Error(video.error.message);
                 await mediaEvent(video, "loadedmetadata");
             }
+            // The video changed meanwhile: this picture is another game's
+            if (from !== current) return;
             const seeked = mediaEvent(video, "seeked");
             video.currentTime = Math.max(0, job.time);
             await seeked;
@@ -136,7 +139,7 @@ export function createSnapshotter(src: () => string | undefined) {
                 ),
                 new Promise((resolve) => setTimeout(resolve, 1500)),
             ]);
-            draw(job.canvas, video);
+            if (from === current) draw(job.canvas, video);
         } catch (e) {
             // This picture is missing; the others are still tried
             logError("review-snapshot", e);

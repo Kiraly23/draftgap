@@ -83,23 +83,31 @@ export default function ReviewView() {
     const partner = createMemo(() => duo.setup()?.partner.puuid);
     createEffect(() => followReviewAccount(account()));
 
-    const [history] = createResource(
+    const [historyRead] = createResource(
         () => (isDesktop ? `account:${account()}` : undefined),
-        async () => {
+        async (source) => {
             try {
                 const games =
                     (await getMatchHistory(0, 19))?.games?.games ?? [];
-                return games.filter(
-                    (g) =>
-                        RIFT_QUEUES.has(g.queueId ?? 0) &&
-                        (g.gameDuration ?? 0) >= MIN_GAME_SECONDS,
-                );
+                return {
+                    source,
+                    games: games.filter(
+                        (g) =>
+                            RIFT_QUEUES.has(g.queueId ?? 0) &&
+                            (g.gameDuration ?? 0) >= MIN_GAME_SECONDS,
+                    ),
+                };
             } catch (e) {
                 logError("review-history", e);
-                return [];
+                return { source, games: [] };
             }
         },
     );
+    // While another account's games load, the last account's are still there
+    const history = () => {
+        const read = historyRead();
+        return read?.source === `account:${account()}` ? read.games : undefined;
+    };
 
     const selected = () =>
         reviewGameId() ?? history()?.[0]?.gameId ?? undefined;
@@ -151,7 +159,7 @@ export default function ReviewView() {
                 {/* The games, as a strip of champions */}
                 <Show when={!fakeReview()}>
                     <Show
-                        when={!history.loading}
+                        when={!historyRead.loading}
                         fallback={<LoadingIcon class="h-5 w-5 animate-spin" />}
                     >
                         <Show

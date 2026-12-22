@@ -451,9 +451,11 @@ fn sort_parts(parts: &[(PathBuf, Option<u64>, u64)]) -> (Vec<PathBuf>, Vec<PathB
         // Nothing known to be long enough: the biggest file rather than nothing
         kept.extend(parts.iter().max_by_key(|(_, _, bytes)| *bytes).map(|(path, ..)| path.clone()));
     }
+    // Unless the final file itself may not play: then the others stay too
+    let sure = parts.iter().all(|(path, seconds, _)| seconds.is_some() || !kept.contains(path));
     let done = parts
         .iter()
-        .filter(|(path, seconds, _)| seconds.is_some() || kept.contains(path))
+        .filter(|(path, seconds, _)| (sure && seconds.is_some()) || kept.contains(path))
         .map(|(path, ..)| path.clone())
         .collect();
     (kept, done)
@@ -1202,7 +1204,7 @@ mod tests {
     fn keeps_the_biggest_part_when_none_is_known_to_be_long() {
         let part = |name: &str| PathBuf::from(name);
         let (kept, done) = sort_parts(&[
-            (part("small"), None, 10),
+            (part("short"), Some(9), 10),
             (part("big"), None, 900),
         ]);
         assert_eq!(kept, [part("big")]);
