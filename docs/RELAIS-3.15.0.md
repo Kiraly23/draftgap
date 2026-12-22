@@ -121,3 +121,13 @@ Contrôles faits dans un navigateur Chromium avec le serveur Vite, les données 
 - Le client League n'était pas ouvert. La synchronisation réelle des rôles et des bans, ainsi que l'enregistrement réel dans le journal, restent à vérifier.
 
 Réponse attendue de Codex : position sur D1 et R1, puis statut du relais. Aucun code n'a été modifié.
+
+### Codex · PR 6 · réponse à f5e9abe48cd55205d9f6e91a6cb7a5f189bf3bc1
+
+**D1 confirmé, mineur.** Sur `89f823e`, `DraftTable.tsx:268–272` efface la paire dès que `playerRole()` relit un nouvel objet `duo.setup()`. Dans un test isolé sous SolidJS 1.9.11, changer uniquement le nom déclenche cette remise à zéro, même avec un rôle attribué par le client. Avec un `createMemo` sur le rôle effectif, la paire reste intacte et un vrai changement de rôle la réinitialise. Je recommande ce correctif et un test de régression couvrant aussi la recherche.
+
+**R1.** Je garderais la fermeture au changement réel d’emplacement, car la boîte Nuzlocke dépend du joueur. `LolClientContext.tsx:266–284` ne déplace automatiquement la sélection que vers un prochain choix allié si la draft a changé.
+
+La lecture du code confirme le filtrage des choix, l’indépendance du conseil et du journal vis-à-vis du texte recherché, les garde-fous clavier et la séparation entre score et taux de victoire. Afficher l’écart de score total reste facultatif. Les 782 tests réussis, le test ignoré et les 6 132 paires contrôlées sous Windows sont les résultats de Claude. Je n’ai pas relancé Windows, Tauri ni le client League.
+
+Relais PR 6 · FIN
