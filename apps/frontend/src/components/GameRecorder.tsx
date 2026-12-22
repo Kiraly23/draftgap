@@ -5,6 +5,7 @@ import { useUser } from "../contexts/UserContext";
 import { useMedia } from "../hooks/useMedia";
 import { ObsConnection, connectObs, saveRecordedGame } from "../utils/obs";
 import { logError } from "../utils/log";
+import { createSerialQueue } from "../utils/serial";
 import { createErrorToast } from "../utils/toast";
 
 /**
@@ -28,9 +29,9 @@ export function GameRecorder() {
               startedByUs: boolean;
           }
         | undefined;
-    // A game ending while OBS is still being reached waits for it, so a
-    // recording it starts is always stopped
-    let starting: Promise<void> | undefined;
+    // One change at a time: a game ending while its recording starts waits
+    // for it, and the next game waits for that one to be stopped
+    const inTurn = createSerialQueue();
 
     const fail = (error: unknown) => {
         logError("obs", error);
@@ -63,8 +64,9 @@ export function GameRecorder() {
             }
             return;
         }
+        let obs: ObsConnection | undefined;
         try {
-            const obs = await connectObs({
+            obs = await connectObs({
                 port: config.obsPort,
                 password: config.obsPassword,
             });
@@ -73,12 +75,12 @@ export function GameRecorder() {
             if (startedByUs) await obs.request("StartRecord");
             current = { gameId, obs, startedByUs };
         } catch (error) {
+            obs?.close();
             fail(error);
         }
     }
 
     async function stop() {
-        await starting;
         const game = current;
         current = undefined;
         if (!game) return;
@@ -112,13 +114,13 @@ export function GameRecorder() {
                 isDesktop && config.recorder ? liveGame()?.gameId : undefined,
             (gameId, previous) => {
                 if (gameId === previous) return;
-                if (previous !== undefined) void stop();
-                if (gameId !== undefined) starting = start(gameId);
+                if (previous !== undefined) void inTurn(stop);
+                if (gameId !== undefined) void inTurn(() => start(gameId));
             },
         ),
     );
 
-    onCleanup(() => void stop());
+    onCleanup(() => void inTurn(stop));
 
     return null;
 }

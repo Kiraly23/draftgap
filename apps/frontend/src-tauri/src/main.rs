@@ -274,6 +274,9 @@ struct Recording {
 #[derive(Default)]
 struct RecorderState {
     current: std::sync::Arc<std::sync::Mutex<Option<Recording>>>,
+    /// Held while a recording starts: `current` is only set once FFmpeg is
+    /// known to work, and a second start in between would lose the first.
+    starting: tauri::async_runtime::Mutex<()>,
 }
 
 /// The FFmpeg shipped next to the app (a Tauri sidecar).
@@ -349,6 +352,7 @@ async fn start_recording(
 ) -> Result<String, String> {
     use tauri::Manager;
 
+    let _starting = recorder.starting.lock().await;
     if recorder.current.lock().unwrap().is_some() {
         return Err("Un enregistrement est déjà en cours.".into());
     }
@@ -414,24 +418,45 @@ async fn start_recording(
     Err("Aucun encodeur vidéo n'a marché sur ce PC.".into())
 }
 
-/// How long a part lasts, read by FFmpeg; 0 when it cannot be read.
-fn part_seconds(ffmpeg: &Path, part: &Path) -> u64 {
+/// How long a part lasts, read by FFmpeg; nothing when it cannot be read.
+fn part_seconds(ffmpeg: &Path, part: &Path) -> Option<u64> {
     use std::process::Command;
-    let Ok(out) = Command::new(ffmpeg)
+    let out = Command::new(ffmpeg)
         .args(["-hide_banner", "-i"])
         .arg(part)
         .creation_flags(0x08000000)
         .output()
-    else {
-        return 0;
-    };
-    let text = String::from_utf8_lossy(&out.stderr);
-    let Some(at) = text.find("Duration: ") else { return 0 };
-    let clock = &text[at + 10..];
-    let mut fields = clock.split(|c| c == ':' || c == '.' || c == ',');
-    let mut next = || fields.next().and_then(|f| f.trim().parse::<u64>().ok()).unwrap_or(0);
-    let (h, m, s) = (next(), next(), next());
-    h * 3600 + m * 60 + s
+        .ok()?;
+    parse_duration(&String::from_utf8_lossy(&out.stderr))
+}
+
+/// The "Duration: 00:23:41.52" of FFmpeg's description of a file, which is
+/// "Duration: N/A" for a file it cannot make out.
+fn parse_duration(text: &str) -> Option<u64> {
+    let clock = &text[text.find("Duration: ")? + 10..];
+    let mut fields = clock.split([':', '.', ',']);
+    let mut next = || fields.next()?.trim().parse::<u64>().ok();
+    Some(next()? * 3600 + next()? * 60 + next()?)
+}
+
+/// Which parts make the final file, and which are deleted once it is made.
+/// A part of unknown length is never deleted: it may hold the game.
+fn sort_parts(parts: &[(PathBuf, Option<u64>, u64)]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut kept: Vec<PathBuf> = parts
+        .iter()
+        .filter(|(_, seconds, _)| seconds.is_some_and(|s| s >= MIN_PART_SECONDS))
+        .map(|(path, ..)| path.clone())
+        .collect();
+    if kept.is_empty() {
+        // Nothing known to be long enough: the biggest file rather than nothing
+        kept.extend(parts.iter().max_by_key(|(_, _, bytes)| *bytes).map(|(path, ..)| path.clone()));
+    }
+    let done = parts
+        .iter()
+        .filter(|(path, seconds, _)| seconds.is_some() || kept.contains(path))
+        .map(|(path, ..)| path.clone())
+        .collect();
+    (kept, done)
 }
 
 /// Stops the recording and joins its parts into the final file, leaving out
@@ -439,10 +464,10 @@ fn part_seconds(ffmpeg: &Path, part: &Path) -> u64 {
 /// running.
 #[tauri::command]
 async fn stop_recording(recorder: tauri::State<'_, RecorderState>) -> Result<Option<String>, String> {
+    let ffmpeg = ffmpeg_path()?;
     let Some(mut rec) = recorder.current.lock().unwrap().take() else {
         return Ok(None);
     };
-    let ffmpeg = ffmpeg_path()?;
     let path = tauri::async_runtime::spawn_blocking(move || {
         use std::io::Write;
         use std::process::Command;
@@ -464,18 +489,15 @@ async fn stop_recording(recorder: tauri::State<'_, RecorderState>) -> Result<Opt
             let _ = rec.child.wait();
         }
 
-        let mut kept: Vec<PathBuf> = rec
+        let parts: Vec<_> = rec
             .parts
             .iter()
-            .filter(|p| part_seconds(&ffmpeg, p) >= MIN_PART_SECONDS)
-            .cloned()
+            .map(|p| {
+                let bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+                (p.clone(), part_seconds(&ffmpeg, p), bytes)
+            })
             .collect();
-        if kept.is_empty() {
-            // Nothing long enough: keep the longest rather than nothing
-            if let Some(longest) = rec.parts.iter().max_by_key(|p| part_seconds(&ffmpeg, p)) {
-                kept.push(longest.clone());
-            }
-        }
+        let (kept, done) = sort_parts(&parts);
         let joined = if kept.len() == 1 {
             std::fs::rename(&kept[0], &rec.target).is_ok()
         } else {
@@ -499,7 +521,7 @@ async fn stop_recording(recorder: tauri::State<'_, RecorderState>) -> Result<Opt
                 }
         };
         if joined {
-            for part in &rec.parts {
+            for part in &done {
                 let _ = std::fs::remove_file(part);
             }
             rec.target
@@ -1151,4 +1173,39 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_duration_or_says_it_is_unknown() {
+        assert_eq!(parse_duration("  Duration: 00:23:41.52, start: 0"), Some(1421));
+        assert_eq!(parse_duration("  Duration: N/A, bitrate: N/A"), None);
+        assert_eq!(parse_duration("moov atom not found"), None);
+    }
+
+    #[test]
+    fn never_deletes_a_part_of_unknown_length() {
+        let part = |name: &str| PathBuf::from(name);
+        let (kept, done) = sort_parts(&[
+            (part("desktop"), Some(3), 10),
+            (part("damaged"), None, 900),
+            (part("game"), Some(600), 500),
+        ]);
+        assert_eq!(kept, [part("game")]);
+        assert_eq!(done, [part("desktop"), part("game")]);
+    }
+
+    #[test]
+    fn keeps_the_biggest_part_when_none_is_known_to_be_long() {
+        let part = |name: &str| PathBuf::from(name);
+        let (kept, done) = sort_parts(&[
+            (part("small"), None, 10),
+            (part("big"), None, 900),
+        ]);
+        assert_eq!(kept, [part("big")]);
+        assert_eq!(done, [part("big")]);
+    }
 }

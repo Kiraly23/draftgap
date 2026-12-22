@@ -9,6 +9,7 @@ import {
     sightBefore,
 } from "@draftgap/core/src/review/minimap-read";
 import { cn } from "../../../utils/style";
+import { mediaEvent } from "../../../utils/media";
 import { clock, minimapSize } from "./reviewState";
 
 /** The minimap's margin from the corner, a share of the video's height. */
@@ -105,6 +106,7 @@ export function createSnapshotter(src: () => string | undefined) {
         current = s;
         if (s) video.src = s;
         else video.removeAttribute("src");
+        void next();
     });
     onCleanup(() => {
         queue = [];
@@ -113,22 +115,19 @@ export function createSnapshotter(src: () => string | undefined) {
     });
 
     async function next() {
-        if (busy) return;
+        // Without a video yet, the pictures asked for wait for it
+        if (busy || !current) return;
         const job = queue.shift();
         if (!job) return;
         busy = true;
         try {
             if (video.readyState < 1) {
-                await new Promise((resolve) =>
-                    video.addEventListener("loadedmetadata", resolve, {
-                        once: true,
-                    }),
-                );
+                if (video.error) throw new Error(video.error.message);
+                await mediaEvent(video, "loadedmetadata");
             }
+            const seeked = mediaEvent(video, "seeked");
             video.currentTime = Math.max(0, job.time);
-            await new Promise((resolve) =>
-                video.addEventListener("seeked", resolve, { once: true }),
-            );
+            await seeked;
             // "seeked" comes before the frame is decoded: drawn then, it
             // would be black
             await Promise.race([
@@ -138,6 +137,9 @@ export function createSnapshotter(src: () => string | undefined) {
                 new Promise((resolve) => setTimeout(resolve, 1500)),
             ]);
             draw(job.canvas, video);
+        } catch (e) {
+            // This picture is missing; the others are still tried
+            logError("review-snapshot", e);
         } finally {
             busy = false;
             void next();

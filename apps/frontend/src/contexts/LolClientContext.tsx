@@ -7,6 +7,7 @@ import {
     JSX,
     onCleanup,
     useContext,
+    untrack,
 } from "solid-js";
 import { createStore } from "solid-js/store";
 import {
@@ -36,6 +37,7 @@ import { useMedia } from "../hooks/useMedia";
 import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
 import { logError } from "../utils/log";
+import { startPolling } from "../utils/poll";
 import { useDraftFilters } from "./DraftFiltersContext";
 
 const createChampSelectSession = (): LolChampSelectChampSelectSession => ({
@@ -193,6 +195,18 @@ export const createLolClientContext = () => {
             }[role];
         };
 
+        const positions = new Map(
+            firstTime
+                ? []
+                : champSelectSession.myTeam.map((s) => [
+                      s.cellId,
+                      s.assignedPosition,
+                  ]),
+        );
+        const positionChanged = (s: LolChampSelectChampSelectPlayerSelection) =>
+            positions.has(s.cellId) &&
+            positions.get(s.cellId) !== s.assignedPosition;
+
         const processSelection = (
             selection: LolChampSelectChampSelectPlayerSelection,
             team: Team,
@@ -207,6 +221,16 @@ export const createLolClientContext = () => {
             if (selection.championId) {
                 const championKey = selection.championId.toString();
                 if (teamPicks[index].championKey === championKey) {
+                    // Two players swapped positions after picking. Only a
+                    // change from the client counts: a role set by hand stays
+                    if (role !== undefined && positionChanged(selection)) {
+                        pickChampion(team, index, championKey, role, {
+                            updateSelection: false,
+                            resetFilters: false,
+                            reportEvent: false,
+                            updateView: false,
+                        });
+                    }
                     return false;
                 }
                 const resetFilters =
@@ -347,104 +371,120 @@ export const createLolClientContext = () => {
         setOwnedChampions(new Set(ownedChampions.map((c) => String(c))));
     };
 
-    const [integrationTimeout, setIntegrationTimeout] = createSignal<
-        NodeJS.Timeout | undefined
-    >();
+    let stopPolling: (() => void) | undefined;
 
     const startLolClientIntegration = () => {
         if (!isDesktop) return;
 
-        const update = async () => {
-            try {
-                if (!hasCurrentSummoner()) {
-                    const summoner = await getCurrentSummoner();
-                    if (summoner) {
-                        setCurrentSummoner(summoner);
-                        setHasCurrentSummoner(true);
-                    }
-                }
+        // Called from an effect: what a step reads must not run it again,
+        // and a second start must not leave two loops running
+        stopPolling?.();
+        stopPolling = untrack(() => startPolling(update));
+    };
 
-                const session = await getChampSelectSession();
-                if (session == null) {
-                    // Outside champion select, a game may be loading or on
-                    const flow = await getGameflowSession();
-                    const next = isLivePhase(
-                        (flow as { phase?: unknown } | null)?.phase,
-                    )
-                        ? ClientState.InGame
-                        : ClientState.MainMenu;
-
-                    if (
-                        clientState() !== ClientState.MainMenu &&
-                        clientState() !== ClientState.InGame
-                    ) {
-                        setBans([]);
-                        setOwnedChampions(new Set<string>());
-                    }
-                    if (clientState() === ClientState.InChampSelect) {
-                        leaveChampSelect();
-                    }
-
-                    batch(() => {
-                        setGameflowSession(
-                            next === ClientState.InGame ? flow : undefined,
-                        );
-                        setClientState(next);
-                    });
+    const update = async (active: () => boolean) => {
+        try {
+            if (!hasCurrentSummoner()) {
+                const summoner = await getCurrentSummoner();
+                if (!active()) return 0;
+                if (summoner) {
+                    setCurrentSummoner(summoner);
+                    setHasCurrentSummoner(true);
                 } else {
-                    batch(() => {
-                        if (clientState() !== ClientState.InChampSelect) {
-                            updateUnownedChampions();
-                            checkImportFavourites();
-                            resetAll();
-                            setBans([]);
-
-                            // The position the game gave you feeds the hints
-                            // (bans, pick order, recommended pick), never the
-                            // table's filter; none in blind pick, where the
-                            // duo's role or the preference stands
-                            const me = session.myTeam.find(
-                                (s) => s.cellId === session.localPlayerCellId,
-                            );
-                            enterChampSelect(
-                                me?.assignedPosition
-                                    ? roleFromPosition(me.assignedPosition)
-                                    : undefined,
-                            );
-                        }
-
-                        updateChampSelectSession(
-                            session,
-                            clientState() !== ClientState.InChampSelect,
-                        );
-                        setClientState(ClientState.InChampSelect);
-                    });
+                    // Not logged in yet: the last account is no longer
+                    // the one playing
+                    setCurrentSummoner("puuid", "");
                 }
-                setClientError(undefined);
-            } catch (e) {
-                setClientState(ClientState.NotFound);
-
-                setClientError((e as any).toString());
-                logError("client", e);
             }
 
-            const timeoutMs = {
-                [ClientState.MainMenu]: 1000,
-                [ClientState.InChampSelect]: 500,
-                // Nothing in the session changes once the game has loaded
-                [ClientState.InGame]: 3000,
-                [ClientState.NotFound]: 2000,
-                [ClientState.Disabled]: 2000,
-            }[clientState()];
-            setIntegrationTimeout(setTimeout(() => update(), timeoutMs));
-        };
-        update();
+            const session = await getChampSelectSession();
+            if (!active()) return 0;
+            if (session == null) {
+                // Outside champion select, a game may be loading or on
+                const flow = await getGameflowSession();
+                if (!active()) return 0;
+                const next = isLivePhase(
+                    (flow as { phase?: unknown } | null)?.phase,
+                )
+                    ? ClientState.InGame
+                    : ClientState.MainMenu;
+
+                if (
+                    clientState() !== ClientState.MainMenu &&
+                    clientState() !== ClientState.InGame
+                ) {
+                    setBans([]);
+                    setOwnedChampions(new Set<string>());
+                }
+                if (clientState() === ClientState.InChampSelect) {
+                    leaveChampSelect();
+                }
+
+                batch(() => {
+                    setGameflowSession(
+                        next === ClientState.InGame ? flow : undefined,
+                    );
+                    setClientState(next);
+                });
+            } else {
+                batch(() => {
+                    if (clientState() !== ClientState.InChampSelect) {
+                        updateUnownedChampions();
+                        checkImportFavourites();
+                        resetAll();
+                        setBans([]);
+                    }
+
+                    // The position the game gave you feeds the hints
+                    // (bans, pick order, recommended pick), never the
+                    // table's filter; none in blind pick, where the
+                    // duo's role or the preference stands. Read each
+                    // time: players can swap positions
+                    const me = session.myTeam.find(
+                        (s) => s.cellId === session.localPlayerCellId,
+                    );
+                    enterChampSelect(
+                        me?.assignedPosition
+                            ? roleFromPosition(me.assignedPosition)
+                            : undefined,
+                    );
+
+                    updateChampSelectSession(
+                        session,
+                        clientState() !== ClientState.InChampSelect,
+                    );
+                    setClientState(ClientState.InChampSelect);
+                });
+            }
+            setClientError(undefined);
+        } catch (e) {
+            if (!active()) return 0;
+            if (clientState() === ClientState.InChampSelect) {
+                leaveChampSelect();
+            }
+            // Another account may be logged in when the client is back
+            setHasCurrentSummoner(false);
+            setClientState(ClientState.NotFound);
+
+            setClientError((e as any).toString());
+            logError("client", e);
+        }
+
+        return {
+            [ClientState.MainMenu]: 1000,
+            [ClientState.InChampSelect]: 500,
+            // Nothing in the session changes once the game has loaded
+            [ClientState.InGame]: 3000,
+            [ClientState.NotFound]: 2000,
+            [ClientState.Disabled]: 2000,
+        }[clientState()];
     };
 
     const stopLolClientIntegration = () => {
-        if (integrationTimeout() != null) {
-            clearTimeout(integrationTimeout());
-        }
+        stopPolling?.();
+        stopPolling = undefined;
+        leaveChampSelect();
+        setHasCurrentSummoner(false);
         setClientState(ClientState.Disabled);
     };
 

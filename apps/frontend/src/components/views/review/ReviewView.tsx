@@ -29,6 +29,7 @@ import {
 } from "../../../api/lcu-api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useDuo } from "../../../contexts/DuoContext";
+import { useLolClient } from "../../../contexts/LolClientContext";
 import { useUser } from "../../../contexts/UserContext";
 import { useMedia } from "../../../hooks/useMedia";
 import { recordedGames } from "../../../utils/obs";
@@ -52,6 +53,7 @@ import { ME_COLOR, PARTNER_COLOR } from "../duo/format";
 import {
     addReviewNote,
     clock,
+    followReviewAccount,
     minimapSize,
     removeReviewNote,
     setMinimapSize,
@@ -73,10 +75,16 @@ export default function ReviewView() {
     const { isDesktop } = useMedia();
     const name = useChampionName();
     const duo = useDuo();
+    const { currentSummoner } = useLolClient();
     ((window as any).DRAFTGAP_DEBUG ??= {}).review = { show: setFakeReview };
 
+    // Another account, or the client opened after this page: read again
+    const account = createMemo(() => currentSummoner.puuid);
+    const partner = createMemo(() => duo.setup()?.partner.puuid);
+    createEffect(() => followReviewAccount(account()));
+
     const [history] = createResource(
-        () => (isDesktop ? true : undefined),
+        () => (isDesktop ? `account:${account()}` : undefined),
         async () => {
             try {
                 const games =
@@ -97,8 +105,13 @@ export default function ReviewView() {
         reviewGameId() ?? history()?.[0]?.gameId ?? undefined;
 
     const [review] = createResource(
-        () => (isDesktop && !fakeReview() ? selected() : undefined),
-        async (gameId) => {
+        () => {
+            const gameId = selected();
+            return isDesktop && !fakeReview() && gameId !== undefined
+                ? { gameId, account: account(), partner: partner() }
+                : undefined;
+        },
+        async ({ gameId, partner }) => {
             try {
                 const [summoner, game, timeline] = await Promise.all([
                     getCurrentSummoner(),
@@ -110,7 +123,7 @@ export default function ReviewView() {
                     game,
                     timeline ?? undefined,
                     summoner.puuid,
-                    duo.setup()?.partner.puuid,
+                    partner,
                 );
             } catch (e) {
                 logError("review", e);

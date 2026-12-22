@@ -39,6 +39,7 @@ import { ClientState, useLolClient } from "./LolClientContext";
 import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
+import { readStored, writeStored } from "../utils/storage";
 import { LolSummonerSummoner } from "../types/Lcu";
 import { isPresetPartner, RUSH_PRESET } from "./duoPreset";
 import {
@@ -105,22 +106,16 @@ const emptyStored = (): Stored => ({
     themes: {},
 });
 
-function readStored(): Stored {
-    try {
-        const raw = localStorage.getItem(DUO_KEY);
-        if (!raw) return emptyStored();
-        const parsed = JSON.parse(raw) as Partial<Stored>;
-        return {
-            ...emptyStored(),
-            ...parsed,
-            ranks: {
-                me: parsed.ranks?.me ?? [],
-                partner: parsed.ranks?.partner ?? [],
-            },
-        };
-    } catch {
-        return emptyStored();
-    }
+function parseJournal(value: unknown): Stored {
+    const parsed = value as Partial<Stored>;
+    return {
+        ...emptyStored(),
+        ...parsed,
+        ranks: {
+            me: parsed.ranks?.me ?? [],
+            partner: parsed.ranks?.partner ?? [],
+        },
+    };
 }
 
 /** Two weeks back, at midnight: a new duo sees its last games at once. */
@@ -130,6 +125,12 @@ export function defaultSince() {
     date.setDate(date.getDate() - 14);
     return date.getTime();
 }
+
+/** Whether games read for one setup still belong to the other. */
+const isSameDuo = (a: DuoSetup | undefined, b: DuoSetup) =>
+    a?.me?.puuid === b.me?.puuid &&
+    a?.partner.puuid === b.partner.puuid &&
+    a?.since === b.since;
 
 /** The logged-in account, by Riot ID. */
 function accountOf(
@@ -149,14 +150,10 @@ export function createDuoContext() {
     const nuzlocke = useNuzlocke();
     const { isDesktop } = useMedia();
 
-    const [stored, setStored] = createSignal<Stored>(readStored());
-    createEffect(() => {
-        try {
-            localStorage.setItem(DUO_KEY, JSON.stringify(stored()));
-        } catch {
-            // A full or blocked storage loses the journal; nothing to do here
-        }
-    });
+    const [stored, setStored] = createSignal<Stored>(
+        readStored(DUO_KEY, parseJournal, emptyStored),
+    );
+    createEffect(() => void writeStored(DUO_KEY, stored()));
 
     // One memo per part of the store: a note or a theme written leaves the
     // games, and everything computed from them, alone
@@ -439,6 +436,8 @@ export function createDuoContext() {
                 current.me.puuid,
                 current.partner.puuid,
             );
+            // The duo may have changed while the game was read
+            if (!isSameDuo(setup(), current)) return;
             if (analysis) keepAnalyses({ [gameId]: analysis });
             else unanalyzable.add(gameId);
         } finally {
@@ -551,7 +550,7 @@ export function createDuoContext() {
 
             setStored((s) => {
                 // The duo may have changed while the games were read
-                if (s.setup?.partner.puuid !== current.partner.puuid) return s;
+                if (!isSameDuo(s.setup, { ...current, me: account })) return s;
                 // Only what changed is replaced, and nothing at all when the
                 // sync found nothing: the page then recomputes nothing
                 const next = { ...s };
