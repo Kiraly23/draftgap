@@ -19,6 +19,7 @@ import { useLolClient } from "../../../contexts/LolClientContext";
 import { useDraftAnalysis } from "../../../contexts/DraftAnalysisContext";
 import { lanesForJungler } from "@draftgap/core/src/draft/game-plan";
 import { LANE_NAME, LEAN_ADVICE } from "../analysis/GamePlan";
+import { WinConditions } from "../analysis/WinConditions";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { useNuzlocke } from "../../../contexts/NuzlockeContext";
 import { ChampionIcon } from "../../icons/ChampionIcon";
@@ -139,6 +140,8 @@ function LiveGamePanel(props: { game: LiveGame }) {
                     </p>
                 </div>
             </header>
+
+            <WinConditions ally={allies().comp} enemy={enemies().comp} />
 
             <FocusBlock title="Ta lane">
                 <Show

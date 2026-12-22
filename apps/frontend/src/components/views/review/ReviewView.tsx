@@ -653,7 +653,9 @@ function ReviewPanel(props: {
                                                         "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
                                                         m.severity === 3
                                                             ? "bg-negative"
-                                                            : "bg-amber-400",
+                                                            : m.severity === 2
+                                                              ? "bg-amber-400"
+                                                              : "bg-sky-400",
                                                     )}
                                                 />
                                                 <span class="w-10 shrink-0 tabular-nums text-ink-2">

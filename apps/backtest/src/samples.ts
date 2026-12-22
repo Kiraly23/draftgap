@@ -1,4 +1,4 @@
-import { isDraftRecord, MIN_GAME_SECONDS, MODEL_VERSION } from "@draftgap/core/src/draft/calibration";
+import { isDraftRecord, MIN_GAME_SECONDS, MODEL_VERSION, type DraftRecord } from "@draftgap/core/src/draft/calibration";
 import { ROLES, type Role } from "@draftgap/core/src/models/Role";
 import { singleTeamComp } from "@draftgap/core/src/draft/team-comp";
 import { draftTerms, predict, type Sample } from "@draftgap/core/src/backtest/temporal";
@@ -24,31 +24,80 @@ function finiteTerms(values: TermWeights) {
         Number.isFinite(values.matchup);
 }
 
+/**
+ * Why a game was left out. Each excluded game gets one reason, the first
+ * check it fails in this order, so the counts add up to the games excluded.
+ */
+export const EXCLUSIONS = [
+    "not-a-game",
+    "remake",
+    "no-outcome",
+    "other-queue",
+    "winrates-off",
+    "other-risk",
+    "no-model",
+    "other-model-version",
+    "other-elo",
+    "data-after-game",
+    "replay-mismatch",
+    "no-earlier-capture",
+    "too-short",
+    "other-patch",
+    "capture-after-game",
+    "unknown-champion",
+    "no-terms",
+] as const;
+export type Exclusion = (typeof EXCLUSIONS)[number];
+
+export const tally = (reasons: Exclusion[]) => {
+    const counts: Partial<Record<Exclusion, number>> = {};
+    for (const r of reasons) counts[r] = (counts[r] ?? 0) + 1;
+    return counts;
+};
+
+/** The one reason an exported prediction cannot be scored, or none. */
+function recordExclusion(r: unknown, cohort: Cohort): Exclusion | undefined {
+    if (!isDraftRecord(r)) return "not-a-game";
+    if (r.void) return "remake";
+    if (typeof r.win !== "boolean") return "no-outcome";
+    if (r.queueId !== RANKED_SOLO_QUEUE) return "other-queue";
+    if (r.ignoreChampionWinrates) return "winrates-off";
+    if (r.riskLevel !== cohort.risk) return "other-risk";
+    const m = r.model;
+    if (!m || !m.terms || !m.weights || !m.patch) return "no-model";
+    if (m.version !== MODEL_VERSION) return "other-model-version";
+    if (m.bracket !== cohort.bracket) return "other-elo";
+    if (!(Date.parse(m.patchDataAt) <= r.recordedAt) ||
+        !(Date.parse(m.fullDataAt) <= r.recordedAt)) return "data-after-game";
+    // JSON nulls can silently become zero in a product. Check before replay.
+    const replay = finiteTerms(m.terms) && finiteTerms(m.weights)
+        ? predict(m.terms, m.weights)
+        : NaN;
+    if (!Number.isFinite(replay) || Math.abs(replay - r.winrate) > 1e-8)
+        return "replay-mismatch";
+}
+
 /** Exported predictions use the player's perspective. Never concatenate them
  * with the blue-side samples reconstructed from Riot's post-game positions. */
 export function recordedSamples(input: unknown[], cohort: Cohort) {
     const samples: Sample[] = [];
-    let replayMismatches = 0;
+    const reasons: Exclusion[] = [];
     for (const r of input) {
-        if (!isDraftRecord(r) || r.void || typeof r.win !== "boolean" ||
-            r.queueId !== RANKED_SOLO_QUEUE || r.ignoreChampionWinrates ||
-            r.riskLevel !== cohort.risk) continue;
-        const m = r.model;
-        if (!m || m.version !== MODEL_VERSION || m.bracket !== cohort.bracket ||
-            !m.terms || !m.weights || !m.patch ||
-            !(Date.parse(m.patchDataAt) <= r.recordedAt) ||
-            !(Date.parse(m.fullDataAt) <= r.recordedAt)) continue;
-        // JSON nulls can silently become zero in a product. Check before replay.
-        const replay = finiteTerms(m.terms) && finiteTerms(m.weights)
-            ? predict(m.terms, m.weights)
-            : NaN;
-        if (!Number.isFinite(replay) || Math.abs(replay - r.winrate) > 1e-8) {
-            replayMismatches++;
+        const reason = recordExclusion(r, cohort);
+        if (reason) {
+            reasons.push(reason);
             continue;
         }
-        samples.push({ id: String(r.gameId), at: r.recordedAt, won: r.win, terms: m.terms });
+        const record = r as DraftRecord;
+        samples.push({
+            id: String(record.gameId),
+            at: record.recordedAt,
+            won: record.win!,
+            terms: record.model!.terms!,
+        });
     }
-    return { samples, replayMismatches };
+    const excluded = tally(reasons);
+    return { samples, excluded, replayMismatches: excluded["replay-mismatch"] ?? 0 };
 }
 
 function asComp(team: DatedDraft["allyTeam"], source: Archive) {
@@ -63,19 +112,33 @@ function asComp(team: DatedDraft["allyTeam"], source: Archive) {
 }
 
 /** Archives arrive oldest first. A capture must precede the match, including
- * both files' own timestamps. Today's mutable URLs are never a fallback. */
-export function sampleFromArchive(d: DatedDraft, source: Archive, cohort: Cohort) {
-    if (!d.matchId || !d.gameVersion || typeof d.allyWon !== "boolean" || d.queueId !== RANKED_SOLO_QUEUE ||
-        !(d.duration >= MIN_GAME_SECONDS) || !(source.capturedAt < d.startedAt) ||
-        source.bracket !== cohort.bracket || !patchNumber(d.gameVersion) ||
-        patchNumber(d.gameVersion) !== patchNumber(source.patch.version) ||
-        !(Date.parse(source.full.date) <= source.capturedAt) ||
-        !(Date.parse(source.patch.date) <= source.capturedAt)) return;
+ * both files' own timestamps. Today's mutable URLs are never a fallback.
+ * Returns the sample, or the one reason the game cannot be scored. */
+export function readArchived(
+    d: DatedDraft,
+    source: Archive,
+    cohort: Cohort,
+): Sample | Exclusion {
+    if (!d.matchId || !d.gameVersion || !patchNumber(d.gameVersion)) return "not-a-game";
+    if (typeof d.allyWon !== "boolean") return "no-outcome";
+    if (d.queueId !== RANKED_SOLO_QUEUE) return "other-queue";
+    if (!(d.duration >= MIN_GAME_SECONDS)) return "too-short";
+    if (source.bracket !== cohort.bracket) return "other-elo";
+    if (!(source.capturedAt < d.startedAt)) return "no-earlier-capture";
+    if (patchNumber(d.gameVersion) !== patchNumber(source.patch.version)) return "other-patch";
+    if (!(Date.parse(source.full.date) <= source.capturedAt) ||
+        !(Date.parse(source.patch.date) <= source.capturedAt)) return "capture-after-game";
     const allies = asComp(d.allyTeam, source);
     const enemies = asComp(d.enemyTeam, source);
-    if (!allies || !enemies) return;
+    if (!allies || !enemies) return "unknown-champion";
     const terms = draftTerms(source.patch, source.full, allies, enemies, {
         riskLevel: cohort.risk, minGames: 0, ignoreChampionWinrates: false,
     });
-    if (terms) return { id: d.matchId, at: d.startedAt, won: d.allyWon, terms };
+    if (!terms) return "no-terms";
+    return { id: d.matchId, at: d.startedAt, won: d.allyWon, terms };
+}
+
+export function sampleFromArchive(d: DatedDraft, source: Archive, cohort: Cohort) {
+    const read = readArchived(d, source, cohort);
+    return typeof read === "string" ? undefined : read;
 }

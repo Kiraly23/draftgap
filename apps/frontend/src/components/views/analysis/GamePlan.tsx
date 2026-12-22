@@ -28,6 +28,13 @@ import {
     useChampionName,
 } from "../focus/FocusGameSection";
 import { record, WORDING } from "../duo/DuoTrends";
+import {
+    FULL_TEAM,
+    TempoTag,
+    useWinPlan,
+    WinPlanColumns,
+    WinPlanSource,
+} from "./WinConditions";
 
 /** Teams need this many champions before their shape means anything. */
 const MIN_CHAMPIONS = 3;
@@ -38,9 +45,10 @@ const ratingPoints = (rating: number) => (ratingToWinrate(rating) - 0.5) * 100;
 const percent = (share: number) => `${Math.round(share * 100)} %`;
 
 /**
- * What the draft asks of the game: which team is stronger early, how the
- * bottom lane and the junglers stand, what to build against, and the duo's
- * own weak spot. Each line shows once the champions it needs are known.
+ * What the draft asks of the game, in one card: the early game (where to
+ * play, the bottom lane, the junglers), then how each team wins once both
+ * line-ups are complete, then what to build against and the duo's own weak
+ * spot. Each line shows once the champions it needs are known.
  */
 export function GamePlan() {
     const { dataset, dataset30Days } = useDataset();
@@ -104,6 +112,13 @@ export function GamePlan() {
             .filter((a): a is DuoGameAnalysis => a !== undefined);
         return focusTrend(duoTrends(read));
     });
+    const plan = useWinPlan(allyTeamComp, opponentTeamComp);
+    const early = () => bot() || jungle() || lanes().length > 0;
+    const teamsFilling = () =>
+        !plan() &&
+        allyTeamComp().size >= MIN_CHAMPIONS &&
+        opponentTeamComp().size >= MIN_CHAMPIONS;
+
     const partnerName = () =>
         duo.setup()?.partner.name.split("#")[0] ??
         (isJungler() ? "Ton ADC" : "Ton jungle");
@@ -116,10 +131,19 @@ export function GamePlan() {
 
     return (
         <Show
-            when={bot() || jungle() || lanes().length || damage() || duoFocus()}
+            when={early() || plan() || damage() || duoFocus()}
         >
             <section class="mb-10 flex flex-col gap-4 rounded-lg border border-neutral-800 bg-surface p-5">
-                <h3 class="text-[16px] font-semibold">Plan de jeu</h3>
+                <header class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 class="text-[16px] font-semibold">Plan de jeu</h3>
+                    <Show when={plan()}>
+                        {(p) => <TempoTag side={p().tempo.side} />}
+                    </Show>
+                </header>
+
+                <Show when={early()}>
+                    <GroupTitle>Début de partie</GroupTitle>
+                </Show>
 
                 <Show when={lanes().length > 0}>
                     <PlanLine label="Où jouer">
@@ -200,6 +224,22 @@ export function GamePlan() {
                     )}
                 </Show>
 
+                <Show when={plan()}>
+                    {(p) => (
+                        <WinPlanColumns
+                            plan={p()}
+                            ally={allyTeamComp()}
+                            enemy={opponentTeamComp()}
+                        />
+                    )}
+                </Show>
+                <Show when={teamsFilling()}>
+                    <p class="text-[13px] text-neutral-400">
+                        Comment gagner et à quoi faire attention : dès que les
+                        deux équipes ont leurs {FULL_TEAM} champions.
+                    </p>
+                </Show>
+
                 <Show when={damage()}>
                     {(d) => (
                         <PlanLine label="Leurs dégâts">
@@ -238,6 +278,9 @@ export function GamePlan() {
                     }}
                 </Show>
 
+                <Show when={plan()}>
+                    {(p) => <WinPlanSource plan={p()} />}
+                </Show>
                 <Show when={bot() && !isJungler()}>
                     <p class="text-neutral-400 text-[12px]">
                         Les conseils de lane viennent de tes guides ADC, pas du
@@ -274,6 +317,14 @@ function jungleText(earlyGap: number) {
     return earlyGap > 0
         ? `le vôtre gagne plus les parties courtes (${signed(earlyGap)}) : jouez tôt autour de lui, ganks bot et invades.`
         : `le leur gagne plus les parties courtes (${signed(earlyGap)}) : couvrez ses ganks bot et évitez les escarmouches avant 20 min.`;
+}
+
+function GroupTitle(props: { children: JSX.Element }) {
+    return (
+        <h4 class="text-[13px] font-semibold text-neutral-400">
+            {props.children}
+        </h4>
+    );
 }
 
 function PlanLine(props: { label: string; children: JSX.Element }) {

@@ -9,6 +9,16 @@ import { Role, ROLES } from "@draftgap/core/src/models/Role";
 
 const PREFERRED_ROLE_KEY = "draftgap-preferred-role";
 
+const EXPRESS_MODE_KEY = "draftgap-express";
+
+function readExpressMode() {
+    try {
+        return localStorage.getItem(EXPRESS_MODE_KEY) === "1";
+    } catch {
+        return false;
+    }
+}
+
 function readPreferredRole(): Role {
     try {
         const stored = localStorage.getItem(PREFERRED_ROLE_KEY);
@@ -22,6 +32,16 @@ function readPreferredRole(): Role {
 }
 
 export function createDraftFiltersContext() {
+    const [expressMode, setMode] = createSignal(readExpressMode());
+    function setExpressMode(enabled: boolean) {
+        setMode(enabled);
+        try {
+            localStorage.setItem(EXPRESS_MODE_KEY, enabled ? "1" : "0");
+        } catch {
+            // Keep the preference for this session if storage is unavailable.
+        }
+    }
+
     const [search, setSearch] = createSignal("");
     const [roleFilter, setRoleFilter] = createSignal<Role | undefined>();
 
@@ -86,6 +106,8 @@ export function createDraftFiltersContext() {
     }
 
     return {
+        expressMode,
+        setExpressMode,
         search,
         setSearch,
         roleFilter,

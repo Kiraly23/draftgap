@@ -14,7 +14,7 @@ Le modèle 3.13.0 enregistre avant le résultat les trois contributions de la dr
 
 Le rapport filtre la version, la file, le rang des données et le réglage de risque. Il écarte les fiches sans issue, les remakes et les parties où la force individuelle était désactivée. Le point de vue est celui du joueur. Les fichiers de comptes différents doivent rester séparés.
 
-Avec `--records`, le compteur `replayMismatches` détaille une partie des exclusions déjà comptées dans `excluded`. Une fiche présentant un terme ou un poids non numérique, ou un écart de probabilité supérieur à `1e-8` au rejeu, est écartée. Le calcul continue avec les fiches valides. Si le compteur est élevé, vérifier la provenance de l’export avant d’interpréter les résultats. Les contrôles sur les doublons et les trois journées minimales restent bloquants.
+Chaque partie écartée reçoit un seul motif : le premier contrôle qu’elle échoue. Le détail figure dans `exclusions`, et la somme des motifs plus les parties retenues redonne exactement le nombre de parties du fichier ; sinon la commande s’arrête. Avec `--records`, le compteur `replayMismatches` reprend le motif `replay-mismatch`. Une fiche présentant un terme ou un poids non numérique, ou un écart de probabilité supérieur à `1e-8` au rejeu, est écartée. Le calcul continue avec les fiches valides. Si le compteur est élevé, vérifier la provenance de l’export avant d’interpréter les résultats. Les contrôles sur les doublons et les trois journées minimales restent bloquants.
 
 ## Parties Riot et archives datées
 
@@ -40,4 +40,5 @@ La commande de collecte conserve l’identifiant, l’heure de démarrage, la du
 - La validation sélectionne un modèle par perte logarithmique. Le test mesure ensuite le choix figé. Les autres résultats de test sont descriptifs. Si le test sert à choisir une autre variante, réserver une nouvelle période à l’évaluation.
 - Pour Brier et la perte logarithmique, les petites valeurs sont préférables. Les références à 50 % valent 0,25 et environ 0,6931. Les tranches donnent le nombre de parties, la prédiction moyenne et la fréquence observée.
 - Un écart négatif de `selectedMinusFixedLogLoss.delta` favorise le modèle sélectionné. Dès dix journées de test, l’intervalle indicatif à 95 % rééchantillonne les journées par paires, 2 000 fois. En dessous, sa valeur est `null`.
+- `verdict` résume le test : nombre de parties et de journées, puis `same-model` (la validation garde les poids fixes), `too-few-days` (moins de dix journées, pas d’intervalle), `better` (intervalle entièrement sous zéro), `worse` (entièrement au-dessus) ou `no-difference` (l’intervalle contient zéro). La même phrase s’affiche en français sur la sortie d’erreur.
 - Une courte série personnelle reste exploratoire. Les résultats ne changent jamais automatiquement les réglages du joueur.

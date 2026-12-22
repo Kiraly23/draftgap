@@ -2,9 +2,10 @@ import "dotenv/config";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { evaluateChronologically, type Sample } from "@draftgap/core/src/backtest/temporal";
+import { verdictText } from "./report";
 import { isEloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
 import { RiskLevel } from "@draftgap/core/src/risk/risk-level";
-import { recordedSamples, sampleFromArchive, type Archive, type Cohort } from "./samples";
+import { readArchived, recordedSamples, tally, type Archive, type Cohort, type Exclusion } from "./samples";
 import { DATASET_VERSION } from "@draftgap/core/src/models/dataset/Dataset";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import { fetchDrafts, getPuuid, type DatedDraft } from "./riot";
@@ -100,14 +101,19 @@ async function replay(input: DatedDraft[], options: Cohort) {
         .sort();
     const drafts = [...input].sort((a, b) => a.startedAt - b.startedAt);
     const rows: Sample[] = [];
+    const reasons: Exclusion[] = [];
     let i = 0;
     let previous: Archive | undefined;
     function consume(until: number) {
         while (i < drafts.length && drafts[i]!.startedAt <= until) {
             const draft = drafts[i++]!;
-            if (!previous) continue;
-            const sample = sampleFromArchive(draft, previous, options);
-            if (sample) rows.push(sample);
+            if (!previous) {
+                reasons.push("no-earlier-capture");
+                continue;
+            }
+            const read = readArchived(draft, previous, options);
+            if (typeof read === "string") reasons.push(read);
+            else rows.push(read);
         }
     }
     // Stream full snapshots one at a time instead of retaining a season in RAM.
@@ -121,7 +127,7 @@ async function replay(input: DatedDraft[], options: Cohort) {
         previous = data;
     }
     consume(Infinity);
-    return rows;
+    return { samples: rows, excluded: tally(reasons), replayMismatches: undefined };
 }
 
 async function run() {
@@ -131,20 +137,27 @@ async function run() {
     const path = records ?? arg("drafts", "drafts.json")!;
     const input: unknown = await Bun.file(path).json();
     if (!Array.isArray(input)) throw new Error("Expected an array of games");
-    const { samples, replayMismatches } = records
+    const { samples, excluded, replayMismatches } = records
         ? recordedSamples(input, options)
-        : { samples: await replay(input, options), replayMismatches: undefined };
-    console.error(`Eligible: ${samples.length}/${input.length}, excluded: ${input.length - samples.length}`);
-    if (replayMismatches)
-        console.error(`Excluded predictions that could not be reproduced: ${replayMismatches}`);
+        : await replay(input, options);
+    const excludedTotal = Object.values(excluded).reduce((a, b) => a + (b ?? 0), 0);
+    // Every game is either scored or excluded for one reason, never both
+    if (samples.length + excludedTotal !== input.length)
+        throw new Error(`Exclusions do not add up: ${samples.length} + ${excludedTotal} ≠ ${input.length}`);
+    console.error(`Retenues : ${samples.length}/${input.length}, écartées : ${excludedTotal}`);
+    for (const [reason, count] of Object.entries(excluded))
+        console.error(`  ${reason} : ${count}`);
     if (samples.length < 500)
-        console.error("Exploratory results only. Do not copy fitted weights into the app.");
+        console.error("Résultats exploratoires : ne pas recopier les poids ajustés dans l'app.");
+    const report = evaluateChronologically(samples);
+    console.error(verdictText(report.verdict));
     console.log(JSON.stringify({
         perspective: records ? "local player, frozen prediction" : "blue, final positions",
         ...options,
-        excluded: input.length - samples.length,
+        excluded: excludedTotal,
+        exclusions: excluded,
         replayMismatches,
-        ...evaluateChronologically(samples),
+        ...report,
     }, null, 2));
 }
 

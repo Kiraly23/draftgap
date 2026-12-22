@@ -5,6 +5,7 @@ import {
     LcuTimelineEvent,
     assignPositions,
 } from "../focus/lcu-games";
+import { reviewSignals } from "./review-signals";
 
 /**
  * What a game review is built on: every kill, objective and building of the
@@ -55,7 +56,11 @@ export type ReviewFlagKind =
     | "duo-death"
     | "lost-objective"
     | "lost-fight"
-    | "gold-swing";
+    | "gold-swing"
+    // Signals: places to look, read from levels and positions
+    | "objective-level-gap"
+    | "jungle-away"
+    | "death-alone";
 
 export type ReviewFlag = {
     at: number;
@@ -66,8 +71,11 @@ export type ReviewFlag = {
     lost?: string;
     /** Gold lost in the minute, for "gold-swing"; kills, for "lost-fight". */
     amount?: number;
-    /** Whether it was your own death that came before it. */
+    /** Whether it was your own death that came before it; for a signal,
+     * whether it is about you rather than your jungler or your duo. */
     mine?: boolean;
+    /** Your jungler's level and theirs, for "objective-level-gap". */
+    levels?: [number, number];
 };
 
 /** A part of the map, and for jungles and bases, whose side it is. */
@@ -553,6 +561,18 @@ export function buildGameReview(
             lost: d.cost?.thing,
         });
     }
+    flags.push(
+        ...reviewSignals({
+            frames,
+            raw,
+            players,
+            myTeam,
+            me,
+            partner,
+            duration: game.gameDuration ?? 0,
+            placeOf,
+        }),
+    );
     flags.sort((a, b) => b.severity - a.severity || a.at - b.at);
 
     const meStats = game.participants?.find((p) => p.participantId === me.id);

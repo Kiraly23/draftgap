@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { toDatedDraft } from "./riot";
-import { sampleFromArchive, recordedSamples, type Archive } from "./samples";
+import { readArchived, sampleFromArchive, recordedSamples, type Archive } from "./samples";
+import { verdictText } from "./report";
 import { MODEL_VERSION } from "@draftgap/core/src/draft/calibration";
 import { defaultChampionRoleData } from "@draftgap/core/src/models/dataset/ChampionRoleData";
 import { DEFAULT_TERM_WEIGHTS } from "@draftgap/core/src/draft/analysis";
@@ -98,5 +99,68 @@ describe("dated samples", () => {
         ], cohort);
         expect(result.samples.map((s) => s.id)).toEqual(["1", "5"]);
         expect(result.replayMismatches).toBe(2);
+    });
+});
+
+describe("exclusions", () => {
+    it("gives each excluded record one reason, and the counts add up", () => {
+        const date = new Date(t - 50).toISOString();
+        const model = {
+            version: MODEL_VERSION, bracket: cohort.bracket, patch: "16.24.1",
+            patchDataAt: date, fullDataAt: date, weights: DEFAULT_TERM_WEIGHTS,
+            terms: { champion: 0, duo: 0, matchup: 0 },
+        };
+        const r = {
+            model, gameId: 1, recordedAt: t, winrate: 0.5, winrateStdError: 0.01,
+            ally: [], enemy: [], queueId: 420, riskLevel: "medium", win: true,
+        };
+        const input = [
+            r,
+            "garbage",
+            { ...r, gameId: 2, void: "remake" },
+            // A remake on another queue is told as a remake, the first check
+            { ...r, gameId: 3, void: "remake", queueId: 440 },
+            { ...r, gameId: 4, win: undefined },
+            { ...r, gameId: 5, queueId: 440 },
+            { ...r, gameId: 6, model: { ...model, bracket: "gold" } },
+            { ...r, gameId: 7, recordedAt: t - 100 },
+            { ...r, gameId: 8, winrate: 0.7 },
+        ];
+        const { samples, excluded } = recordedSamples(input, cohort);
+        expect(excluded).toEqual({
+            "not-a-game": 1,
+            remake: 2,
+            "no-outcome": 1,
+            "other-queue": 1,
+            "other-elo": 1,
+            "data-after-game": 1,
+            "replay-mismatch": 1,
+        });
+        const total = Object.values(excluded).reduce((a, b) => a + b, 0);
+        expect(samples.length + total).toBe(input.length);
+    });
+
+    it("names why an archived game cannot be scored", () => {
+        const draft = toDatedDraft("g", { info })!;
+        const src = archive();
+        expect(typeof readArchived(draft, src, cohort)).toBe("object");
+        expect(readArchived(draft, { ...src, capturedAt: t }, cohort)).toBe("no-earlier-capture");
+        expect(readArchived({ ...draft, gameVersion: "16.25.0" }, src, cohort)).toBe("other-patch");
+        expect(readArchived({ ...draft, duration: 200 }, src, cohort)).toBe("too-short");
+        const team = { ...draft.allyTeam, 0: "999" };
+        expect(readArchived({ ...draft, allyTeam: team }, src, cohort)).toBe("unknown-champion");
+    });
+});
+
+describe("verdict", () => {
+    const v = { selected: "ridge", testGames: 120, testDays: 12 };
+    it("says what the test period supports, with how much it rests on", () => {
+        expect(verdictText({ ...v, result: "better" })).toBe(
+            "Test : 120 parties sur 12 jours. ridge fait mieux que les poids fixes, intervalle à 95 % entièrement sous zéro.",
+        );
+        expect(verdictText({ ...v, result: "no-difference" })).toContain("contient zéro");
+        expect(verdictText({ ...v, testDays: 4, result: "too-few-days" })).toContain(
+            "Moins de 10 jours de test",
+        );
     });
 });

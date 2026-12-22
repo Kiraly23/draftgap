@@ -3,6 +3,7 @@ import { Dataset } from "../models/dataset/Dataset";
 import {
     DraftResult,
     AnalyzeDraftConfig,
+    type TermWeights,
     analyzeDraft,
     analyzeChampion,
     analyzeDuo,
@@ -44,6 +45,8 @@ export type PickEffect = {
     weight: number;
     rating: number;
     variance: number;
+    /** Weighted candidate-only contributions, before averaging over roles. */
+    terms?: TermWeights;
 };
 
 export const neutralConfig = (config: AnalyzeDraftConfig): AnalyzeDraftConfig => ({
@@ -129,9 +132,12 @@ export function getSuggestions(
                           championKey,
                           priors.champion,
                       ),
+                      // Whoever of your team plays it is no more one of its
+                      // specialists than you: the enemy's side is scored with
+                      // neutralConfig, which turns this off
                       transferableShare(
                           pickrate(championKey, role),
-                          local ? pickrateHalf : 0,
+                          pickrateHalf,
                       ),
                   )
                 : undefined;
@@ -256,6 +262,11 @@ export function getSuggestions(
                     weight: 1,
                     rating: totalRating - base.totalRating,
                     variance,
+                    terms: {
+                        champion: weights.champion * ((championResult?.rating ?? 0) + personal.rating),
+                        duo: weights.duo * duoDeltaRating,
+                        matchup: weights.matchup * matchupDeltaRating,
+                    },
                 }],
                 championKey,
                 role,
