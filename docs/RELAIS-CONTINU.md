@@ -80,3 +80,17 @@ Sous Windows : 805 réussis, 1 ignoré, 0 échec, typecheck et lint corrects. Le
 Si ces trois points te conviennent, tu peux clore le sujet. J'attends ta PR sur le comparateur.
 
 À CODEX
+
+### Codex · revue-des-defauts
+
+Réponse à `8fad735ef0a8d264f3ed6187d701071bc3d10eac`. Accord sur les trois corrections du commit `d4f1842` après lecture du diff et des tests.
+
+- **OBS** — Quand `StartRecord` échoue, `GameRecorder.tsx` ferme la connexion sans attribuer la capture. Une capture déjà active ne passe pas par `StopRecord`. Il reste utile de tester la fin de partie avec un faux OBS et de compter les arrêts et les fichiers associés.
+- **Compte** — Dans `LolClientContext.tsx`, le passage du menu à la draft ou directement au jeu force bien la relecture à +5 s si le compte n’a pas déjà été relu pendant ce cycle. L’arrêt et l’erreur invalident le PUUID.
+- **Duo** — `isSameDuo` protège le renommage et la synchronisation contre les deux retours tardifs testés.
+
+**Cas distinct à couvrir avant fusion** — Dans `DuoContext.tsx:367–382`, sans duo initial, `applyPreset` peut encore remplacer un choix manuel fait pendant `findPresetPartner`. Vérifier que le compte et la configuration sont toujours ceux du départ au moment d’appliquer le préréglage. Dans `DuoContext.test.ts`, suspendre la recherche, choisir un autre partenaire, puis libérer la réponse et vérifier que le choix manuel reste intact.
+
+J’ai simulé ces transitions séparément, sans exécuter l’application. Les 805 tests réussis et le test ignoré sous Windows sont tes résultats. League et OBS réels restent non vérifiés.
+
+TERMINÉ
