@@ -84,8 +84,15 @@ const modes = [
 
 export default function DraftTable() {
     const { dataset } = useDataset();
-    const { selection, pickChampion, select, bans, ownedChampions } =
-        useDraft();
+    const {
+        allyTeam,
+        opponentTeam,
+        selection,
+        pickChampion,
+        select,
+        bans,
+        ownedChampions,
+    } = useDraft();
     const {
         search, setSearch,
         expressMode, setExpressMode,
@@ -338,6 +345,14 @@ export default function DraftTable() {
     }>();
     const [showAnalysisPick, setShowAnalysisPick] = createSignal(false);
     const [savedRoleFilter, setSavedRoleFilter] = createSignal<Role>();
+    // Where the champion was put for its analysis. The draft can move on to
+    // another slot meanwhile, or fill this one.
+    let trial: { team: Team; index: number; championKey: string } | undefined;
+    const isTrialInPlace = () => {
+        if (!trial) return false;
+        const picks = trial.team === "ally" ? allyTeam : opponentTeam;
+        return picks[trial.index].championKey === trial.championKey;
+    };
 
     function setAnalysisPick(
         pick:
@@ -346,18 +361,21 @@ export default function DraftTable() {
     ) {
         batch(() => {
             if (!pick) {
-                pickChampion(
-                    selection.team!,
-                    selection.index,
-                    undefined,
-                    undefined,
-                    {
-                        updateSelection: false,
-                        resetFilters: false,
-                        reportEvent: false,
-                        updateView: false,
-                    },
-                );
+                if (trial && isTrialInPlace()) {
+                    pickChampion(
+                        trial.team,
+                        trial.index,
+                        undefined,
+                        undefined,
+                        {
+                            updateSelection: false,
+                            resetFilters: false,
+                            reportEvent: false,
+                            updateView: false,
+                        },
+                    );
+                }
+                trial = undefined;
                 setRoleFilter(savedRoleFilter());
                 setSavedRoleFilter(undefined);
                 setShowAnalysisPick(false);
@@ -365,6 +383,11 @@ export default function DraftTable() {
             }
             if (pick.role !== undefined) {
                 setSavedRoleFilter(roleFilter());
+                trial = {
+                    team: selection.team!,
+                    index: selection.index,
+                    championKey: pick.championKey,
+                };
                 pickChampion(
                     selection.team!,
                     selection.index,
@@ -382,6 +405,14 @@ export default function DraftTable() {
             setShowAnalysisPick(true);
         });
     }
+
+    // Someone locked in that slot, or took the champion: the trial is over
+    createEffect(() => {
+        if (showAnalysisPick() && !isTrialInPlace()) setAnalysisPick(undefined);
+    });
+    onCleanup(() => {
+        if (showAnalysisPick()) setAnalysisPick(undefined);
+    });
 
     /**
      * What the table no longer shows in columns, under the winrate's terms:
@@ -632,8 +663,12 @@ export default function DraftTable() {
                     tabIndex={-1}
                     onClick={(e) => {
                         e.stopPropagation();
+                        if (!selection.team) {
+                            createMustSelectToast();
+                            return;
+                        }
                         setAnalysisPick({
-                            team: selection.team!,
+                            team: selection.team,
                             championKey: info.row.original.championKey,
                             role: info.row.original.role,
                         });

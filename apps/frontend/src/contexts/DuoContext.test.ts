@@ -34,6 +34,7 @@ const game = {
 mock.module("./LolClientContext", () => ({
     ClientState: { MainMenu: "menu", InChampSelect: "draft" },
     useLolClient: () => ({
+        playedGame: () => undefined,
         clientState: () => "off",
         currentSummoner: {
             puuid: "me",

@@ -1,4 +1,4 @@
-import { retry } from "../utils";
+import { fetchPage } from "../fetch";
 import { type LolalyticsRole } from "./roles";
 import {
     DEFAULT_ELO_BRACKET,
@@ -54,11 +54,8 @@ export async function getLolalyticsQwikChampion2(
     //     queryParams.append("vslane", matchupRole);
     // }
 
-    const res = await retry(() =>
-        fetch(`https://a1.lolalytics.com/mega/?${queryParams.toString()}`),
+    return fetchPage(
+        `https://a1.lolalytics.com/mega/?${queryParams.toString()}`,
+        (text) => JSON.parse(text) as LolalyticsChampion2Response,
     );
-
-    const json = (await res.json()) as LolalyticsChampion2Response;
-
-    return json;
 }

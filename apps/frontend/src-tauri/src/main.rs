@@ -895,7 +895,13 @@ fn append_log(app: tauri::AppHandle, line: String) -> Result<(), String> {
 /// The dataset pipeline in the checkout this app was built from. This is a
 /// personal build: the sync button runs the scraper from source, with the S3
 /// credentials of its `.env`, rather than waiting for a scheduled run.
-const DATASET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dataset");
+///
+/// A build made from a secondary worktree, which has no `.env`, names the
+/// main checkout's pipeline in `DRAFTGAP_DATASET_DIR`.
+const DATASET_DIR: &str = match option_env!("DRAFTGAP_DATASET_DIR") {
+    Some(dir) => dir,
+    None => concat!(env!("CARGO_MANIFEST_DIR"), "/../../dataset"),
+};
 
 static DATASET_SYNCING: AtomicBool = AtomicBool::new(false);
 

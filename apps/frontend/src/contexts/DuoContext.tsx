@@ -146,7 +146,7 @@ function accountOf(
 }
 
 export function createDuoContext() {
-    const { clientState, currentSummoner } = useLolClient();
+    const { clientState, currentSummoner, playedGame } = useLolClient();
     const nuzlocke = useNuzlocke();
     const { isDesktop } = useMedia();
 
@@ -618,7 +618,7 @@ export function createDuoContext() {
         return allies;
     }
 
-    // The last game is in the history by the time you are back in the menu
+    // Back in the menu, then again once the client's history has the game
     createEffect(
         on(
             () =>
@@ -627,6 +627,7 @@ export function createDuoContext() {
                     // The memo, not the store: a note written must not sync
                     partnerPuuid(),
                     currentSummoner.puuid,
+                    playedGame(),
                 ] as const,
             ([client]) => {
                 if (

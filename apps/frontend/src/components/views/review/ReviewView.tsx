@@ -34,6 +34,7 @@ import { useUser } from "../../../contexts/UserContext";
 import { useMedia } from "../../../hooks/useMedia";
 import { recordedGames } from "../../../utils/obs";
 import { cn } from "../../../utils/style";
+import { isTyping } from "../../../utils/keys";
 import { logError } from "../../../utils/log";
 import { LoadingIcon } from "../../icons/LoadingIcon";
 import { useChampionName } from "../focus/FocusGameSection";
@@ -75,7 +76,7 @@ export default function ReviewView() {
     const { isDesktop } = useMedia();
     const name = useChampionName();
     const duo = useDuo();
-    const { currentSummoner } = useLolClient();
+    const { currentSummoner, playedGame } = useLolClient();
     ((window as any).DRAFTGAP_DEBUG ??= {}).review = { show: setFakeReview };
 
     // Another account, or the client opened after this page: read again
@@ -84,8 +85,11 @@ export default function ReviewView() {
     createEffect(() => followReviewAccount(account()));
 
     const [historyRead] = createResource(
-        () => (isDesktop ? `account:${account()}` : undefined),
-        async (source) => {
+        () =>
+            isDesktop
+                ? { source: `account:${account()}`, played: playedGame() }
+                : undefined,
+        async ({ source }) => {
             try {
                 const games =
                     (await getMatchHistory(0, 19))?.games?.games ?? [];
@@ -159,7 +163,7 @@ export default function ReviewView() {
                 {/* The games, as a strip of champions */}
                 <Show when={!fakeReview()}>
                     <Show
-                        when={!historyRead.loading}
+                        when={!historyRead.loading || history()}
                         fallback={<LoadingIcon class="h-5 w-5 animate-spin" />}
                     >
                         <Show
@@ -334,7 +338,7 @@ function ReviewPanel(props: {
     let root: HTMLDivElement | undefined;
     const onKey = (e: KeyboardEvent) => {
         if (!root?.offsetParent) return;
-        if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+        if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === "n") step(1);
         if (e.key === "p") step(-1);
     };

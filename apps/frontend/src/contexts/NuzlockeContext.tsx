@@ -114,7 +114,7 @@ export type BoxFilter = {
 
 export function createNuzlockeContext() {
     const { dataset30Days, isLoaded } = useDataset();
-    const { clientState, champSelectSession } = useLolClient();
+    const { clientState, champSelectSession, playedGame } = useLolClient();
     const { ownedChampions } = useDraft();
     const { isDesktop } = useMedia();
 
@@ -419,12 +419,35 @@ export function createNuzlockeContext() {
     // asked for again
     const unreadable = new Set<string>();
 
+    // One sync at a time; one asked for during it runs right after, so the
+    // game just played is not left out until the next
+    let running: Promise<void> | undefined;
+    let again = false;
+    function syncGames() {
+        if (running) {
+            again = true;
+            return running;
+        }
+        running = (async () => {
+            try {
+                for (let round = 0; round < 3; round++) {
+                    again = false;
+                    await syncOnce();
+                    if (!again) break;
+                }
+            } finally {
+                running = undefined;
+            }
+        })();
+        return running;
+    }
+
     /**
      * Reads the new games of your run and of every followed premade. A game
      * played together is fetched once for all.
      */
-    async function syncGames() {
-        if (!isDesktop || syncing()) return;
+    async function syncOnce() {
+        if (!isDesktop) return;
         const current = run();
         const following = Object.values(followed());
         if (!current && following.length === 0) return;
@@ -538,6 +561,7 @@ export function createNuzlockeContext() {
                     clientState(),
                     run()?.startedAt,
                     Object.keys(followed()).length,
+                    playedGame(),
                 ] as const,
             ([client]) => {
                 if (

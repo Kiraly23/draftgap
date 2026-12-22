@@ -32,6 +32,9 @@ import {
 
 const BATCH_SIZE = 5;
 
+/** A champion just released may have no data yet; more missing is a fault. */
+const MAX_MISSING_CHAMPIONS = 2;
+
 // TODO: Move to Riot API if exists?
 const STAT_SHARD_DATA = {
     5001: {
@@ -328,6 +331,14 @@ async function getDataset(
                 },
             };
         }
+    }
+
+    // Better yesterday's data than today's with holes in it
+    const missing = champions.filter((c) => !dataset.championData[c.key]);
+    if (missing.length > MAX_MISSING_CHAMPIONS) {
+        throw new Error(
+            `${missing.length} champions missing, nothing published: ${missing.map((c) => c.name).join(", ")}`,
+        );
     }
 
     removeRankBias(dataset);

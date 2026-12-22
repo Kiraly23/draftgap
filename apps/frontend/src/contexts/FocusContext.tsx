@@ -129,7 +129,7 @@ type BenchmarkSource = {
 export function createFocusContext() {
     const { config, setConfig } = useUser();
     const { dataset, dataset30Days, isLoaded } = useDataset();
-    const { clientState, champSelectSession } = useLolClient();
+    const { clientState, champSelectSession, playedGame } = useLolClient();
     const { opponentTeamComp, draftAnalysisConfig, analyzeHovers } =
         useDraftAnalysis();
     const { allyTeam } = useDraft();
@@ -401,6 +401,7 @@ export function createFocusContext() {
                     config.focus?.championKey,
                     config.focus?.role,
                     config.focus?.startedAt,
+                    playedGame(),
                 ] as const,
             ([state]) => {
                 if (

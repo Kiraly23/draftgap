@@ -15,6 +15,8 @@ import {
     getCurrentSummoner,
     getGameflowSession,
     getGridChampions,
+    getMatchHistory,
+    getMatchTimeline,
     getPickableChampionIds,
 } from "../api/lcu-api";
 import { getRoleFromString, Role } from "@draftgap/core/src/models/Role";
@@ -38,6 +40,7 @@ import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
 import { logError } from "../utils/log";
 import { startPolling } from "../utils/poll";
+import { createPlayedGameWatcher } from "../utils/playedGame";
 import { createAccountTracker } from "../utils/accountTracker";
 import { useDraftFilters } from "./DraftFiltersContext";
 
@@ -204,6 +207,19 @@ export const createLolClientContext = () => {
                       s.assignedPosition,
                   ]),
         );
+        // What the client said last time, by player: a slot filled by hand is
+        // only overwritten when the client has something new to say about it
+        const choices = new Map(
+            firstTime
+                ? []
+                : [
+                      ...champSelectSession.myTeam,
+                      ...champSelectSession.theirTeam,
+                  ].map((s) => [
+                      s.cellId,
+                      { locked: s.championId, intent: s.championPickIntent },
+                  ]),
+        );
         const positionChanged = (s: LolChampSelectChampSelectPlayerSelection) =>
             positions.has(s.cellId) &&
             positions.get(s.cellId) !== s.assignedPosition;
@@ -251,7 +267,15 @@ export const createLolClientContext = () => {
                 ) {
                     championKey = selection.championPickIntent.toString();
                 }
+                const before = choices.get(selection.cellId);
+                const setByHand =
+                    teamPicks[index].championKey !== undefined &&
+                    !!before &&
+                    !before.locked &&
+                    before.intent === selection.championPickIntent;
+                if (setByHand) return false;
                 if (
+                    teamPicks[index].championKey !== undefined ||
                     teamPicks[index].hoverKey !== championKey ||
                     (championKey &&
                         role !== undefined &&
@@ -396,6 +420,25 @@ export const createLolClientContext = () => {
             }),
     });
 
+    /** The last game played, once the client's history has it. */
+    const [playedGame, setPlayedGame] = createSignal<number>();
+    const played = createPlayedGameWatcher({
+        read: async (gameId) => {
+            try {
+                const history = await getMatchHistory(0, 4);
+                if (!history?.games?.games?.some((g) => g.gameId === gameId)) {
+                    return "missing";
+                }
+            } catch {
+                // Asked again at the next try
+                return "missing";
+            }
+            const timeline = await getMatchTimeline(gameId).catch(() => null);
+            return timeline ? "complete" : "partial";
+        },
+        found: setPlayedGame,
+    });
+
     const startLolClientIntegration = () => {
         if (!isDesktop) return;
 
@@ -446,6 +489,12 @@ export const createLolClientContext = () => {
                     );
                     setClientState(next);
                 });
+                const gameId = liveGame()?.gameId;
+                if (gameId !== undefined) played.playing(gameId);
+                if (next === ClientState.MainMenu) {
+                    await played.check(active);
+                    if (!active()) return 0;
+                }
             } else {
                 if (clientState() !== ClientState.InChampSelect && !justRead) {
                     await account.enter(active);
@@ -561,6 +610,7 @@ export const createLolClientContext = () => {
         champSelectSession,
         currentSummoner,
         liveGame,
+        playedGame,
         startLolClientIntegration,
         stopLolClientIntegration,
         clientError,
