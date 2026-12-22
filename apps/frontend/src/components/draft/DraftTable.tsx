@@ -13,6 +13,7 @@ import { useDraftRecords } from "../../contexts/DraftRecordsContext";
 import { useDraftView } from "../../contexts/DraftViewContext";
 import { rankedChoices } from "@draftgap/core/src/draft/choices";
 import { ChoiceComparison, ExpressChoices } from "./DraftChoices";
+import { createComparison, type DraftMode } from "../../hooks/createComparison";
 import { playable, recommend } from "@draftgap/core/src/draft/recommendation";
 import { TieBreak } from "@draftgap/core/src/models/user/Config";
 import { Table } from "../common/Table";
@@ -28,7 +29,6 @@ import {
     createSignal,
     Match,
     For,
-    on,
     onCleanup,
     onMount,
     Show,
@@ -76,7 +76,6 @@ function formatGames(games: number) {
     return String(Math.round(games));
 }
 
-type DraftMode = "table" | "express" | "compare";
 const modes = [
     ["table", "Tableau"],
     ["express", "Express"],
@@ -245,14 +244,11 @@ export default function DraftTable() {
     });
     const recommendedPick = () => advice().pick;
     const choices = createMemo(() => rankedChoices(advice().legal, recommendedPick()));
-    // A search temporarily shows the table. Keep the two keys here so
-    // clearing the search restores the pair against the latest legal pool.
-    const [compared, setCompared] = createSignal<[string?, string?]>();
-    const visibleMode = () => {
-        if (search()) return "table";
-        if (compared()) return "compare";
-        return expressMode() ? "express" : "table";
-    };
+    const { compared, setCompared, visibleMode } = createComparison({
+        slot: () => [selection.team, selection.index, roleFilter(), playerRole()],
+        search,
+        expressMode,
+    });
     function changeMode(next: DraftMode, other?: string) {
         batch(() => {
             if (next === "compare") {
@@ -265,11 +261,6 @@ export default function DraftTable() {
             setSearch("");
         });
     }
-    createEffect(on(
-        () => [selection.team, selection.index, roleFilter(), playerRole()] as const,
-        () => setCompared(undefined),
-        { defer: true },
-    ));
     const { rememberAdvice } = useDraftRecords();
     const { currentDraftView } = useDraftView();
     createEffect(() => {
