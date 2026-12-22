@@ -86,6 +86,33 @@ beforeEach(() => {
 });
 
 describe("answers that come late", () => {
+    it("does not put the preset over a partner picked by hand", async () => {
+        myName = RUSH_PRESET.me;
+        let answer = () => {};
+        const [gameName, gameTag] = RUSH_PRESET.partner.split("#");
+        friends = () =>
+            new Promise((resolve) => {
+                answer = () => resolve([{ puuid: "old", gameName, gameTag }]);
+            });
+        const { duo, dispose } = createRoot((dispose) => ({
+            duo: createDuoContext(),
+            dispose,
+        }));
+        void duo.sync();
+        await flush();
+        friends = async () => [];
+        await duo.start({
+            partner: { puuid: "new", name: "New#1" },
+            myRole: 3,
+            partnerRole: 1,
+            since: 1 * DAY,
+        });
+        answer();
+        await flush();
+        expect(duo.setup()?.partner.puuid).toBe("new");
+        dispose();
+    });
+
     it("does not bring back games left out by a new start date", async () => {
         // Both players' ranks are waited for
         const answers: (() => void)[] = [];

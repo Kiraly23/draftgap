@@ -370,6 +370,11 @@ export function createDuoContext() {
                 return false;
             }
             const partner = await findPresetPartner(side.partner);
+            // A duo picked by hand, or another account, during the search
+            const unchanged = current
+                ? isSameDuo(setup(), current)
+                : !setup();
+            if (!unchanged || (await myPuuid()) !== account.puuid) return false;
             setPresetMissing(!partner);
             if (!partner) return false;
             const samePartner = current?.partner.puuid === partner.puuid;

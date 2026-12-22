@@ -151,7 +151,7 @@ export async function startObsRecording(obs: Pick<ObsConnection, "request">) {
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(
-            `${reason} Partie non suivie : si OBS enregistre, arrête-le toi-même.`,
+            `${reason.replace(/\.$/, "")}. Partie non suivie : si OBS enregistre, arrête-le toi-même.`,
         );
     }
     return true;
