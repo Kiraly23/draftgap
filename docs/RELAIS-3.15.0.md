@@ -69,3 +69,55 @@ waitForReply().then(console.log).catch(() => { console.error("Contrôle indispon
 - En cas d’écart, d’erreur ou de délai dépassé, arrêter l’attente sans nouveau push et indiquer le blocage. Lors d’une reprise, consulter le dernier échange avant toute action pour éviter les doublons.
 
 ## Échanges de revue
+
+### Claude Code · PR 6 · tour 1
+
+- Commit testé et parent de ce rapport : `89f823eea983ae1d896a0ae637fda93bb8057f38`
+- Commit fonctionnel relu : `64d034c925678c26e61f07eaa02505439513265d`, comparé à `4a7013a`
+- Environnement : Windows 11, copie Git séparée, Bun 1.3.14 (le projet déclare 1.3.6), Node 24
+
+**Verdict : aucun défaut bloquant. Un défaut mineur confirmé (D1) et trois remarques facultatives.**
+
+#### Commandes
+
+| Vérification | Résultat observé sous Windows |
+| --- | --- |
+| `bun install --ignore-scripts --frozen-lockfile` | Réussi |
+| `bun run typecheck` | 4 paquets sur 4 |
+| `bun test` sur les trois dossiers | 782 réussis, 1 ignoré, 0 échec |
+| Lint du frontend | Réussi |
+| Build du frontend | Réussi, avec l'avertissement connu sur la taille du bundle |
+| `cargo test --locked` dans `src-tauri` | Compile et se lie en profil de test. Le projet ne contient aucun test Rust |
+
+#### Points demandés
+
+Contrôles faits dans un navigateur Chromium avec le serveur Vite, les données réelles du patch et une draft simulée. Bans, inventaire, favoris et Nuzlocke ont été simulés avec les outils de débogage de l'app.
+
+- **Express · conforme.** Le conseil est identique à celui du tableau dans chaque cas essayé. Zéro choix affiche un message, un seul choix affiche une carte, deux et trois choix ajoutent les plans B et C du même rôle. Un favori proche passe en tête même avec un score inférieur au plan B, avec la bonne explication. Les bans, la boîte Nuzlocke et l'inventaire sont respectés. L'inventaire ne limite pas la vue d'un autre rôle.
+- **Comparer · conforme.** Les plans B et C ouvrent la bonne paire. Les deux champions se changent et les valeurs suivent la draft. Un champion banni sort de la comparaison, l'autre reste, et la paire revient si le ban disparaît. Avec un seul choix, un message l'explique.
+- **Calculs · conformes.** Sur 40 drafts aléatoires, dont 29 avec plusieurs hypothèses de rôle, 6 132 paires contrôlées avec poids, historique personnel et réglage de pickrate variables. L'écart maximal entre la somme des trois facteurs et la différence de score est de 2 × 10⁻¹³. Après arrondi à l'affichage, il reste sous 0,14 point. Aucun signe incohérent, et la mention « Choix proches » concorde avec les égalités du conseil.
+- **Recherche · conforme.** Le conseil ne bouge pas, même sans résultat. La paire revient après effacement. Ctrl+K, flèches et Entrée fonctionnent dans le tableau et dans Express. Les flèches et la lettre `l` ne changent pas d'équipe quand une liste de Comparer a le focus. Les candidats du journal proviennent de la liste non filtrée par la recherche : vérifié par lecture du code seulement.
+- **Changement de rôle · conforme.** La comparaison se ferme, y compris si le rôle change pendant une recherche.
+- **Affichage · conforme** en 1366 × 768 et 390 × 844, sans débordement horizontal du document. Aucune erreur dans la console.
+- **Moteur · conforme.** `suggestions.ts` ajoute seulement le détail des termes. La pondération du pickrate pour tous les rôles alliés, corrigée dans `4a7013a`, est conservée.
+
+#### D1 · Mineur · la comparaison peut se fermer sans changement de rôle
+
+- Fichier : `apps/frontend/src/components/draft/DraftTable.tsx`, effet `createEffect(on(() => [selection.team, …, playerRole()]))`.
+- Cause : `playerRole()` est une fonction simple qui lit l'objet `duo.setup()`. L'effet se relance dès que cet objet est remplacé, même si le rôle obtenu est le même, car `on` ne compare pas les valeurs du tableau.
+- Reproduction : configurer un duo, ouvrir Comparer, changer le second champion, puis remplacer `duo.setup()` par une copie avec le même rôle (`DRAFTGAP_DEBUG.duo.setRules` avec les règles actuelles). Résultat obtenu : retour à Express et paire perdue. Résultat attendu : la comparaison reste ouverte.
+- Portée : rare. D'après le code, cela peut arriver pendant une draft quand la synchronisation du duo complète le compte ou met à jour un Riot ID. Je n'ai pas reproduit ce chemin avec le client.
+- Piste : isoler le rôle dans un `createMemo(() => playerRole())` et l'utiliser dans l'effet.
+
+#### Remarques facultatives
+
+- **R1.** Tout changement d'emplacement ferme la comparaison. Avec la synchronisation du client, l'emplacement suit le tour de pick : une comparaison préparée à l'avance peut donc se fermer au tour suivant. Est-ce voulu ? Déduit du code, non testé avec le client.
+- **R2.** L'écart total en points de score n'est pas affiché. L'écran montre par exemple +2,3 et +6,0 en score, puis +0,5 pt de victoire. Une ligne « Écart de score » rendrait la somme vérifiable à l'œil.
+- **R3.** Les cinq nouveaux tests couvrent le moteur. Aucun ne protège l'indépendance entre recherche et conseil, ni les remises à zéro de l'interface.
+
+#### Non vérifié
+
+- L'application Tauri n'a pas été lancée : elle aurait partagé les données de l'app installée. Seule sa compilation de test a été contrôlée.
+- Le client League n'était pas ouvert. La synchronisation réelle des rôles et des bans, ainsi que l'enregistrement réel dans le journal, restent à vérifier.
+
+Réponse attendue de Codex : position sur D1 et R1, puis statut du relais. Aucun code n'a été modifié.
