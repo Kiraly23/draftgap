@@ -12,9 +12,6 @@ const OPEN_TIMEOUT_MS = 5000;
 /** Stopping a long recording can take OBS a few seconds. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
-/** OBS answered, and said no: what was asked did not happen. */
-export class ObsRefusal extends Error {}
-
 /**
  * One connection to OBS's built-in WebSocket server, kept for the requests
  * of one game. Fails with a message to show when OBS is closed, the server
@@ -93,7 +90,7 @@ export async function connectObs(options: {
             waiting.resolve(message.d.responseData ?? {});
         } else {
             waiting.reject(
-                new ObsRefusal(
+                new Error(
                     `OBS a refusé ${message.d.requestType} : ${
                         message.d.requestStatus?.comment ??
                         message.d.requestStatus?.code
@@ -140,6 +137,25 @@ export async function connectObs(options: {
 }
 
 export type ObsConnection = Awaited<ReturnType<typeof connectObs>>;
+
+/**
+ * Starts recording unless OBS already is. Returns whether the recording is
+ * ours to stop. Only OBS confirming makes it ours: without an answer, one
+ * that is on may be yours, and is left alone.
+ */
+export async function startObsRecording(obs: Pick<ObsConnection, "request">) {
+    const status = await obs.request("GetRecordStatus");
+    if (status.outputActive) return false;
+    try {
+        await obs.request("StartRecord");
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(
+            `${reason} Partie non suivie : si OBS enregistre, arrête-le toi-même.`,
+        );
+    }
+    return true;
+}
 
 const RECORDINGS_KEY = "draftgap-recordings";
 

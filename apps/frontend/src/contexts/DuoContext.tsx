@@ -333,7 +333,8 @@ export function createDuoContext() {
         }
         if (me === current.me && partner === current.partner) return;
         setStored((s) =>
-            s.setup?.me?.puuid === current.me?.puuid
+            // The duo may have changed while the name was looked for
+            isSameDuo(s.setup, current)
                 ? { ...s, setup: { ...s.setup!, me, partner } }
                 : s,
         );

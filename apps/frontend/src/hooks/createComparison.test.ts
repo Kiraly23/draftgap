@@ -1,9 +1,7 @@
 /// <reference types="bun" />
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
+import "../test/solidClient";
 
-// Bun resolves solid-js to its server build, where nothing is reactive
-// @ts-ignore -- the browser build has no types of its own
-mock.module("solid-js", () => import("solid-js/dist/solid.js"));
 const { createRoot, createSignal } = await import("solid-js");
 const { createComparison } = await import("./createComparison");
 

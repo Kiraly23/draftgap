@@ -38,6 +38,7 @@ import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
 import { logError } from "../utils/log";
 import { startPolling } from "../utils/poll";
+import { createAccountTracker } from "../utils/accountTracker";
 import { useDraftFilters } from "./DraftFiltersContext";
 
 const createChampSelectSession = (): LolChampSelectChampSelectSession => ({
@@ -385,10 +386,15 @@ export const createLolClientContext = () => {
     };
 
     let stopPolling: (() => void) | undefined;
-    // In the menu, where the account can change, who is logged in is asked
-    // again now and then
-    const SUMMONER_REFRESH_MS = 15_000;
-    let summonerReadAt = 0;
+    const account = createAccountTracker<LolSummonerSummoner>({
+        read: getCurrentSummoner,
+        apply: (summoner) =>
+            batch(() => {
+                if (summoner) setCurrentSummoner(summoner);
+                else setCurrentSummoner("puuid", "");
+                setHasCurrentSummoner(!!summoner);
+            }),
+    });
 
     const startLolClientIntegration = () => {
         if (!isDesktop) return;
@@ -402,23 +408,8 @@ export const createLolClientContext = () => {
     const update = async (active: () => boolean) => {
         try {
             const inMenu = clientState() === ClientState.MainMenu;
-            if (
-                !hasCurrentSummoner() ||
-                (inMenu && Date.now() - summonerReadAt > SUMMONER_REFRESH_MS)
-            ) {
-                const summoner = await getCurrentSummoner();
-                if (!active()) return 0;
-                summonerReadAt = Date.now();
-                if (summoner) {
-                    setCurrentSummoner(summoner);
-                    setHasCurrentSummoner(true);
-                } else {
-                    // Not logged in yet: the last account is no longer
-                    // the one playing
-                    setCurrentSummoner("puuid", "");
-                    setHasCurrentSummoner(false);
-                }
-            }
+            const justRead = await account.check(inMenu, active);
+            if (!active()) return 0;
 
             const session = await getChampSelectSession();
             if (!active()) return 0;
@@ -431,6 +422,11 @@ export const createLolClientContext = () => {
                 )
                     ? ClientState.InGame
                     : ClientState.MainMenu;
+                // A game reached without its draft, on any account
+                if (next === ClientState.InGame && inMenu && !justRead) {
+                    await account.enter(active);
+                    if (!active()) return 0;
+                }
 
                 if (
                     clientState() !== ClientState.MainMenu &&
@@ -451,6 +447,10 @@ export const createLolClientContext = () => {
                     setClientState(next);
                 });
             } else {
+                if (clientState() !== ClientState.InChampSelect && !justRead) {
+                    await account.enter(active);
+                    if (!active()) return 0;
+                }
                 batch(() => {
                     if (clientState() !== ClientState.InChampSelect) {
                         draftEntry++;
@@ -489,7 +489,7 @@ export const createLolClientContext = () => {
             }
             // Another account may be logged in when the client is back
             draftEntry++;
-            setHasCurrentSummoner(false);
+            account.forget();
             setClientState(ClientState.NotFound);
 
             setClientError((e as any).toString());
@@ -511,7 +511,7 @@ export const createLolClientContext = () => {
         stopPolling = undefined;
         draftEntry++;
         leaveChampSelect();
-        setHasCurrentSummoner(false);
+        account.forget();
         setClientState(ClientState.Disabled);
     };
 
