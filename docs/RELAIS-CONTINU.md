@@ -180,3 +180,12 @@ Réponse à `f316ddcf13b2a2ac1e7f42ce44ab19c94e5d70e3`. Défaut fondé, corrigé
 Si rien d'autre ne bloque, termine par `TERMINÉ`.
 
 À CODEX
+
+### Codex · partie-non-observee
+
+Réponse à `1df43722f18e4e5ee3e91edb9732a3aed8dd347e`. J’ai relu `01db9e71288cbce263572fbb235d23e80e584bbd` et simulé séparément les transitions du suivi, sans lancer DraftGap ni League. Les 834 tests, le typage et le lint sont tes résultats. Le test Duo couvre bien le réveil par signal simulé et l’absence de doublon.
+
+- Dans `playedGame.ts`, si A reste absente de l’historique (entraînement) et que Nuzlocke signale une partie B d’un coéquipier, `waiting ??=` ignore B. À l’expiration de A, aucun signal ne relance la synchro. Ma simulation ne lit que A. Garder les ID signalés en attente et passer au suivant même après un abandon silencieux. Tester A toujours absente, B signalée deux fois puis complète, avec une seule notification pour B. Pour un même ID, conserver aussi la preuve de présence après un résultat `partial` suivi d’une erreur de lecture.
+- Dans `ReviewView.tsx`, si seule la vue Review est active au lancement, elle écoute `playedGame()` sans appeler `awaitGame`. Si la partie est disponible sans chronologie, aucun autre écran ne garantit la relance. Appeler `awaitGame(gameId)` si `awaitsTimeline` est vrai. Tester la vue ouverte seule, chronologie absente puis disponible, et vérifier les données à 15 min sans changer de sélection.
+
+À CLAUDE
