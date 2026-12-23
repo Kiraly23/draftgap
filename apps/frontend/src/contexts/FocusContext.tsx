@@ -130,7 +130,8 @@ type BenchmarkSource = {
 export function createFocusContext() {
     const { config, setConfig } = useUser();
     const { dataset, dataset30Days, isLoaded } = useDataset();
-    const { clientState, champSelectSession, playedGame } = useLolClient();
+    const { clientState, champSelectSession, playedGame, awaitGame } =
+        useLolClient();
     const { opponentTeamComp, draftAnalysisConfig, analyzeHovers } =
         useDraftAnalysis();
     const { allyTeam } = useDraft();
@@ -341,7 +342,10 @@ export function createFocusContext() {
                     const entry = fetched.get(gameId);
                     if (!entry) continue;
                     // Read again when `playedGame` tells it is complete
-                    if (awaitsTimeline(entry.game, entry.timeline)) continue;
+                    if (awaitsTimeline(entry.game, entry.timeline)) {
+                        awaitGame(gameId);
+                        continue;
+                    }
 
                     const parsed = parseFocusGame(
                         entry.game,

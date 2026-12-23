@@ -431,10 +431,13 @@ export const createLolClientContext = () => {
     /** The last game played, once the client's history has it. */
     const [playedGame, setPlayedGame] = createSignal<number>();
     const played = createPlayedGameWatcher({
-        read: async (gameId) => {
+        read: async (gameId, listed) => {
             try {
-                const history = await getMatchHistory(0, 4);
-                if (!history?.games?.games?.some((g) => g.gameId === gameId)) {
+                const history = listed ? null : await getMatchHistory(0, 4);
+                if (
+                    !listed &&
+                    !history?.games?.games?.some((g) => g.gameId === gameId)
+                ) {
                     return "missing";
                 }
             } catch {
@@ -619,6 +622,8 @@ export const createLolClientContext = () => {
         currentSummoner,
         liveGame,
         playedGame,
+        /** Tells `playedGame` once this game has its timeline. */
+        awaitGame: played.awaiting,
         startLolClientIntegration,
         stopLolClientIntegration,
         clientError,

@@ -146,7 +146,7 @@ function accountOf(
 }
 
 export function createDuoContext() {
-    const { clientState, currentSummoner, playedGame } = useLolClient();
+    const { clientState, currentSummoner, playedGame, awaitGame } = useLolClient();
     const nuzlocke = useNuzlocke();
     const { isDesktop } = useMedia();
 
@@ -407,7 +407,10 @@ export function createDuoContext() {
             const full = game ?? (await getMatch(gameId));
             if (!full) return undefined;
             const timeline = await getMatchTimeline(gameId).catch(() => null);
-            if (awaitsTimeline(full, timeline)) return "later" as const;
+            if (awaitsTimeline(full, timeline)) {
+                awaitGame(gameId);
+                return "later" as const;
+            }
             return analyzeDuoGame(full, timeline ?? undefined, me, partner);
         } catch (e) {
             logError("duo-analysis", e);

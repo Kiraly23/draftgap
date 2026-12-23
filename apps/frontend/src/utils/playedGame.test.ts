@@ -104,4 +104,28 @@ describe("createPlayedGameWatcher", () => {
         await t.watcher.check(always);
         expect(t.found).toEqual([]);
     });
+
+    it("follows a game the app did not see, and keeps the first one", async () => {
+        const t = setup();
+        t.arrives(2, "partial");
+        t.watcher.awaiting(2);
+        t.watcher.awaiting(3);
+        t.wait(5_000);
+        await t.watcher.check(always);
+        expect(t.found).toEqual([]);
+        t.arrives(2);
+        // Asked for again by another screen: not started over
+        t.watcher.awaiting(2);
+        t.wait(5_000);
+        await t.watcher.check(always);
+        expect(t.found).toEqual([2]);
+    });
+
+    it("gives a game it was asked for back at the end, whatever it is", async () => {
+        const t = setup();
+        t.watcher.awaiting(2);
+        t.wait(GIVE_UP_MS + 1);
+        await t.watcher.check(always);
+        expect(t.found).toEqual([2]);
+    });
 });

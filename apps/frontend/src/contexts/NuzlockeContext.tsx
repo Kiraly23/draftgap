@@ -118,7 +118,8 @@ export type BoxFilter = {
 
 export function createNuzlockeContext() {
     const { dataset30Days, isLoaded } = useDataset();
-    const { clientState, champSelectSession, playedGame } = useLolClient();
+    const { clientState, champSelectSession, playedGame, awaitGame } =
+        useLolClient();
     const { ownedChampions } = useDraft();
     const { isDesktop } = useMedia();
 
@@ -494,6 +495,7 @@ export function createNuzlockeContext() {
                     const entry = await fetchGame(gameId);
                     // Read again when `playedGame` tells it is complete
                     if (entry && awaitsTimeline(entry.game, entry.timeline)) {
+                        awaitGame(gameId);
                         continue;
                     }
                     const parsed = entry

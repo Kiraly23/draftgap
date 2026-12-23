@@ -16,6 +16,9 @@ Object.defineProperty(globalThis, "localStorage", {
 let myName = "Autre#EUW";
 let friends: () => Promise<unknown[]> = async () => [];
 let ranks: () => Promise<null> = async () => null;
+let awaited: number[] = [];
+let state = () => "off";
+let playedGame = (): number | undefined => undefined;
 let timeline: { frames: unknown[] } | null = null;
 const DAY = 24 * 3600 * 1000;
 const game = {
@@ -35,8 +38,9 @@ const game = {
 mock.module("./LolClientContext", () => ({
     ClientState: { MainMenu: "menu", InChampSelect: "draft" },
     useLolClient: () => ({
-        playedGame: () => undefined,
-        clientState: () => "off",
+        playedGame: () => playedGame(),
+        awaitGame: (id: number) => awaited.push(id),
+        clientState: () => state(),
         currentSummoner: {
             puuid: "me",
             get gameName() {
@@ -58,7 +62,7 @@ mock.module("../api/lcu-api", () => ({
     getMatchTimeline: async () => timeline,
     getRankedStats: () => ranks(),
 }));
-const { createRoot } = await import("solid-js");
+const { createRoot, createSignal } = await import("solid-js");
 const { createDuoContext } = await import("./DuoContext");
 const { RUSH_PRESET } = await import("./duoPreset");
 
@@ -83,6 +87,7 @@ function open(partnerName: string) {
 beforeEach(() => {
     data.clear();
     timeline = null;
+    awaited = [];
     game.gameCreation = 5 * DAY;
     myName = "Autre#EUW";
     friends = async () => [];
@@ -172,10 +177,30 @@ describe("a game whose timeline comes later", () => {
         await duo.sync();
         expect(duo.allGames()).toHaveLength(1);
         expect(duo.analyses()[5]).toBeUndefined();
+        expect(awaited).toEqual([5]);
         timeline = { frames: [] };
         await duo.sync();
         expect(duo.allGames()).toHaveLength(1);
         expect(duo.analyses()[5]).toBeDefined();
         dispose();
+    });
+
+    it("is read again on its own when the app opened after the game", async () => {
+        game.gameCreation = Date.now() - 1800_000;
+        const [ready, setReady] = createSignal<number>();
+        playedGame = ready;
+        state = () => "menu";
+        const { duo, dispose } = open("Old#1");
+        await flush();
+        expect(duo.analyses()[5]).toBeUndefined();
+        expect(awaited).toEqual([5]);
+        timeline = { frames: [] };
+        setReady(5);
+        await flush();
+        expect(duo.allGames()).toHaveLength(1);
+        expect(duo.analyses()[5]).toBeDefined();
+        dispose();
+        playedGame = () => undefined;
+        state = () => "off";
     });
 });

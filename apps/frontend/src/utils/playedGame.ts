@@ -16,20 +16,40 @@ export const GIVE_UP_MS = TIMELINE_WAIT_MS + 2 * 60_000;
  * the next draft.
  */
 export function createPlayedGameWatcher(options: {
-    /** Whether the history has the game, and all there is to read about it. */
-    read: (gameId: number) => Promise<"missing" | "partial" | "complete">;
+    /**
+     * Whether the history has the game, and all there is to read about it.
+     * `listed`: a history had it already, maybe another player's.
+     */
+    read: (
+        gameId: number,
+        listed: boolean,
+    ) => Promise<"missing" | "partial" | "complete">;
     found: (gameId: number) => void;
     now?: () => number;
 }) {
     const now = options.now ?? Date.now;
     let waiting:
-        | { gameId: number; since: number; askedAt: number; partial?: boolean }
+        | {
+              gameId: number;
+              since: number;
+              askedAt: number;
+              listed: boolean;
+              partial?: boolean;
+          }
         | undefined;
 
     return {
         /** The game on now, at each step of one. */
         playing(gameId: number) {
-            waiting = { gameId, since: now(), askedAt: 0 };
+            waiting = { gameId, since: now(), askedAt: 0, listed: false };
+        },
+        /**
+         * A game read from a history without its timeline yet, maybe one
+         * played while the app was closed. One at a time: another one is
+         * asked for again by the sync that follows.
+         */
+        awaiting(gameId: number) {
+            waiting ??= { gameId, since: now(), askedAt: now(), listed: true };
         },
         /** At each step in the menu. */
         async check(active: () => boolean) {
@@ -38,11 +58,11 @@ export function createPlayedGameWatcher(options: {
             if (now() - game.since > GIVE_UP_MS) {
                 waiting = undefined;
                 // Its timeline never came: what there is will do
-                if (game.partial) options.found(game.gameId);
+                if (game.partial || game.listed) options.found(game.gameId);
                 return;
             }
             game.askedAt = now();
-            const state = await options.read(game.gameId);
+            const state = await options.read(game.gameId, game.listed);
             if (!active() || waiting !== game) return;
             game.partial = state === "partial";
             if (state !== "complete") return;
