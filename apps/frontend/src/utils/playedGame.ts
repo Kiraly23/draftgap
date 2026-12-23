@@ -28,46 +28,53 @@ export function createPlayedGameWatcher(options: {
     now?: () => number;
 }) {
     const now = options.now ?? Date.now;
-    let waiting:
-        | {
-              gameId: number;
-              since: number;
-              askedAt: number;
-              listed: boolean;
-              partial?: boolean;
-          }
-        | undefined;
+    type Waiting = {
+        since: number;
+        askedAt: number;
+        /** A history had it: worth reading in the end, timeline or not. */
+        listed: boolean;
+    };
+    const waiting = new Map<number, Waiting>();
 
     return {
         /** The game on now, at each step of one. */
         playing(gameId: number) {
-            waiting = { gameId, since: now(), askedAt: 0, listed: false };
+            waiting.set(gameId, { since: now(), askedAt: 0, listed: false });
         },
         /**
          * A game read from a history without its timeline yet, maybe one
-         * played while the app was closed. One at a time: another one is
-         * asked for again by the sync that follows.
+         * played while the app was closed. Asking twice changes nothing.
          */
         awaiting(gameId: number) {
-            waiting ??= { gameId, since: now(), askedAt: now(), listed: true };
+            const game = waiting.get(gameId);
+            if (game) game.listed = true;
+            else {
+                waiting.set(gameId, {
+                    since: now(),
+                    askedAt: now(),
+                    listed: true,
+                });
+            }
         },
         /** At each step in the menu. */
         async check(active: () => boolean) {
-            const game = waiting;
-            if (!game || now() - game.askedAt < RETRY_MS) return;
-            if (now() - game.since > GIVE_UP_MS) {
-                waiting = undefined;
-                // Its timeline never came: what there is will do
-                if (game.partial || game.listed) options.found(game.gameId);
-                return;
+            for (const [gameId, game] of [...waiting]) {
+                if (now() - game.askedAt < RETRY_MS) continue;
+                if (now() - game.since > GIVE_UP_MS) {
+                    waiting.delete(gameId);
+                    // Its timeline never came: what there is will do
+                    if (game.listed) options.found(gameId);
+                    continue;
+                }
+                game.askedAt = now();
+                const state = await options.read(gameId, game.listed);
+                if (!active()) return;
+                if (waiting.get(gameId) !== game) continue;
+                if (state !== "missing") game.listed = true;
+                if (state !== "complete") continue;
+                waiting.delete(gameId);
+                options.found(gameId);
             }
-            game.askedAt = now();
-            const state = await options.read(game.gameId, game.listed);
-            if (!active() || waiting !== game) return;
-            game.partial = state === "partial";
-            if (state !== "complete") return;
-            waiting = undefined;
-            options.found(game.gameId);
         },
     };
 }

@@ -27,6 +27,7 @@ function setup() {
         reads: () => reads,
         arrives: (id: number, state: "partial" | "complete" = "complete") =>
             history.set(id, state),
+        leaves: (id: number) => history.delete(id),
         wait: (ms: number) => (clock += ms),
     };
 }
@@ -96,20 +97,47 @@ describe("createPlayedGameWatcher", () => {
         expect(awaitsTimeline(game, undefined, now)).toBe(false);
     });
 
-    it("leaves the last game for the one that follows it", async () => {
+    it("still follows the last game when the next one starts", async () => {
         const t = setup();
         t.watcher.playing(2);
         t.watcher.playing(3);
         t.arrives(2);
         await t.watcher.check(always);
-        expect(t.found).toEqual([]);
+        expect(t.found).toEqual([2]);
     });
 
-    it("follows a game the app did not see, and keeps the first one", async () => {
+    it("is not held up by a game that never gets there", async () => {
+        const t = setup();
+        t.watcher.playing(1);
+        t.watcher.awaiting(2);
+        t.watcher.awaiting(2);
+        t.wait(5_000);
+        await t.watcher.check(always);
+        t.arrives(2);
+        t.wait(5_000);
+        await t.watcher.check(always);
+        t.wait(GIVE_UP_MS + 1);
+        await t.watcher.check(always);
+        expect(t.found).toEqual([2]);
+    });
+
+    it("remembers a game was there when a later read fails", async () => {
+        const t = setup();
+        t.watcher.playing(2);
+        t.arrives(2, "partial");
+        await t.watcher.check(always);
+        t.leaves(2);
+        t.wait(5_000);
+        await t.watcher.check(always);
+        t.wait(GIVE_UP_MS + 1);
+        await t.watcher.check(always);
+        expect(t.found).toEqual([2]);
+    });
+
+    it("follows a game the app did not see, without starting over", async () => {
         const t = setup();
         t.arrives(2, "partial");
         t.watcher.awaiting(2);
-        t.watcher.awaiting(3);
         t.wait(5_000);
         await t.watcher.check(always);
         expect(t.found).toEqual([]);

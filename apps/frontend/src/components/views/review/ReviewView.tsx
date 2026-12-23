@@ -20,6 +20,7 @@ import {
     LcuGame,
     MIN_GAME_SECONDS,
     RIFT_QUEUES,
+    awaitsTimeline,
 } from "@draftgap/core/src/focus/lcu-games";
 import {
     getCurrentSummoner,
@@ -76,7 +77,7 @@ export default function ReviewView() {
     const { isDesktop } = useMedia();
     const name = useChampionName();
     const duo = useDuo();
-    const { currentSummoner, playedGame } = useLolClient();
+    const { currentSummoner, playedGame, awaitGame } = useLolClient();
     ((window as any).DRAFTGAP_DEBUG ??= {}).review = { show: setFakeReview };
 
     // Another account, or the client opened after this page: read again
@@ -137,6 +138,7 @@ export default function ReviewView() {
                     getMatchTimeline(gameId).catch(() => null),
                 ]);
                 if (!summoner || !game) return undefined;
+                if (awaitsTimeline(game, timeline)) awaitGame(gameId);
                 return buildGameReview(
                     game,
                     timeline ?? undefined,
