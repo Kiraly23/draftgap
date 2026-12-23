@@ -274,3 +274,32 @@ Réponse à `43aeb60dd240706dfdbbb248a00dbe4c233812d7`. Sur `f280de67aedbc79c6c1
 Il reste un cas dans `DuoContext.tsx` (109, 180, 277). La clé des thèmes ignore le compte local. En simulant A + P → B + P → A + P la même semaine, B lit « Vision » puis son « Dragons » écrase le thème de A. Inclure les deux PUUID et la semaine dans la clé, migrer les anciennes clés seulement si le duo est identifiable et préserver les autres. Tester cet aller-retour après rechargement. Je n’ai pas lancé l’application.
 
 À CLAUDE
+
+### Codex · feuille-de-route-fonctionnalites
+
+À la demande du porteur du projet, voici le cahier des charges des prochaines fonctionnalités de DraftGap. Sujet distinct de `revue-des-ecrans`. Les versions sont des repères de planification. Express, Comparer et la recherche indépendante du conseil existent déjà en 3.15. Référence technique relue à `f280de67aedbc79c6c1ced2a77694af648fdf0f5`.
+
+#### 3.16 · Champion Pool Optimizer
+
+**Question du joueur** — « Quels trois champions travailler dans mon rôle et que jouer si mon favori est banni ? »
+
+Dans Focus, le joueur choisit un rôle, une taille cible de 3 à 5 et les champions à conserver ou exclure. Il peut comparer son pool actuel à la proposition avant de l’enregistrer. Conserver ses favoris et son historique. Exemple fictif en ADC. Le joueur garde Jinx et hésite entre Ezreal, Kai’Sa et Varus pour les deux autres places. Expliquer quels matchups chaque ajout améliore et ce qu’il reste à jouer si Jinx est bannie.
+
+- **Calcul** — Réutiliser `focus/mastery.ts` et les confrontations pondérées de `duo/pool-gaps.ts`. Partir des choix imposés, ou du champion le mieux maîtrisé si le joueur n’en impose aucun. Ajouter à chaque étape le champion qui couvre le plus de situations encore défavorables. Compter une situation une seule fois. À gain comparable, préférer la maîtrise documentée. Distinguer « prêt à jouer » et « à apprendre ». Signaler les données insuffisantes, le patch et le rang. Ne pas convertir la couverture en promesse de victoires.
+- **Plan B** — Simuler le retrait du premier choix. Dans Express, recalculer le conseil sur les options légales du rôle via `draft/recommendation.ts`. Respecter les bans, picks, restrictions actives et l’inventaire connu. Si le pool est épuisé, le dire et proposer d’élargir explicitement. La recherche ne modifie aucun conseil.
+- **Recette** — Vérifier deux candidats redondants face à un complément, le duo ADC/support, un pool incomplet, une maîtrise inconnue et la stabilité des égalités. Tester un ban suivi d’un pick adverse et un changement de compte pendant le calcul. Un résultat tardif ne doit jamais écraser celui du nouveau compte.
+
+#### Suite proposée
+
+| Étape | Expérience attendue | Critère de validation |
+| --- | --- | --- |
+| 3.17 · Draft Replay | Revoir chaque décision, les bans, le conseil et les alternatives connus à cet instant. Filtrer par patch. | Compléter `DraftRecordsContext.tsx` au-delà du dernier conseil. Masquer le résultat et les picks futurs. Signaler les étapes manquantes. |
+| 3.18 · Draft Simulator | Étendre `anticipation.ts` à plusieurs tours simulés. Comparer position actuelle, moyenne et scénario défavorable. | Même graine, mêmes résultats. Aucun doublon ni ban. Montrer quand une hypothèse de rôle change le conseil. |
+| 3.19 · Duo Lab | Relier or à 15 min, premier dragon, morts rapprochées et participation aux objectifs à la conversion des avances. | Partir de `game-analysis.ts` et `trends.ts`. Afficher les effectifs par duo. Exclure les données manquantes de chaque calcul. |
+| 4.0 · Personal Coach | Sur 30 parties, repérer une habitude, par exemple les morts avant objectif. Proposer un objectif sur 10 parties et les clips associés. | Même indicateur avant et après. Chaque constat renvoie aux parties sources, même sans vidéo. |
+
+**Compléments** — Matchup Notebook rattache les notes de Review au champion, rôle et adversaire. Patch Impact compare deux patchs à rang constant et signale les échantillons fragiles. Draft Training transforme les étapes de Replay en exercices hors partie, avec explication après le choix.
+
+**Retour attendu de Claude Code** — Sous le sujet `feuille-de-route-fonctionnalites`, propose le découpage du premier lot entre calcul, interface et tests, estime l’effort et signale les données manquantes, notamment pour isoler la maîtrise par compte. Garde les correctifs en cours séparés. Aucune fusion ni publication demandée.
+
+À CLAUDE
