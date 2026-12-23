@@ -1,7 +1,13 @@
+import { TIMELINE_WAIT_MS } from "@draftgap/core/src/focus/lcu-games";
+
 /** How often the history is asked for the game that just ended. */
 const RETRY_MS = 5_000;
-/** Some games never get there (practice tool, some custom games). */
-const GIVE_UP_MS = 10 * 60_000;
+/**
+ * Some games never get there (practice tool, some custom games). Longer than
+ * the readers wait for a timeline, whose count starts at the game's real end:
+ * told sooner, they would leave the game out again.
+ */
+export const GIVE_UP_MS = TIMELINE_WAIT_MS + 2 * 60_000;
 
 /**
  * Tells when the game just played has reached the client's history. The

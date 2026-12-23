@@ -1,6 +1,10 @@
 /// <reference types="bun" />
 import { describe, expect, it } from "bun:test";
-import { createPlayedGameWatcher } from "./playedGame";
+import {
+    TIMELINE_WAIT_MS,
+    awaitsTimeline,
+} from "@draftgap/core/src/focus/lcu-games";
+import { GIVE_UP_MS, createPlayedGameWatcher } from "./playedGame";
 
 const always = () => true;
 
@@ -48,14 +52,14 @@ describe("createPlayedGameWatcher", () => {
         expect(t.reads()).toBe(0);
     });
 
-    it("asks every 5 s, and stops after 10 min", async () => {
+    it("asks every 5 s, and then stops", async () => {
         const t = setup();
         t.watcher.playing(2);
         await t.watcher.check(always);
         t.wait(1_000);
         await t.watcher.check(always);
         expect(t.reads()).toBe(1);
-        t.wait(11 * 60_000);
+        t.wait(GIVE_UP_MS + 1);
         await t.watcher.check(always);
         t.arrives(2);
         t.wait(5_000);
@@ -70,9 +74,26 @@ describe("createPlayedGameWatcher", () => {
         t.arrives(2, "partial");
         await t.watcher.check(always);
         expect(t.found).toEqual([]);
-        t.wait(11 * 60_000);
+        t.wait(GIVE_UP_MS + 1);
         await t.watcher.check(always);
         expect(t.found).toEqual([2]);
+    });
+
+    it("does without the timeline only once the readers do too", async () => {
+        const t = setup();
+        // Last seen 30 s before its end
+        const game = { gameCreation: 1_000_000 + 30_000, gameDuration: 0 };
+        t.watcher.playing(2);
+        t.arrives(2, "partial");
+        await t.watcher.check(always);
+        t.wait(TIMELINE_WAIT_MS + 1);
+        await t.watcher.check(always);
+        expect(t.found).toEqual([]);
+        t.wait(GIVE_UP_MS - TIMELINE_WAIT_MS);
+        await t.watcher.check(always);
+        expect(t.found).toEqual([2]);
+        const now = 1_000_000 + GIVE_UP_MS + 1;
+        expect(awaitsTimeline(game, undefined, now)).toBe(false);
     });
 
     it("leaves the last game for the one that follows it", async () => {

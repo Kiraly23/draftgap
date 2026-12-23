@@ -412,7 +412,7 @@ function focusGameOf(
 }
 
 /** Past this long after a game, a timeline still missing will not come. */
-const TIMELINE_WAIT_MS = 10 * 60_000;
+export const TIMELINE_WAIT_MS = 10 * 60_000;
 
 /**
  * Whether a game just ended without its timeline yet: read now, it would be
