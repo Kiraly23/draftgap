@@ -93,7 +93,7 @@ type Stored = {
     /** What each game together says, read from its timeline, by game id. */
     analyses: Record<string, DuoGameAnalysis>;
     ranks: { me: RankSnapshot[]; partner: RankSnapshot[] };
-    /** What the duo works on, by week start. */
+    /** What each duo works on, by partner and week start. */
     themes: Record<string, string>;
 };
 
@@ -106,8 +106,12 @@ const emptyStored = (): Stored => ({
     themes: {},
 });
 
+const themeKey = (partner: string, week: string | number) =>
+    `${partner}:${week}`;
+
 function parseJournal(value: unknown): Stored {
     const parsed: Partial<Stored> = asRecord(value);
+    const partner = parsed.setup?.partner?.puuid;
     return {
         ...emptyStored(),
         ...parsed,
@@ -115,6 +119,13 @@ function parseJournal(value: unknown): Stored {
             me: parsed.ranks?.me ?? [],
             partner: parsed.ranks?.partner ?? [],
         },
+        // Kept by week alone before: they are the current duo's
+        themes: Object.fromEntries(
+            Object.entries(parsed.themes ?? {}).map(([key, theme]) => [
+                partner && /^\d+$/.test(key) ? themeKey(partner, key) : key,
+                theme,
+            ]),
+        ),
     };
 }
 
@@ -162,8 +173,19 @@ export function createDuoContext() {
     const notes = createMemo(() => stored().notes);
     const analyses = createMemo(() => stored().analyses);
     const ranks = createMemo(() => stored().ranks);
-    const themes = createMemo(() => stored().themes);
     const partnerPuuid = createMemo(() => setup()?.partner.puuid);
+    const allThemes = createMemo(() => stored().themes);
+    /** This duo's themes, by week start. */
+    const themes = createMemo(() => {
+        const prefix = themeKey(partnerPuuid() ?? "", "");
+        return Object.fromEntries(
+            Object.entries(allThemes()).flatMap(([key, theme]) =>
+                key.startsWith(prefix)
+                    ? [[key.slice(prefix.length), theme]]
+                    : [],
+            ),
+        ) as Record<string, string>;
+    });
 
     const allGames = createMemo(() =>
         Object.values(gameMap()).sort((a, b) => b.playedAt - a.playedAt),
@@ -250,9 +272,11 @@ export function createDuoContext() {
 
     function setTheme(weekStart: number, theme: string) {
         setStored((s) => {
+            if (!s.setup) return s;
             const themes = { ...s.themes };
-            if (theme.trim()) themes[weekStart] = theme;
-            else delete themes[weekStart];
+            const key = themeKey(s.setup.partner.puuid, weekStart);
+            if (theme.trim()) themes[key] = theme;
+            else delete themes[key];
             return { ...s, themes };
         });
     }
@@ -384,6 +408,8 @@ export function createDuoContext() {
             if (!unchanged || (await myPuuid()) !== account.puuid) return false;
             setPresetMissing(!partner);
             if (!partner) return false;
+            // The same name on another account: its games stay
+            if (current && current.partner.puuid !== partner.puuid) return false;
             const samePartner = current?.partner.puuid === partner.puuid;
             await start({
                 partner,

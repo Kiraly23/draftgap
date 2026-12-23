@@ -279,4 +279,52 @@ describe("what was read is not lost", () => {
         expect(duo.queue()).toBe("ranked");
         dispose();
     });
+
+    it("does not put the preset over a partner with the same name", async () => {
+        myName = RUSH_PRESET.me;
+        const { duo, dispose } = open(RUSH_PRESET.partner);
+        await duo.sync();
+        dispose();
+        // As kept before accounts were
+        const stored = JSON.parse(data.get("draftgap-duo")!);
+        delete stored.setup.me;
+        data.set("draftgap-duo", JSON.stringify(stored));
+        const [gameName, gameTag] = RUSH_PRESET.partner.split("#");
+        friends = async () => [{ puuid: "mate", gameName, gameTag }];
+        const again = createRoot((dispose) => ({
+            duo: createDuoContext(),
+            dispose,
+        }));
+        await again.duo.sync();
+        expect(again.duo.setup()?.partner.puuid).toBe("old");
+        expect(again.duo.allGames()).toHaveLength(1);
+        expect(again.duo.analyses()[5]).toBeDefined();
+        again.dispose();
+    });
+
+    it("keeps each duo's weekly themes apart", async () => {
+        const { duo, dispose } = open("Old#1");
+        duo.setTheme(1000, "Vision");
+        const other = { puuid: "new", name: "New#1" };
+        await duo.start({ ...setup, partner: other, since: 1 * DAY });
+        await flush();
+        expect(duo.themes()).toEqual({});
+        duo.setTheme(1000, "Dragons");
+        await duo.start({ ...setup, since: 1 * DAY });
+        await flush();
+        expect(duo.themes()).toEqual({ "1000": "Vision" });
+        dispose();
+    });
+
+    it("gives the themes kept by week alone to the current duo", () => {
+        open("Old#1").dispose();
+        const stored = JSON.parse(data.get("draftgap-duo")!);
+        stored.themes = { "1000": "Vision" };
+        data.set("draftgap-duo", JSON.stringify(stored));
+        createRoot((dispose) => {
+            const duo = createDuoContext();
+            expect(duo.themes()).toEqual({ "1000": "Vision" });
+            dispose();
+        });
+    });
 });

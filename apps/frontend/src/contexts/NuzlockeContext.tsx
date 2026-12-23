@@ -32,6 +32,7 @@ import {
     LcuGame,
     LcuTimeline,
     awaitsTimeline,
+    findMe,
 } from "@draftgap/core/src/focus/lcu-games";
 import { useDataset } from "./DatasetContext";
 import { ClientState, useLolClient } from "./LolClientContext";
@@ -319,16 +320,35 @@ export function createNuzlockeContext() {
     }
 
     const OTHER_ACCOUNT =
-        "Ta run se joue sur un autre compte : connecte-toi dessus.";
-    const isOthersRun = (owner: RunOwner) =>
-        !!stored().runOwner && stored().runOwner !== owner.puuid;
+        "Ta run ne correspond pas à ce compte : connecte-toi sur celui qui la joue.";
+    /** Told by the champions in this account's own history. */
+    const isOthersRun = (owner: RunOwner, history: LcuGame[]) =>
+        !isRunAccount({
+            owner: stored().runOwner,
+            puuid: owner.puuid,
+            known: Object.values(stored().games),
+            history: history.flatMap((g) => {
+                // The history list only carries your own participant
+                const me =
+                    g.participants?.length === 1
+                        ? g.participants[0]
+                        : findMe(g, owner.puuid);
+                return g.gameId && me?.championId
+                    ? {
+                          gameId: g.gameId,
+                          championKey: String(me.championId),
+                      }
+                    : [];
+            }),
+        });
 
     /** Your run as a code for your premades. Desktop only: it needs your puuid. */
     async function shareCode() {
         const current = run();
         if (!current) throw new Error("Pas de run en cours.");
         const owner = await currentOwner();
-        if (isOthersRun(owner)) throw new Error(OTHER_ACCOUNT);
+        const history = (await getMatchHistory())?.games?.games ?? [];
+        if (isOthersRun(owner, history)) throw new Error(OTHER_ACCOUNT);
         return encodeRunCode({ owner, run: current, sharedAt: Date.now() });
     }
 
@@ -531,12 +551,7 @@ export function createNuzlockeContext() {
             let others = false;
             if (current) {
                 const history = (await getMatchHistory())?.games?.games ?? [];
-                others = !isRunAccount({
-                    owner: stored().runOwner,
-                    puuid: owner.puuid,
-                    known: Object.keys(stored().games).map(Number),
-                    history: history.flatMap((g) => g.gameId ?? []),
-                });
+                others = isOthersRun(owner, history);
                 const games = others
                     ? {}
                     : await readGames(
