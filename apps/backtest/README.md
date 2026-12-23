@@ -42,3 +42,12 @@ La commande de collecte conserve l’identifiant, l’heure de démarrage, la du
 - Un écart négatif de `selectedMinusFixedLogLoss.delta` favorise le modèle sélectionné. Dès dix journées de test, l’intervalle indicatif à 95 % rééchantillonne les journées par paires, 2 000 fois. En dessous, sa valeur est `null`.
 - `verdict` résume le test : nombre de parties et de journées, puis `same-model` (la validation garde les poids fixes), `too-few-days` (moins de dix journées, pas d’intervalle), `better` (intervalle entièrement sous zéro), `worse` (entièrement au-dessus) ou `no-difference` (l’intervalle contient zéro). La même phrase s’affiche en français sur la sortie d’erreur.
 - Une courte série personnelle reste exploratoire. Les résultats ne changent jamais automatiquement les réglages du joueur.
+
+## Performance personnelle
+
+`bun run apps/backtest/src/personal-simulation.ts [joueurs]` mesure, sur des
+joueurs inventés dont le vrai niveau est connu, ce que vaut le bonus personnel
+de la draft : erreur sur l'écart, victoire perdue par choix, demi-vie des
+parties, et le bonus avant/après sur des cas types. Les données publiées ne
+contiennent aucun joueur : la dispersion des écarts entre joueurs reste donc
+une hypothèse, testée à 0, 2, 3 et 5 points.

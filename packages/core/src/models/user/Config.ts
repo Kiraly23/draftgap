@@ -2,8 +2,16 @@ import { RiskLevel } from "../../risk/risk-level";
 import { TermWeights } from "../../draft/analysis";
 import { EloBracket } from "../rank/elo-bracket";
 import { FocusSettings } from "../../focus/focus-analysis";
+import type { HistoryQueue } from "../../draft/personal-history";
 
 export type StatsSite = "op.gg" | "u.gg" | "lolalytics";
+
+/**
+ * How a pick is chosen for you: from the draft's data alone, with what is
+ * known of you as well, or the latter within the pool you saved.
+ */
+export const AdviceMode = ["optimal", "personal", "pool"] as const;
+export type AdviceMode = (typeof AdviceMode)[number];
 
 export const TieBreak = {
     /** The estimate resting on the most data — the safest floor. */
@@ -19,9 +27,9 @@ export const TieBreak = {
 export type TieBreak = (typeof TieBreak)[keyof typeof TieBreak];
 
 export const displayNameByTieBreak: Record<TieBreak, string> = {
-    solid: "Most solid",
-    familiar: "Known best",
-    learn: "Learn new",
+    solid: "Score prudent",
+    familiar: "Victoire · maîtrise",
+    learn: "Apprentissage",
 };
 
 export const DraftTablePlacement = {
@@ -67,19 +75,16 @@ export type DraftGapConfig = {
     weights: TermWeights;
     /** Re-rank the top suggestions by what the enemy can still pick in response. */
     anticipateEnemyPicks: boolean;
-    /** Blend your own results on a champion into its rating. */
-    usePersonalStats: boolean;
+    /** How a pick is chosen for you (see `AdviceMode`). */
+    adviceMode: AdviceMode;
+    /** The queues whose results say how you do on a champion. */
+    historyQueues: HistoryQueue[];
     /**
      * How to settle a tie between statistically equivalent picks. Mastery
      * survives a small sample where a personal winrate does not, so it can
      * decide even with few games spread across many champions.
      */
     tieBreak: TieBreak;
-    /**
-     * Games of personal history needed before your own winrate outweighs the
-     * global estimate. Lower trusts your sample sooner.
-     */
-    personalStatsPriorGames: number;
 
     /** The champion being learned, which gets a view of its own. */
     focus?: FocusSettings;

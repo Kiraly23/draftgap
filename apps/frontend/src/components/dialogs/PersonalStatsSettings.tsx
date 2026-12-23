@@ -1,240 +1,134 @@
-import { createSignal, Show } from "solid-js";
-import { Switch } from "../common/Switch";
-import { Button } from "../common/Button";
-import { ButtonGroup } from "../common/ButtonGroup";
+import { For, Show } from "solid-js";
+import {
+    HISTORY_QUEUES,
+    type HistoryQueue,
+} from "@draftgap/core/src/draft/personal-history";
 import {
     displayNameByTieBreak,
     TieBreak,
 } from "@draftgap/core/src/models/user/Config";
+import { usePersonal } from "../../contexts/PersonalContext";
 import { useUser } from "../../contexts/UserContext";
 import { useMedia } from "../../hooks/useMedia";
-import {
-    getChampionMastery,
-    getCurrentSummoner,
-    getMatchHistory,
-} from "../../api/lcu-api";
-import {
-    aggregatePersonalGames,
-    describePersonalStats,
-    PersonalGame,
-    RANKED_QUEUE_IDS,
-    roleFromLcuTimeline,
-} from "../../utils/personalStats";
+import { Button } from "../common/Button";
+import { ButtonGroup } from "../common/ButtonGroup";
+import { Switch } from "../common/Switch";
+
+const QUEUES: { queue: HistoryQueue; label: string }[] = [
+    { queue: "solo", label: "Solo/duo classée" },
+    { queue: "flex", label: "Flex classée" },
+    { queue: "normal", label: "Normales" },
+];
 
 export function PersonalStatsSettings() {
     const { isDesktop } = useMedia();
-    const {
-        config,
-        setConfig,
-        personalStats,
-        setPersonalStats,
-        championMastery,
-        setChampionMastery,
-    } = useUser();
-
-    const [syncing, setSyncing] = createSignal(false);
-    const [syncError, setSyncError] = createSignal<string>();
-
-    const masteryCount = () => Object.keys(championMastery()).length;
+    const { config, setConfig } = useUser();
+    const personal = usePersonal();
 
     const tieBreakOptions = (
         Object.keys(displayNameByTieBreak) as TieBreak[]
     ).map((value) => ({ value, label: displayNameByTieBreak[value] }));
 
-    const priorOptions = [
-        { value: 10, label: "10 games" },
-        { value: 30, label: "30 games" },
-        { value: 100, label: "100 games" },
-    ];
-
-    async function syncFromClient() {
-        setSyncing(true);
-        setSyncError(undefined);
-        try {
-            // Mastery is the useful half when you have few games spread across
-            // many champions, so it is stored even if the history is unusable.
-            const mastery = await getChampionMastery();
-            if (mastery?.length) {
-                setChampionMastery(
-                    Object.fromEntries(
-                        mastery
-                            .filter((m) => m.championId && m.championPoints)
-                            .map((m) => [
-                                String(m.championId),
-                                m.championPoints!,
-                            ]),
-                    ),
-                );
-            }
-
-            const summoner = await getCurrentSummoner();
-            const history = await getMatchHistory();
-            const rawGames = history?.games?.games ?? [];
-
-            if (rawGames.length === 0) {
-                setSyncError(
-                    "No games returned — is the League client running and logged in?",
-                );
-                return;
-            }
-
-            const games: PersonalGame[] = [];
-            for (const game of rawGames) {
-                if (!RANKED_QUEUE_IDS.includes(game.queueId ?? -1)) continue;
-
-                const participants = game.participants ?? [];
-                // This endpoint usually returns only your own participant; when
-                // it returns the full lobby, find yourself through the puuid.
-                const me =
-                    participants.length === 1
-                        ? participants[0]
-                        : participants.find((p) => {
-                              const identity = game.participantIdentities?.find(
-                                  (i) => i.participantId === p.participantId,
-                              );
-                              return (
-                                  !!summoner?.puuid &&
-                                  identity?.player?.puuid === summoner.puuid
-                              );
-                          });
-
-                if (!me?.championId || me.stats?.win === undefined) continue;
-
-                games.push({
-                    championKey: String(me.championId),
-                    role: roleFromLcuTimeline(
-                        me.timeline?.lane,
-                        me.timeline?.role,
-                    ),
-                    win: me.stats.win,
-                });
-            }
-
-            if (games.length === 0) {
-                setSyncError(
-                    `No ranked games found in the ${rawGames.length} games the client returned.`,
-                );
-                return;
-            }
-
-            setPersonalStats(aggregatePersonalGames(games));
-        } catch (err) {
-            setSyncError(String(err));
-        } finally {
-            setSyncing(false);
-        }
-    }
+    const gamesIn = (queue: HistoryQueue) =>
+        personal
+            .history()
+            .games.filter((g) =>
+                (HISTORY_QUEUES[queue] as readonly number[]).includes(
+                    g.queueId,
+                ),
+            ).length;
+    const withoutRole = () =>
+        personal.history().games.filter((g) => g.role === undefined).length;
+    const toggle = (queue: HistoryQueue) =>
+        setConfig("historyQueues", (queues) =>
+            queues.includes(queue)
+                ? queues.filter((q) => q !== queue)
+                : [...queues, queue],
+        );
 
     return (
         <div>
-            <h3 class="text-[16px] font-semibold">Your results</h3>
+            <h3 class="text-[16px] font-semibold">Tes résultats</h3>
 
-            <div class="flex space-x-8 items-center justify-between mt-2">
-                <div class="flex flex-col gap-1 w-full">
-                    <span class="text-[13px] font-medium">Break ties by</span>
-                    <p class="text-neutral-500 font-body mb-1 text-[13px]">
-                        When the estimates are close, choose the strongest
-                        conservative estimate, your most familiar champion,
-                        or one to practise. Favourites take priority among
-                        close picks. Mastery is used only for your role.
-                    </p>
-                    <ButtonGroup
-                        options={tieBreakOptions}
-                        selected={config.tieBreak}
-                        size="sm"
-                        onChange={(value: TieBreak) =>
-                            setConfig({ tieBreak: value })
-                        }
-                    />
-                </div>
-            </div>
-
-            <Show when={config.tieBreak !== "solid"}>
-                <p class="text-neutral-400 font-body mt-2 text-[13px]">
-                    {masteryCount() === 0
-                        ? "No mastery synced yet — sync below, otherwise ties fall back to the most solid estimate"
-                        : `Mastery for ${masteryCount()} champions`}
+            <div class="flex flex-col gap-1 mt-2">
+                <span class="text-[13px] font-medium">Départage</span>
+                <p class="text-neutral-500 font-body mb-1 text-[13px]">
+                    Entre des choix proches : l'estimation la plus prudente, le
+                    champion que tu connais le mieux à ton rôle, ou celui qui
+                    reste à apprendre. Tes favoris et tes champions
+                    prioritaires passent devant.
                 </p>
-            </Show>
-
-            <div class="flex space-x-8 items-center justify-between mt-4">
-                <div>
-                    <span class="text-[13px] font-medium">
-                        Weight by your own record
-                    </span>
-                    <p class="text-neutral-500 font-body text-[13px]">
-                        Compares your winrate on a champion to your own overall
-                        winrate, so suggestions answer "how do I do on this"
-                        rather than "how does the average player do".
-                    </p>
-                </div>
-                <Switch
-                    checked={config.usePersonalStats}
-                    onChange={() =>
-                        setConfig({
-                            usePersonalStats: !config.usePersonalStats,
-                        })
+                <ButtonGroup
+                    options={tieBreakOptions}
+                    selected={config.tieBreak}
+                    size="sm"
+                    onChange={(value: TieBreak) =>
+                        setConfig({ tieBreak: value })
                     }
                 />
             </div>
 
-            <Show when={config.usePersonalStats}>
-                <div class="flex flex-col gap-1 mt-3">
-                    <span class="block text-[13px] font-medium">
-                        Games before your record counts
-                    </span>
-                    <p class="text-neutral-500 font-body mb-1 text-[13px]">
-                        Lower trusts a handful of games sooner, at the risk of
-                        reading noise as skill.
-                    </p>
-                    <ButtonGroup
-                        options={priorOptions}
-                        selected={config.personalStatsPriorGames}
-                        size="sm"
-                        onChange={(value: number) =>
-                            setConfig({ personalStatsPriorGames: value })
-                        }
-                    />
-                </div>
-
-                <p class="text-neutral-400 font-body mt-3 text-[13px]">
-                    {describePersonalStats(personalStats())}
+            <div class="flex flex-col gap-2 mt-4">
+                <span class="text-[13px] font-medium">Parties comptées</span>
+                <p class="text-neutral-500 font-body text-[13px]">
+                    Tes victoires sur un champion sont comparées à ce que ton
+                    niveau et la force du champion laissaient attendre. Chaque
+                    file garde son propre niveau.
                 </p>
+                <For each={QUEUES}>
+                    {({ queue, label }) => (
+                        <div class="flex items-center justify-between text-[13px]">
+                            <span>
+                                {label}{" "}
+                                <span class="text-neutral-500">
+                                    ({gamesIn(queue)})
+                                </span>
+                            </span>
+                            <Switch
+                                aria-label={label}
+                                checked={config.historyQueues.includes(queue)}
+                                onChange={() => toggle(queue)}
+                            />
+                        </div>
+                    )}
+                </For>
+            </div>
 
-                <div class="flex gap-2 mt-2">
-                    <Show
-                        when={isDesktop}
-                        fallback={
-                            <p class="text-neutral-500 font-body text-[13px]">
-                                Syncing your history needs the desktop app and a
-                                running League client.
-                            </p>
+            <p class="text-neutral-400 font-body mt-3 text-[13px]">
+                <Show
+                    when={personal.account()}
+                    fallback="Aucun compte vu : ouvre le client League, ton historique sera lu tout seul."
+                >
+                    {personal.history().games.length} parties enregistrées pour
+                    ce compte
+                    <Show when={withoutRole()}>
+                        , dont {withoutRole()} sans rôle lu pour l'instant
+                    </Show>
+                    .{" "}
+                    <Show when={personal.history().syncedAt}>
+                        {(at) =>
+                            `Dernière mise à jour le ${new Date(at()).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}.`
                         }
-                    >
-                        <Button disabled={syncing()} onClick={syncFromClient}>
-                            {syncing() ? "Syncing..." : "Sync from client"}
-                        </Button>
                     </Show>
-                    <Show when={personalStats().overall.games > 0}>
-                        <Button
-                            variant="secondary"
-                            onClick={() =>
-                                setPersonalStats({
-                                    overall: { games: 0, wins: 0 },
-                                    byChampionRole: {},
-                                })
-                            }
-                        >
-                            Clear
-                        </Button>
-                    </Show>
-                </div>
-
-                <Show when={syncError()}>
-                    <p class="text-red-400 font-body mt-2 text-[13px]">
-                        {syncError()}
-                    </p>
                 </Show>
+            </p>
+            <Show when={personal.syncError()}>
+                <p class="text-red-400 font-body mt-2 text-[13px]" role="alert">
+                    {personal.syncError()}
+                </p>
+            </Show>
+
+            <Show when={isDesktop && personal.account()}>
+                <div class="mt-2">
+                    <Button
+                        disabled={personal.syncing()}
+                        onClick={() => personal.sync()}
+                    >
+                        {personal.syncing()
+                            ? "Mise à jour…"
+                            : "Mettre à jour maintenant"}
+                    </Button>
+                </div>
             </Show>
         </div>
     );

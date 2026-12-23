@@ -12,6 +12,7 @@ import { useUser } from "./UserContext";
 import { useDraftFilters } from "./DraftFiltersContext";
 import { useDuo } from "./DuoContext";
 import { useDraft } from "./DraftContext";
+import { usePersonal } from "./PersonalContext";
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
@@ -59,6 +60,30 @@ export function createDraftSuggestionsContext() {
         );
     };
 
+    const { poolIn } = usePersonal();
+    /** What you ask for by name is not left out for being rarely played. */
+    const alwaysSuggest = () =>
+        config.adviceMode === "pool"
+            ? poolIn(playerRole())?.champions
+            : undefined;
+
+    /** Your team's picks from the draft alone, whatever is known of you. */
+    const theorySuggestions = createMemo(() =>
+        isLoaded()
+            ? getMarginalizedSuggestions(
+                  dataset()!,
+                  dataset30Days()!,
+                  allyWeightedComps(),
+                  opponentWeightedComps(),
+                  {
+                      ...draftAnalysisConfig(),
+                      personalStats: undefined,
+                      playerRole: playerRole(),
+                  },
+              )
+            : [],
+    );
+
     const allySuggestions = createMemo(() => {
         if (!isLoaded()) return [];
 
@@ -68,7 +93,11 @@ export function createDraftSuggestionsContext() {
                 dataset30Days()!,
                 allyWeightedComps(),
                 opponentWeightedComps(),
-                { ...draftAnalysisConfig(), playerRole: playerRole() },
+                {
+                    ...draftAnalysisConfig(),
+                    playerRole: playerRole(),
+                    alwaysSuggest: alwaysSuggest(),
+                },
             ),
             allyWeightedComps(),
             opponentWeightedComps(),
@@ -93,7 +122,12 @@ export function createDraftSuggestionsContext() {
         );
     });
 
-    return { allySuggestions, opponentSuggestions, playerRole };
+    return {
+        allySuggestions,
+        theorySuggestions,
+        opponentSuggestions,
+        playerRole,
+    };
 }
 
 export const DraftSuggestionsContext =

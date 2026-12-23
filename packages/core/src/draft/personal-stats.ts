@@ -1,74 +1,48 @@
 import { Role } from "../models/Role";
-import { winrateToRating } from "../rating/ratings";
-import { ratingStandardError } from "../rating/uncertainty";
+import type { PersonalEdge } from "./personal-model";
 
-export type PersonalRecord = { games: number; wins: number };
-
-/**
- * Your own results, used to answer "how do *I* do on this champion" rather than
- * "how does the average player who picks it do".
- */
+/** What is known of you, reduced to what the draft score uses. */
 export type PersonalStats = {
+    /** Your results beyond what was expected, by `${championKey}:${role}`. */
+    edges: Record<string, PersonalEdge>;
     /**
-     * Games of personal history needed before your own record outweighs your
-     * baseline. Low values trust a handful of games; high values barely move.
+     * How much you played a champion in a role, in mastery points, by the
+     * same key. It never adds strength of its own: it only says how much of
+     * the champion's you can expect to get, and settles close picks.
      */
-    priorGames: number;
-    /** Your overall record, the baseline each champion is compared against. */
-    overall: PersonalRecord;
-    /** Your record keyed by `${championKey}:${role}`. */
-    byChampionRole: Record<string, PersonalRecord>;
+    practice: Record<string, number>;
 };
+
+/** Points from which you get all of a champion's strength: about 10 games. */
+export const PRACTISED_POINTS = 10_000;
 
 export const personalStatsKey = (championKey: string, role: Role) =>
     `${championKey}:${role}`;
 
 /**
- * How much better or worse you are on a champion than on your own average, in
- * rating points.
- *
- * Comparing your winrate on a champion against your overall winrate — rather
- * than against the global winrate — keeps your rank and general skill out of
- * the adjustment: what is left is your edge on that specific champion. With no
- * personal games the estimate collapses to your baseline and the adjustment is
- * exactly zero, so the global analysis is untouched.
+ * What your own results add to a champion's rating, nothing without a game on
+ * it. The error is the luck of your games that reaches the rating, as for the
+ * other terms, not all that is unknown about you (see `PersonalEdge`).
  */
 export function personalRatingAdjustment(
-    personalStats: PersonalStats | undefined,
+    stats: PersonalStats | undefined,
     championKey: string,
     role: Role,
-): { rating: number; ratingStdError: number } {
-    const none = { rating: 0, ratingStdError: 0 };
-    if (!personalStats) return none;
+) {
+    const edge = stats?.edges[personalStatsKey(championKey, role)];
+    return { rating: edge?.rating ?? 0, ratingStdError: edge?.noise ?? 0 };
+}
 
-    const { overall, priorGames } = personalStats;
-    // With only wins or only losses there is no within-player contrast.
-    if (
-        !Number.isFinite(overall.games) || !Number.isFinite(overall.wins) ||
-        !Number.isFinite(priorGames) || priorGames <= 0 ||
-        overall.wins <= 0 || overall.wins >= overall.games
-    ) return none;
-
-    const record = personalStats.byChampionRole[
-        personalStatsKey(championKey, role)
-    ] ?? { games: 0, wins: 0 };
-    if (
-        !Number.isFinite(record.games) || !Number.isFinite(record.wins) ||
-        record.games <= 0 || record.wins < 0 || record.wins > record.games
-    ) return none;
-
-    const baselineWinrate = overall.wins / overall.games;
-    const shrunkWinrate =
-        (record.wins + priorGames * baselineWinrate) /
-        (record.games + priorGames);
-
-    return {
-        rating:
-            winrateToRating(shrunkWinrate) - winrateToRating(baselineWinrate),
-        ratingStdError: ratingStandardError(
-            record.games,
-            priorGames,
-            shrunkWinrate,
-        ),
-    };
+/**
+ * The share of a rare pick's advantage you keep: what carries over to anyone,
+ * and the rest as you get to know the champion.
+ */
+export function personalShare(
+    stats: PersonalStats | undefined,
+    championKey: string,
+    role: Role,
+    share: number,
+) {
+    const points = stats?.practice[personalStatsKey(championKey, role)] ?? 0;
+    return share + (1 - share) * Math.min(1, points / PRACTISED_POINTS);
 }

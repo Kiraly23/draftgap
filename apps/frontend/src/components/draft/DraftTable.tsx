@@ -15,6 +15,9 @@ import { rankedChoices } from "@draftgap/core/src/draft/choices";
 import { ChoiceComparison, ExpressChoices } from "./DraftChoices";
 import { createComparison, type DraftMode } from "../../hooks/createComparison";
 import { playable, recommend } from "@draftgap/core/src/draft/recommendation";
+import { adviseMe } from "@draftgap/core/src/draft/advice";
+import { usePersonal } from "../../contexts/PersonalContext";
+import { AdviceModePicker, AdviceNotice, AdviceWhy } from "./AdviceMode";
 import { TieBreak } from "@draftgap/core/src/models/user/Config";
 import { Table } from "../common/Table";
 import ChampionCell from "../common/ChampionCell";
@@ -102,9 +105,10 @@ export default function DraftTable() {
         favouriteFilter,
         setFavouriteFilter,
     } = useDraftFilters();
-    const { allySuggestions, opponentSuggestions, playerRole } = useDraftSuggestions();
+    const { allySuggestions, theorySuggestions, opponentSuggestions, playerRole } = useDraftSuggestions();
+    const personal = usePersonal();
     const {
-        isFavourite, setFavourite, config, setConfig, championMastery, activePersonalStats,
+        isFavourite, setFavourite, config, setConfig,
     } = useUser();
     const nuzlocke = useNuzlocke();
     const { clientState, champSelectSession } = useLolClient();
@@ -174,6 +178,15 @@ export default function DraftTable() {
             });
         }
 
+        // Your pool first, the rest of the table left in reach
+        const mine = forMe() && config.adviceMode === "pool"
+            ? personal.poolIn(playerRole())?.champions : undefined;
+        if (mine?.length) {
+            const inPool = (s: Suggestion) =>
+                s.role === playerRole() && mine.includes(s.championKey);
+            filtered = [...filtered.filter(inPool), ...filtered.filter((s) => !inPool(s))];
+        }
+
         if (config.banPlacement === "hidden") {
             filtered = filtered.filter((s) => !bans.includes(s.championKey));
         } else if (config.banPlacement === "bottom") {
@@ -239,18 +252,36 @@ export default function DraftTable() {
     // advice, even when a banned champion is displayed at the bottom.
     const advice = createMemo(() => {
         const rows = pool();
-        const candidates = forMe()
-            ? rows.filter((s) => s.role === playerRole())
-            : rows;
-        return recommend(selection.team ? candidates : [], {
+        const rules = {
             bans: new Set(bans),
-            owned: forMe() ? ownedChampions() : undefined,
-            playerRole: forMe() ? playerRole() : undefined,
             favourite: isFavourite,
-            mastery: (key) => championMastery()[key] ?? 0,
             objective: config.tieBreak,
+        };
+        if (!forMe())
+            return {
+                ...recommend(selection.team ? rows : [], {
+                    ...rules, objective: "solid", mastery: () => 0,
+                }),
+                outside: false, optimal: undefined, fallback: undefined,
+            };
+        const role = playerRole();
+        const mine = rows.filter((s) => s.role === role);
+        const shown = new Set(mine.map((s) => s.championKey));
+        return adviseMe({
+            mode: config.adviceMode,
+            rows: mine,
+            theory: theorySuggestions().filter(
+                (s) => s.role === role && shown.has(s.championKey),
+            ),
+            pool: personal.poolIn(role),
+            stats: personal.stats(),
+            known: personal.knows(role),
+            rules: { ...rules, owned: ownedChampions(), playerRole: role },
         });
     });
+    /** Whether the scores on screen hold something about you. */
+    const personalised = () =>
+        config.adviceMode !== "optimal" && personal.knows(playerRole());
     const recommendedPick = () => advice().pick;
     const choices = createMemo(() => rankedChoices(advice().legal, recommendedPick()));
     const { compared, setCompared, visibleMode } = createComparison({
@@ -280,9 +311,12 @@ export default function DraftTable() {
         rememberAdvice({
             at: Date.now(),
             role,
-            objective: config.tieBreak,
+            objective: config.adviceMode === "optimal" || advice().fallback === "unknown"
+                ? "solid" : config.tieBreak,
             advised: pick.suggestion.championKey,
-            personal: !!activePersonalStats(),
+            personal: personalised(),
+            mode: config.adviceMode,
+            optimal: advice().optimal?.suggestion.championKey,
             minGames: config.minGames,
             minPickrate: config.minPickrate,
             pickrateHalf: config.pickrateHalf,
@@ -441,7 +475,7 @@ export default function DraftTable() {
     const notesFor = (suggestion: Suggestion) => {
         const notes: string[] = [];
         if (selection.team === "ally" && suggestion.role === playerRole()) {
-            notes.push(activePersonalStats()
+            notes.push(personalised()
                 ? "Estimation pour ton rôle avec ton historique disponible"
                 : "Estimation pour ton rôle avant validation du choix");
         } else {
@@ -649,7 +683,7 @@ export default function DraftTable() {
             : []),
         {
             id: "Winrate",
-            header: forMe() && activePersonalStats() && roleFilter() === playerRole()
+            header: forMe() && personalised() && roleFilter() === playerRole()
                 ? "Score perso" : "Winrate",
             accessorFn: (suggestion) => suggestion.draftResult.totalRating,
             cell: (info) => (
@@ -822,6 +856,9 @@ export default function DraftTable() {
                                     )}{" "}
                                     {displayNameByRole[pick().suggestion.role]}
                                 </span>
+                                <Show when={advice().outside}>
+                                    <span class="rounded bg-raised px-1.5 text-yellow-400">Hors pool</span>
+                                </Show>
                                 <Show when={pick().contenderCount > 1}>
                                     <span class="text-ink-3">
                                         · {pick().contenderCount} à égalité
@@ -830,7 +867,7 @@ export default function DraftTable() {
                             </>
                         )}
                     </Show>
-                    <Show when={forMe()}>
+                    <Show when={forMe() && config.adviceMode !== "optimal"}>
                         <label class="ml-auto flex items-center gap-2 text-ink-2">
                             Départage
                             <select
@@ -852,6 +889,13 @@ export default function DraftTable() {
                         {showAdvice() ? "Masquer" : "Détails"}
                     </button>
                 </div>
+                <Show when={forMe()}>
+                    <div class="px-3 pb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <AdviceModePicker />
+                        <AdviceNotice role={playerRole()} outside={advice().outside}
+                            fallback={advice().fallback} />
+                    </div>
+                </Show>
                 <Show when={showAdvice()}>
                     <div class="px-3 pb-3 pt-1 border-t border-line flex flex-col gap-2">
                         <Show when={recommendedPick()}>
@@ -861,7 +905,8 @@ export default function DraftTable() {
                                         <Match
                                             when={pick().reason === "favourite"}
                                         >
-                                            le plus solide parmi tes favoris
+                                            le plus solide parmi tes favoris et
+                                            champions prioritaires
                                         </Match>
                                         <Match
                                             when={pick().reason === "familiar"}
@@ -903,6 +948,11 @@ export default function DraftTable() {
                                 </p>
                             )}
                         </Show>
+                        <Show when={forMe() && config.adviceMode !== "optimal"}>
+                            <AdviceWhy pick={advice().pick} optimal={advice().optimal}
+                                rows={allySuggestions()} theory={theorySuggestions()}
+                                outside={advice().outside} />
+                        </Show>
                         <BanSuggestions />
                         <PickOrderHint />
                     </div>
@@ -919,7 +969,7 @@ export default function DraftTable() {
                             <ChoiceComparison choices={choices()} pick={pick}
                                 keys={compared()} onChange={(a, b) => setCompared([a, b])} />
                         }>
-                            <ExpressChoices choices={choices()} reason={recommendedPick()?.reason} pick={pick}
+                            <ExpressChoices choices={choices()} outside={advice().outside} reason={recommendedPick()?.reason} pick={pick}
                                 compare={(key) => changeMode("compare", key)} />
                         </Show>
                     </Show>

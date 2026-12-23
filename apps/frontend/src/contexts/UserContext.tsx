@@ -7,13 +7,13 @@ import {
 } from "solid-js";
 import { createStore } from "solid-js/store";
 import { Role } from "@draftgap/core/src/models/Role";
-import { DraftGapConfig } from "@draftgap/core/src/models/user/Config";
+import { AdviceMode, DraftGapConfig } from "@draftgap/core/src/models/user/Config";
 import {
     DEFAULT_ELO_BRACKET,
     isEloBracket,
 } from "@draftgap/core/src/models/rank/elo-bracket";
 import { asRecord, readStored, writeStored } from "../utils/storage";
-import { PersonalStats } from "@draftgap/core/src/draft/personal-stats";
+import { isHistoryQueue } from "@draftgap/core/src/draft/personal-history";
 
 type FavouritePick = `${string}:${Role}`;
 
@@ -29,8 +29,8 @@ const DEFAULT_CONFIG: DraftGapConfig = {
     showUncertainty: true,
     weights: { champion: 1, duo: 1, matchup: 1 },
     anticipateEnemyPicks: false,
-    usePersonalStats: false,
-    personalStatsPriorGames: 30,
+    adviceMode: "personal",
+    historyQueues: ["solo"],
     tieBreak: "familiar",
     focusFollowsPick: true,
     analyzeHovers: true,
@@ -52,56 +52,6 @@ const DEFAULT_CONFIG: DraftGapConfig = {
 
 const FAVOURITE_PICKS_KEY = "draftgap-favourite-picks";
 const CONFIG_KEY = "draftgap-config";
-const PERSONAL_STATS_KEY = "draftgap-personal-stats";
-
-const EMPTY_PERSONAL_STATS: Omit<PersonalStats, "priorGames"> = {
-    overall: { games: 0, wins: 0 },
-    byChampionRole: {},
-};
-
-const CHAMPION_MASTERY_KEY = "draftgap-champion-mastery";
-
-/**
- * Mastery points per champion key. Unlike a winrate this stays informative with
- * very few games — it says whether you know the champion at all, which is the
- * question when the statistics cannot separate a crowd of picks.
- */
-function createChampionMastery() {
-    const [championMastery, setChampionMastery] = createSignal<
-        Record<string, number>
-    >(
-        readStored(
-            CHAMPION_MASTERY_KEY,
-            (value) => asRecord<number>(value),
-            () => ({}),
-        ),
-    );
-
-    createEffect(
-        () => void writeStored(CHAMPION_MASTERY_KEY, championMastery()),
-    );
-
-    return [championMastery, setChampionMastery] as const;
-}
-
-function createPersonalStats() {
-    const [personalStats, setPersonalStats] = createSignal<
-        Omit<PersonalStats, "priorGames">
-    >(
-        readStored(
-            PERSONAL_STATS_KEY,
-            (value) => ({
-                ...EMPTY_PERSONAL_STATS,
-                ...(asRecord(value) as Partial<typeof EMPTY_PERSONAL_STATS>),
-            }),
-            () => EMPTY_PERSONAL_STATS,
-        ),
-    );
-
-    createEffect(() => void writeStored(PERSONAL_STATS_KEY, personalStats()));
-
-    return [personalStats, setPersonalStats] as const;
-}
 
 function createConfig() {
     const partialInitialConfig = readStored<Partial<DraftGapConfig>>(
@@ -118,6 +68,12 @@ function createConfig() {
         eloBracket: isEloBracket(partialInitialConfig.eloBracket)
             ? partialInitialConfig.eloBracket
             : DEFAULT_ELO_BRACKET,
+        adviceMode: AdviceMode.includes(partialInitialConfig.adviceMode!)
+            ? partialInitialConfig.adviceMode!
+            : DEFAULT_CONFIG.adviceMode,
+        historyQueues: Array.isArray(partialInitialConfig.historyQueues)
+            ? partialInitialConfig.historyQueues.filter(isHistoryQueue)
+            : DEFAULT_CONFIG.historyQueues,
     });
     createEffect(() => void writeStored(CONFIG_KEY, config));
 
@@ -144,8 +100,6 @@ function createFavouritePicks() {
 function createUserContext() {
     const [config, setConfig] = createConfig();
     const [favouritePicks, setFavouritePicks] = createFavouritePicks();
-    const [personalStats, setPersonalStats] = createPersonalStats();
-    const [championMastery, setChampionMastery] = createChampionMastery();
 
     function setFavourite(championKey: string, role: Role, value: boolean) {
         const favouritePick: FavouritePick = `${championKey}:${role}`;
@@ -166,27 +120,12 @@ function createUserContext() {
         return favouritePicks().has(favouritePick);
     };
 
-    // Undefined unless the feature is on and there is something to learn from,
-    // so the analysis is untouched by default.
-    const activePersonalStats = (): PersonalStats | undefined => {
-        if (!config.usePersonalStats) return undefined;
-        const stats = personalStats();
-        if (stats.overall.games <= 0) return undefined;
-
-        return { ...stats, priorGames: config.personalStatsPriorGames };
-    };
-
     return {
         config,
         setConfig,
         favouritePicks,
         setFavourite,
         isFavourite,
-        personalStats,
-        setPersonalStats,
-        activePersonalStats,
-        championMastery,
-        setChampionMastery,
     };
 }
 

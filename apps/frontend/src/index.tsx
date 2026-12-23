@@ -2,7 +2,7 @@
 import { render } from "solid-js/web";
 import { createErrorToast } from "./utils/toast";
 import { GameRecorder } from "./components/GameRecorder";
-import { ErrorBoundary } from "solid-js";
+import { ErrorBoundary, JSXElement } from "solid-js";
 
 import "@fontsource-variable/inter";
 import "./index.css";
@@ -17,6 +17,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { BuildProvider } from "./contexts/BuildContext";
 import { DraftViewProvider } from "./contexts/DraftViewContext";
 import { UserProvider } from "./contexts/UserContext";
+import { PersonalProvider } from "./contexts/PersonalContext";
+import { HistorySync } from "./components/HistorySync";
 import { DraftSuggestionsProvider } from "./contexts/DraftSuggestionsContext";
 import { DraftAnalysisProvider } from "./contexts/DraftAnalysisContext";
 import { DatasetProvider } from "./contexts/DatasetContext";
@@ -57,6 +59,13 @@ window.addEventListener("unhandledrejection", (event) =>
 
 const queryClient = new QueryClient();
 
+/** The statistics, and what is known of you, read with them. */
+const Data = (props: { children: JSXElement }) => (
+    <DatasetProvider>
+        <PersonalProvider>{props.children}</PersonalProvider>
+    </DatasetProvider>
+);
+
 /**
  * The views fed by the League client, under its provider. Kept out of the
  * tree below: nested one level deeper, Solid's compiler emits broken code.
@@ -69,6 +78,7 @@ const ClientViews = () => (
                     <DraftRecordsProvider>
                         <App />
                         <GameRecorder />
+                        <HistorySync />
                     </DraftRecordsProvider>
                 </DraftSuggestionsProvider>
             </DuoProvider>
@@ -87,7 +97,7 @@ render(
         >
             <QueryClientProvider client={queryClient}>
                 <UserProvider>
-                    <DatasetProvider>
+                    <Data>
                         <TooltipProvider>
                             <DraftViewProvider>
                                 <DraftFiltersProvider>
@@ -112,7 +122,7 @@ render(
                                 </DraftFiltersProvider>
                             </DraftViewProvider>
                         </TooltipProvider>
-                    </DatasetProvider>
+                    </Data>
                 </UserProvider>
             </QueryClientProvider>
         </ErrorBoundary>

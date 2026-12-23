@@ -8,6 +8,7 @@ import {
     useContext,
 } from "solid-js";
 import { useDraft } from "./DraftContext";
+import { usePersonal } from "./PersonalContext";
 import { useUser } from "./UserContext";
 import { getTeamDamageDistribution } from "@draftgap/core/src/damage-distribution/damage-distribution";
 import { analyzeDraftMarginalized } from "@draftgap/core/src/draft/analysis";
@@ -23,7 +24,8 @@ import { useDataset } from "./DatasetContext";
 import { useDraftFilters } from "./DraftFiltersContext";
 
 export function createDraftAnalysisContext() {
-    const { config, setConfig, activePersonalStats } = useUser();
+    const { config, setConfig } = useUser();
+    const { stats } = usePersonal();
     const { allyTeam, opponentTeam, selection } = useDraft();
     const { roleFilter, setRoleFilter } = useDraftFilters();
     const { isLoaded, dataset, dataset30Days } = useDataset();
@@ -83,7 +85,7 @@ export function createDraftAnalysisContext() {
         // Measured on the dataset when it was published; falls back to the
         // client's reference values on datasets that predate this.
         priorGames: dataset30Days()?.priorGames,
-        personalStats: activePersonalStats(),
+        personalStats: config.adviceMode === "optimal" ? undefined : stats(),
     });
 
     // Flex picks leave the role assignment ambiguous, so the analysis averages

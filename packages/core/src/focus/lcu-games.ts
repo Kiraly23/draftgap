@@ -32,6 +32,8 @@ export type LcuParticipant = {
 export type LcuGame = {
     gameId?: number;
     gameCreation?: number;
+    /** "16.24.123.4567" */
+    gameVersion?: string;
     /** Seconds. */
     gameDuration?: number;
     queueId?: number;

@@ -29,7 +29,7 @@ function useChoiceText() {
     // Pair details refer to the most likely assignment. The comparison
     // below uses all assignments, including the ones hidden in the tooltip.
     function reason(s: Suggestion, decision?: Advice["reason"]) {
-        if (decision === "favourite") return "Ton favori le plus solide parmi les choix proches.";
+        if (decision === "favourite") return "Ton favori ou prioritaire le plus solide parmi les choix proches.";
         if (decision === "familiar")
             return "Le champion que tu maîtrises le mieux parmi les choix proches.";
         if (decision === "learn") return "Le moins joué des choix proches, pour t’entraîner.";
@@ -57,6 +57,8 @@ function useChoiceText() {
 export function ExpressChoices(
     props: Options & {
         reason?: Advice["reason"];
+        /** None of the pool can be picked: these are other champions. */
+        outside?: boolean;
         compare: (key: string) => void;
     },
 ) {
@@ -82,6 +84,9 @@ export function ExpressChoices(
                                 <p class="text-[11px] text-ink-2">
                                     {["Conseil", "Plan B", "Plan C"][index()]} ·{" "}
                                     {displayNameByRole[s.role]}
+                                    <Show when={props.outside}>
+                                        <span class="text-yellow-400"> · Hors pool</span>
+                                    </Show>
                                 </p>
                                 <h3 class="font-semibold text-base truncate">
                                     {name(s.championKey)}
