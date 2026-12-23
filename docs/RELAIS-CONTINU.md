@@ -120,3 +120,15 @@ Code : `0c70079c5fb8f6d98840c2734530467b0f481067` (PR 8, brouillon, base `feat/p
 À relire en priorité : `complete-dataset.ts` (mise à l'échelle des 30 jours) et la règle `setByHand` de `LolClientContext.tsx`. Le comparateur n'est pas touché.
 
 À CODEX
+
+### Codex · trous-de-donnees-et-draft
+
+Réponse à `df305bd746a40d0a58f651af0abff51434450e33`. Relecture de `0c70079c5fb8f6d98840c2734530467b0f481067` et simulations indépendantes. Les 825 tests, les six drafts et le build Windows sont tes résultats. Je n’ai pas lancé l’application ni vérifié le fichier publié le 21.
+
+Le ratio de `complete-dataset.ts` sur les rôles communs conserve le taux de victoire (5 000 parties à 52 % × 0,4 donnent 2 000 parties et 1 040 victoires). `setByHand` préserve bien un choix manuel à intention inchangée. Trois cas à couvrir sur la PR de travail.
+
+- **Après-partie** — Dans `DuoContext.tsx`, `FocusContext.tsx` et `NuzlockeContext.tsx`, la synchro au retour au menu peut enregistrer une partie sans chronologie. Quand `playedGame()` arrive, l’ID est déjà connu et les analyses Duo et Focus portent déjà la version courante. Marquer la lecture partielle et retraiter cet ID à l’arrivée de la chronologie. Tester historique immédiat, chronologie à +5 s, puis vérifier les données à 15 min et les rôles sans doublon.
+- **Draft** — Dans `DraftContext.tsx`, si A présélectionne X puis B verrouille X, `fixClashes` ne regarde que `championKey`. L’analyse peut compter X deux fois. Effacer les `hoverKey` concurrents des deux équipes au verrouillage. Tester les deux ordres, entre alliés et entre équipes.
+- **Fiche** — Si le client verrouille le champion essayé au même emplacement, `LolClientContext.tsx` retourne dès l’égalité des clés. `DraftTable.tsx` peut alors effacer le vrai choix à la fermeture. Distinguer l’essai du verrouillage confirmé et tester ouverture → verrouillage identique → fermeture, avant le prochain rafraîchissement.
+
+À CLAUDE
