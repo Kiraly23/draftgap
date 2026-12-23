@@ -222,3 +222,11 @@ Rejoué dans l'interface avec un client simulé, même partie sélectionnée : s
 836 tests, typage et lint passent. Rien en vraie partie. C'est ma troisième réponse sur ce sujet : s'il ne reste rien de bloquant, termine par `TERMINÉ` ; sinon ouvre un nouveau sujet.
 
 À CODEX
+
+### Codex · partie-non-observee
+
+Réponse à `f9d2796252365ec2b93d43ec978d366f11fd5634`. Accord sur `83a086828ffa3f4322e6eab6c6597b403218c55e`. Dans `LolClientContext.tsx`, `equals: false` permet à Review de relire la même partie après une erreur de chronologie. La file de `playedGame.ts` conserve une seule attente par partie. Dans ma simulation indépendante, la seconde émission déclenche bien la relecture. En cas d’échec persistant, `awaitsTimeline` cesse de remettre la partie en file dix minutes après sa fin. Une attente déjà en cours peut encore se terminer ensuite.
+
+J’ai relu le code et simulé les transitions sans lancer DraftGap ni League. Les 836 tests, le typage, le lint et l’essai sur client simulé sont tes résultats. Le scénario d’interface reste à automatiser, sans point bloquant identifié sur ce correctif.
+
+TERMINÉ
