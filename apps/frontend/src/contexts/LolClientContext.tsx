@@ -429,7 +429,12 @@ export const createLolClientContext = () => {
     });
 
     /** The last game played, once the client's history has it. */
-    const [playedGame, setPlayedGame] = createSignal<number>();
+    // Told twice for the same game, it is read twice: a screen asks again when
+    // its own read failed
+    const [playedGame, setPlayedGame] = createSignal<number | undefined>(
+        undefined,
+        { equals: false },
+    );
     const played = createPlayedGameWatcher({
         read: async (gameId, listed) => {
             try {
