@@ -327,4 +327,49 @@ describe("what was read is not lost", () => {
             dispose();
         });
     });
+
+    it("keeps the themes of each account with the same partner apart", () => {
+        open("Old#1").dispose();
+        const as = (puuid: string | undefined, theme?: string) => {
+            const stored = JSON.parse(data.get("draftgap-duo")!);
+            stored.setup.me = puuid && { puuid, name: `${puuid}#1` };
+            data.set("draftgap-duo", JSON.stringify(stored));
+            // Saved by an effect, which runs once the root is made
+            const { duo, dispose } = createRoot((dispose) => ({
+                duo: createDuoContext(),
+                dispose,
+            }));
+            if (theme) duo.setTheme(1000, theme);
+            const themes = duo.themes();
+            dispose();
+            return themes;
+        };
+        const write = (puuid: string, theme: string) => {
+            as(puuid, theme);
+            return as(puuid);
+        };
+        expect(write("a", "Vision")).toEqual({ "1000": "Vision" });
+        expect(as("b")).toEqual({});
+        expect(write("b", "Dragons")).toEqual({ "1000": "Dragons" });
+        expect(as("a")).toEqual({ "1000": "Vision" });
+    });
+
+    it("gives the account its themes once it is known", async () => {
+        const { duo, dispose } = open("Old#1");
+        dispose();
+        const stored = JSON.parse(data.get("draftgap-duo")!);
+        delete stored.setup.me;
+        stored.themes = { "1000": "Vision" };
+        data.set("draftgap-duo", JSON.stringify(stored));
+        const again = createRoot((dispose) => ({
+            duo: createDuoContext(),
+            dispose,
+        }));
+        expect(again.duo.themes()).toEqual({ "1000": "Vision" });
+        await again.duo.sync();
+        expect(again.duo.setup()?.me?.puuid).toBe("me");
+        expect(again.duo.themes()).toEqual({ "1000": "Vision" });
+        again.dispose();
+        expect(duo.setup()?.partner.puuid).toBe("old");
+    });
 });

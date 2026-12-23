@@ -12,6 +12,7 @@ import {
     DEFAULT_ELO_BRACKET,
     isEloBracket,
 } from "@draftgap/core/src/models/rank/elo-bracket";
+import { asRecord, readStored, writeStored } from "../utils/storage";
 import { PersonalStats } from "@draftgap/core/src/draft/personal-stats";
 
 type FavouritePick = `${string}:${Role}`;
@@ -66,40 +67,47 @@ const CHAMPION_MASTERY_KEY = "draftgap-champion-mastery";
  * question when the statistics cannot separate a crowd of picks.
  */
 function createChampionMastery() {
-    const stored = localStorage.getItem(CHAMPION_MASTERY_KEY);
     const [championMastery, setChampionMastery] = createSignal<
         Record<string, number>
-    >(stored ? JSON.parse(stored) : {});
-
-    createEffect(() => {
-        localStorage.setItem(
+    >(
+        readStored(
             CHAMPION_MASTERY_KEY,
-            JSON.stringify(championMastery()),
-        );
-    });
+            (value) => asRecord<number>(value),
+            () => ({}),
+        ),
+    );
+
+    createEffect(
+        () => void writeStored(CHAMPION_MASTERY_KEY, championMastery()),
+    );
 
     return [championMastery, setChampionMastery] as const;
 }
 
 function createPersonalStats() {
-    const stored = localStorage.getItem(PERSONAL_STATS_KEY);
     const [personalStats, setPersonalStats] = createSignal<
         Omit<PersonalStats, "priorGames">
-    >(stored ? JSON.parse(stored) : EMPTY_PERSONAL_STATS);
-
-    createEffect(() => {
-        localStorage.setItem(
+    >(
+        readStored(
             PERSONAL_STATS_KEY,
-            JSON.stringify(personalStats()),
-        );
-    });
+            (value) => ({
+                ...EMPTY_PERSONAL_STATS,
+                ...(asRecord(value) as Partial<typeof EMPTY_PERSONAL_STATS>),
+            }),
+            () => EMPTY_PERSONAL_STATS,
+        ),
+    );
+
+    createEffect(() => void writeStored(PERSONAL_STATS_KEY, personalStats()));
 
     return [personalStats, setPersonalStats] as const;
 }
 
 function createConfig() {
-    const partialInitialConfig = JSON.parse(
-        localStorage.getItem(CONFIG_KEY) || "{}",
+    const partialInitialConfig = readStored<Partial<DraftGapConfig>>(
+        CONFIG_KEY,
+        (value) => asRecord(value) as Partial<DraftGapConfig>,
+        () => ({}),
     );
 
     const [config, setConfig] = createStore<DraftGapConfig>({
@@ -111,26 +119,24 @@ function createConfig() {
             ? partialInitialConfig.eloBracket
             : DEFAULT_ELO_BRACKET,
     });
-    createEffect(() => {
-        localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
-    });
+    createEffect(() => void writeStored(CONFIG_KEY, config));
 
     return [config, setConfig] as const;
 }
 
 function createFavouritePicks() {
-    const favouriteInitial = localStorage.getItem(FAVOURITE_PICKS_KEY);
-    const favouriteInitialParsed = JSON.parse(favouriteInitial || "[]");
-
     const [favouritePicks, setFavouritePicks] = createSignal<
         Set<FavouritePick>
-    >(new Set(favouriteInitialParsed));
-    createEffect(() => {
-        localStorage.setItem(
-            "draftgap-favourite-picks",
-            JSON.stringify([...favouritePicks()]),
-        );
-    });
+    >(
+        readStored(
+            FAVOURITE_PICKS_KEY,
+            (value) => new Set(value as FavouritePick[]),
+            () => new Set<FavouritePick>(),
+        ),
+    );
+    createEffect(
+        () => void writeStored(FAVOURITE_PICKS_KEY, [...favouritePicks()]),
+    );
 
     return [favouritePicks, setFavouritePicks] as const;
 }

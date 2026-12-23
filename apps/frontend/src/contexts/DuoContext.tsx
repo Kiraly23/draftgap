@@ -93,7 +93,7 @@ type Stored = {
     /** What each game together says, read from its timeline, by game id. */
     analyses: Record<string, DuoGameAnalysis>;
     ranks: { me: RankSnapshot[]; partner: RankSnapshot[] };
-    /** What each duo works on, by partner and week start. */
+    /** What each duo works on, by both players and week start. */
     themes: Record<string, string>;
 };
 
@@ -106,12 +106,27 @@ const emptyStored = (): Stored => ({
     themes: {},
 });
 
-const themeKey = (partner: string, week: string | number) =>
-    `${partner}:${week}`;
+type DuoPlayers = Pick<DuoSetup, "me" | "partner">;
+
+const themeKey = (duo: DuoPlayers, week: string | number) =>
+    `${duo.me?.puuid ?? ""}:${duo.partner.puuid}:${week}`;
+
+/** The themes written before this duo's account was known, given to it. */
+function claimThemes(themes: Record<string, string>, duo: DuoPlayers) {
+    const unclaimed = themeKey({ partner: duo.partner }, "");
+    if (!duo.me) return themes;
+    const claimed = { ...themes };
+    for (const [key, theme] of Object.entries(themes)) {
+        if (!key.startsWith(unclaimed)) continue;
+        delete claimed[key];
+        claimed[themeKey(duo, key.slice(unclaimed.length))] ??= theme;
+    }
+    return claimed;
+}
 
 function parseJournal(value: unknown): Stored {
     const parsed: Partial<Stored> = asRecord(value);
-    const partner = parsed.setup?.partner?.puuid;
+    const setup = parsed.setup?.partner ? parsed.setup : undefined;
     return {
         ...emptyStored(),
         ...parsed,
@@ -122,7 +137,7 @@ function parseJournal(value: unknown): Stored {
         // Kept by week alone before: they are the current duo's
         themes: Object.fromEntries(
             Object.entries(parsed.themes ?? {}).map(([key, theme]) => [
-                partner && /^\d+$/.test(key) ? themeKey(partner, key) : key,
+                setup && /^\d+$/.test(key) ? themeKey(setup, key) : key,
                 theme,
             ]),
         ),
@@ -177,7 +192,9 @@ export function createDuoContext() {
     const allThemes = createMemo(() => stored().themes);
     /** This duo's themes, by week start. */
     const themes = createMemo(() => {
-        const prefix = themeKey(partnerPuuid() ?? "", "");
+        const duo = setup();
+        if (!duo) return {};
+        const prefix = themeKey(duo, "");
         return Object.fromEntries(
             Object.entries(allThemes()).flatMap(([key, theme]) =>
                 key.startsWith(prefix)
@@ -242,6 +259,11 @@ export function createDuoContext() {
                     : {},
                 solo: samePartner ? s.solo : [],
                 analyses: samePartner ? s.analyses : {},
+                // The account may only be known from now on
+                themes:
+                    samePartner && !s.setup?.me
+                        ? claimThemes(s.themes, { ...next, me })
+                        : s.themes,
                 ranks: samePartner
                     ? s.ranks
                     : { me: sameAccount ? s.ranks.me : [], partner: [] },
@@ -274,7 +296,7 @@ export function createDuoContext() {
         setStored((s) => {
             if (!s.setup) return s;
             const themes = { ...s.themes };
-            const key = themeKey(s.setup.partner.puuid, weekStart);
+            const key = themeKey(s.setup, weekStart);
             if (theme.trim()) themes[key] = theme;
             else delete themes[key];
             return { ...s, themes };
@@ -544,7 +566,14 @@ export function createDuoContext() {
                 // A duo set up before accounts were kept takes this one
                 setStored((s) =>
                     s.setup && !s.setup.me
-                        ? { ...s, setup: { ...s.setup, me: account } }
+                        ? {
+                              ...s,
+                              setup: { ...s.setup, me: account },
+                              themes: claimThemes(s.themes, {
+                                  ...s.setup,
+                                  me: account,
+                              }),
+                          }
                         : s,
                 );
             }

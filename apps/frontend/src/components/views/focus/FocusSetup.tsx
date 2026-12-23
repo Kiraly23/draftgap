@@ -128,6 +128,7 @@ export function FocusSetup() {
                     </span>
                     <input
                         type="date"
+                        required
                         value={since()}
                         max={toDateInput(Date.now())}
                         onInput={(e) => setSince(e.currentTarget.value)}

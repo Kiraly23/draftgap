@@ -202,7 +202,7 @@ export const ShardTable: Component = () => {
                                             buildComparison()?.runes.shards[
                                                 shardType
                                             ][shard.id];
-                                        const stats =
+                                        const stats = () =>
                                             partialBuildDataset()!.runes.shards[
                                                 shardType
                                             ][shard.id];
@@ -210,7 +210,7 @@ export const ShardTable: Component = () => {
                                             <Rune
                                                 runeId={shard.id}
                                                 comparison={comparison()}
-                                                games={stats?.games ?? 0}
+                                                games={stats()?.games ?? 0}
                                                 totalGames={
                                                     partialBuildDataset()!.games
                                                 }
@@ -260,6 +260,7 @@ export const Rune: Component<RuneProps> = (props) => {
             classList={{
                 "opacity-20": props.games / props.totalGames < 0.01,
             }}
+            disabled={!props.games}
             onClick={() =>
                 setSelectedEntity({
                     type: "rune",

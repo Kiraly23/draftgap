@@ -1,6 +1,4 @@
 import { For, JSXElement, Show } from "solid-js";
-import { formatDistance } from "date-fns";
-import { fr } from "date-fns/locale";
 import { useFocus } from "../../../contexts/FocusContext";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { useUser } from "../../../contexts/UserContext";
@@ -461,7 +459,7 @@ export function FocusMasterySection() {
                             fallback="Se synchronise seul en champion select."
                         >
                             {(time) =>
-                                `Dernière synchro ${formatDistance(time(), new Date(), { addSuffix: true, locale: fr })}`
+                                `Dernière synchro à ${new Date(time()).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
                             }
                         </Show>
                     </span>

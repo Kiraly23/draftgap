@@ -48,6 +48,7 @@ import { useDraft } from "./DraftContext";
 import { getTeamComps } from "@draftgap/core/src/role/role-predictor";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
+import { asRecord, readStored, writeStored } from "../utils/storage";
 import {
     getCurrentSummoner,
     getDpmBuild,
@@ -92,13 +93,25 @@ type FocusGameLog = Record<string, FocusGame>;
 
 /** Earlier versions also stored rejected games, as null: drop them. */
 function readGameLog(): FocusGameLog {
-    const stored =
-        readJson<Record<string, FocusGame | null>>(FOCUS_GAMES_KEY) ?? {};
-    return Object.fromEntries(
-        Object.entries(stored).filter(
-            (entry): entry is [string, FocusGame] => entry[1] !== null,
-        ),
+    return readStored<FocusGameLog>(
+        FOCUS_GAMES_KEY,
+        (value) =>
+            Object.fromEntries(
+                Object.entries(asRecord<FocusGame | null>(value)).filter(
+                    (entry): entry is [string, FocusGame] => entry[1] !== null,
+                ),
+            ),
+        () => ({}),
     );
+}
+
+/** One entry per champion, rank and patch: the outdated ones only take room. */
+function dropOldBenchmarks() {
+    for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(DPM_CACHE_PREFIX)) continue;
+        const fetchedAt = readJson<{ fetchedAt?: number }>(key)?.fetchedAt ?? 0;
+        if (Date.now() - fetchedAt >= DPM_CACHE_MS) localStorage.removeItem(key);
+    }
 }
 
 function readJson<T>(key: string): T | undefined {
@@ -138,7 +151,8 @@ export function createFocusContext() {
     const { isDesktop } = useMedia();
 
     const [gameLog, setGameLog] = createSignal<FocusGameLog>(readGameLog());
-    createEffect(() => writeJson(FOCUS_GAMES_KEY, gameLog()));
+    dropOldBenchmarks();
+    createEffect(() => void writeStored(FOCUS_GAMES_KEY, gameLog()));
 
     const focusId = (focus: FocusChampion) =>
         `${focus.championKey}:${focus.role}`;
@@ -322,6 +336,10 @@ export function createFocusContext() {
                 number,
                 Awaited<ReturnType<typeof fetchGame>>
             >();
+            // A game the client fails on leaves the others to be read; a few
+            // in a row, and it is the client that is gone
+            let failure: unknown;
+            let failures = 0;
 
             for (const focus of pool) {
                 const skipped = rejectedFor(focus);
@@ -336,8 +354,16 @@ export function createFocusContext() {
                 // The history list only carries your own participant: the
                 // lane opponent and the timeline need a request per game
                 for (const gameId of pending) {
+                    if (failures >= 3) break;
                     if (!fetched.has(gameId)) {
-                        fetched.set(gameId, await fetchGame(gameId));
+                        try {
+                            fetched.set(gameId, await fetchGame(gameId));
+                            failures = 0;
+                        } catch (e) {
+                            fetched.set(gameId, undefined);
+                            failure = e;
+                            failures++;
+                        }
                     }
                     const entry = fetched.get(gameId);
                     if (!entry) continue;
@@ -360,6 +386,7 @@ export function createFocusContext() {
 
             // The new games show now: reading old ones again takes a while
             setGameLog({ ...log });
+            if (failure) throw failure;
 
             const stale = Object.values(log)
                 .filter(
@@ -505,7 +532,9 @@ export function createFocusContext() {
         } satisfies BenchmarkSource;
     }, fetchBenchmark);
 
-    const laneBenchmark = () => (benchmark.error ? undefined : benchmark());
+    // While the next champion's loads, the last one's is still there
+    const laneBenchmark = () =>
+        benchmark.error || benchmark.loading ? undefined : benchmark();
 
     /**
      * The ally team as it will be once the focus champion is played in its
