@@ -14,7 +14,13 @@ export const BuildView: Component = () => {
 
     return (
         <>
-            <Switch>
+            <Switch
+                fallback={
+                    <div class="text-neutral-400 text-center grid place-items-center h-full text-[14px]">
+                        Pas de build à montrer pour cette draft.
+                    </div>
+                }
+            >
                 <Match when={query.isLoading}>
                     <div class="text-neutral-400 text-center grid place-items-center h-full text-[14px]">
                         Loading...
@@ -25,7 +31,7 @@ export const BuildView: Component = () => {
                         Error while fetching build data
                     </div>
                 </Match>
-                <Match when={query.isSuccess && buildAnalysisResult}>
+                <Match when={query.isSuccess && buildAnalysisResult()}>
                     <div class="mx-auto flex max-w-7xl flex-col gap-6">
                         <RecommendedBuild />
                         <button

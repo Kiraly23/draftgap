@@ -34,11 +34,12 @@ import {
     GAME_ANALYSIS_VERSION,
     analyzeDuoGame,
 } from "@draftgap/core/src/duo/game-analysis";
-import { LcuGame } from "@draftgap/core/src/focus/lcu-games";
+import { LcuGame, awaitsTimeline } from "@draftgap/core/src/focus/lcu-games";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
+import { asRecord, readStored, writeStored } from "../utils/storage";
 import { LolSummonerSummoner } from "../types/Lcu";
 import { isPresetPartner, RUSH_PRESET } from "./duoPreset";
 import {
@@ -92,7 +93,7 @@ type Stored = {
     /** What each game together says, read from its timeline, by game id. */
     analyses: Record<string, DuoGameAnalysis>;
     ranks: { me: RankSnapshot[]; partner: RankSnapshot[] };
-    /** What the duo works on, by week start. */
+    /** What each duo works on, by both players and week start. */
     themes: Record<string, string>;
 };
 
@@ -105,22 +106,42 @@ const emptyStored = (): Stored => ({
     themes: {},
 });
 
-function readStored(): Stored {
-    try {
-        const raw = localStorage.getItem(DUO_KEY);
-        if (!raw) return emptyStored();
-        const parsed = JSON.parse(raw) as Partial<Stored>;
-        return {
-            ...emptyStored(),
-            ...parsed,
-            ranks: {
-                me: parsed.ranks?.me ?? [],
-                partner: parsed.ranks?.partner ?? [],
-            },
-        };
-    } catch {
-        return emptyStored();
+type DuoPlayers = Pick<DuoSetup, "me" | "partner">;
+
+const themeKey = (duo: DuoPlayers, week: string | number) =>
+    `${duo.me?.puuid ?? ""}:${duo.partner.puuid}:${week}`;
+
+/** The themes written before this duo's account was known, given to it. */
+function claimThemes(themes: Record<string, string>, duo: DuoPlayers) {
+    const unclaimed = themeKey({ partner: duo.partner }, "");
+    if (!duo.me) return themes;
+    const claimed = { ...themes };
+    for (const [key, theme] of Object.entries(themes)) {
+        if (!key.startsWith(unclaimed)) continue;
+        delete claimed[key];
+        claimed[themeKey(duo, key.slice(unclaimed.length))] ??= theme;
     }
+    return claimed;
+}
+
+function parseJournal(value: unknown): Stored {
+    const parsed: Partial<Stored> = asRecord(value);
+    const setup = parsed.setup?.partner ? parsed.setup : undefined;
+    return {
+        ...emptyStored(),
+        ...parsed,
+        ranks: {
+            me: parsed.ranks?.me ?? [],
+            partner: parsed.ranks?.partner ?? [],
+        },
+        // Kept by week alone before: they are the current duo's
+        themes: Object.fromEntries(
+            Object.entries(parsed.themes ?? {}).map(([key, theme]) => [
+                setup && /^\d+$/.test(key) ? themeKey(setup, key) : key,
+                theme,
+            ]),
+        ),
+    };
 }
 
 /** Two weeks back, at midnight: a new duo sees its last games at once. */
@@ -130,6 +151,12 @@ export function defaultSince() {
     date.setDate(date.getDate() - 14);
     return date.getTime();
 }
+
+/** Whether games read for one setup still belong to the other. */
+const isSameDuo = (a: DuoSetup | undefined, b: DuoSetup) =>
+    a?.me?.puuid === b.me?.puuid &&
+    a?.partner.puuid === b.partner.puuid &&
+    a?.since === b.since;
 
 /** The logged-in account, by Riot ID. */
 function accountOf(
@@ -145,18 +172,14 @@ function accountOf(
 }
 
 export function createDuoContext() {
-    const { clientState, currentSummoner } = useLolClient();
+    const { clientState, currentSummoner, playedGame, awaitGame } = useLolClient();
     const nuzlocke = useNuzlocke();
     const { isDesktop } = useMedia();
 
-    const [stored, setStored] = createSignal<Stored>(readStored());
-    createEffect(() => {
-        try {
-            localStorage.setItem(DUO_KEY, JSON.stringify(stored()));
-        } catch {
-            // A full or blocked storage loses the journal; nothing to do here
-        }
-    });
+    const [stored, setStored] = createSignal<Stored>(
+        readStored(DUO_KEY, parseJournal, emptyStored),
+    );
+    createEffect(() => void writeStored(DUO_KEY, stored()));
 
     // One memo per part of the store: a note or a theme written leaves the
     // games, and everything computed from them, alone
@@ -165,8 +188,21 @@ export function createDuoContext() {
     const notes = createMemo(() => stored().notes);
     const analyses = createMemo(() => stored().analyses);
     const ranks = createMemo(() => stored().ranks);
-    const themes = createMemo(() => stored().themes);
     const partnerPuuid = createMemo(() => setup()?.partner.puuid);
+    const allThemes = createMemo(() => stored().themes);
+    /** This duo's themes, by week start. */
+    const themes = createMemo(() => {
+        const duo = setup();
+        if (!duo) return {};
+        const prefix = themeKey(duo, "");
+        return Object.fromEntries(
+            Object.entries(allThemes()).flatMap(([key, theme]) =>
+                key.startsWith(prefix)
+                    ? [[key.slice(prefix.length), theme]]
+                    : [],
+            ),
+        ) as Record<string, string>;
+    });
 
     const allGames = createMemo(() =>
         Object.values(gameMap()).sort((a, b) => b.playedAt - a.playedAt),
@@ -179,8 +215,10 @@ export function createDuoContext() {
     // The queue the page shows: the one picked, else ranked once there is any
     const [pickedQueue, setQueue] = createSignal<DuoQueue>();
     const queue = (): DuoQueue =>
-        pickedQueue() ??
-        (rankedGames().length || !normalGames().length ? "ranked" : "normal");
+        // Without normal games the switch is hidden: no way back from there
+        !normalGames().length
+            ? "ranked"
+            : (pickedQueue() ?? (rankedGames().length ? "ranked" : "normal"));
     /** The games of the queue shown, latest first. */
     const games = createMemo(() =>
         queue() === "ranked" ? rankedGames() : normalGames(),
@@ -210,20 +248,22 @@ export function createDuoContext() {
                     me: me ?? s.setup?.me,
                     rules: s.setup?.rules ?? DEFAULT_RULES,
                 },
-                // A new partner or an earlier start: the games are read again
-                games:
-                    samePartner && next.since >= (s.setup?.since ?? 0)
-                        ? Object.fromEntries(
-                              Object.entries(s.games).filter(
-                                  ([, g]) => g.playedAt >= next.since,
-                              ),
-                          )
-                        : {},
-                solo:
-                    samePartner && next.since >= (s.setup?.since ?? 0)
-                        ? s.solo
-                        : [],
+                // An earlier start keeps the games too: the client's history
+                // may no longer have them. The sync adds the older ones
+                games: samePartner
+                    ? Object.fromEntries(
+                          Object.entries(s.games).filter(
+                              ([, g]) => g.playedAt >= next.since,
+                          ),
+                      )
+                    : {},
+                solo: samePartner ? s.solo : [],
                 analyses: samePartner ? s.analyses : {},
+                // The account may only be known from now on
+                themes:
+                    samePartner && !s.setup?.me
+                        ? claimThemes(s.themes, { ...next, me })
+                        : s.themes,
                 ranks: samePartner
                     ? s.ranks
                     : { me: sameAccount ? s.ranks.me : [], partner: [] },
@@ -254,9 +294,11 @@ export function createDuoContext() {
 
     function setTheme(weekStart: number, theme: string) {
         setStored((s) => {
+            if (!s.setup) return s;
             const themes = { ...s.themes };
-            if (theme.trim()) themes[weekStart] = theme;
-            else delete themes[weekStart];
+            const key = themeKey(s.setup, weekStart);
+            if (theme.trim()) themes[key] = theme;
+            else delete themes[key];
             return { ...s, themes };
         });
     }
@@ -336,7 +378,8 @@ export function createDuoContext() {
         }
         if (me === current.me && partner === current.partner) return;
         setStored((s) =>
-            s.setup?.me?.puuid === current.me?.puuid
+            // The duo may have changed while the name was looked for
+            isSameDuo(s.setup, current)
                 ? { ...s, setup: { ...s.setup!, me, partner } }
                 : s,
         );
@@ -371,9 +414,24 @@ export function createDuoContext() {
                 await refreshNames(current, account, side.partner);
                 return false;
             }
+            // Another account's duo, or one with someone else: replacing it
+            // would erase its games, so that is left to the setup screen
+            if (
+                current &&
+                (current.me || !sameRiotId(current.partner.name, side.partner))
+            ) {
+                return false;
+            }
             const partner = await findPresetPartner(side.partner);
+            // A duo picked by hand, or another account, during the search
+            const unchanged = current
+                ? isSameDuo(setup(), current)
+                : !setup();
+            if (!unchanged || (await myPuuid()) !== account.puuid) return false;
             setPresetMissing(!partner);
             if (!partner) return false;
+            // The same name on another account: its games stay
+            if (current && current.partner.puuid !== partner.puuid) return false;
             const samePartner = current?.partner.puuid === partner.puuid;
             await start({
                 partner,
@@ -400,10 +458,21 @@ export function createDuoContext() {
         partner: string,
         game?: LcuGame | null,
     ) {
+        let full: LcuGame | null | undefined;
         try {
-            const full = game ?? (await getMatch(gameId));
+            full = game ?? (await getMatch(gameId));
+        } catch (e) {
+            // The client did not answer: the next sync asks again
+            logError("duo-analysis", e);
+            return "later" as const;
+        }
+        try {
             if (!full) return undefined;
             const timeline = await getMatchTimeline(gameId).catch(() => null);
+            if (awaitsTimeline(full, timeline)) {
+                awaitGame(gameId);
+                return "later" as const;
+            }
             return analyzeDuoGame(full, timeline ?? undefined, me, partner);
         } catch (e) {
             logError("duo-analysis", e);
@@ -431,6 +500,7 @@ export function createDuoContext() {
     async function analyze(gameId: number) {
         const current = setup();
         if (!isDesktop || !current?.me || analyzing().has(gameId)) return;
+        unanalyzable.delete(gameId);
         if (!needsAnalysis(gameId)) return;
         setAnalyzing((ids) => new Set([...ids, gameId]));
         try {
@@ -439,6 +509,9 @@ export function createDuoContext() {
                 current.me.puuid,
                 current.partner.puuid,
             );
+            // The duo may have changed while the game was read
+            if (!isSameDuo(setup(), current)) return;
+            if (analysis === "later") return;
             if (analysis) keepAnalyses({ [gameId]: analysis });
             else unanalyzable.add(gameId);
         } finally {
@@ -493,7 +566,14 @@ export function createDuoContext() {
                 // A duo set up before accounts were kept takes this one
                 setStored((s) =>
                     s.setup && !s.setup.me
-                        ? { ...s, setup: { ...s.setup, me: account } }
+                        ? {
+                              ...s,
+                              setup: { ...s.setup, me: account },
+                              themes: claimThemes(s.themes, {
+                                  ...s.setup,
+                                  me: account,
+                              }),
+                          }
                         : s,
                 );
             }
@@ -524,7 +604,8 @@ export function createDuoContext() {
                         current.partner.puuid,
                         game,
                     );
-                    if (analysis) analyses[gameId] = analysis;
+                    if (analysis && analysis !== "later")
+                        analyses[gameId] = analysis;
                 } else if (parsed === null) solo.push(gameId);
                 else unreadable.add(gameId);
             }
@@ -539,6 +620,7 @@ export function createDuoContext() {
                     me,
                     current.partner.puuid,
                 );
+                if (analysis === "later") continue;
                 if (analysis) analyses[gameId] = analysis;
                 else unanalyzable.add(gameId);
             }
@@ -551,7 +633,7 @@ export function createDuoContext() {
 
             setStored((s) => {
                 // The duo may have changed while the games were read
-                if (s.setup?.partner.puuid !== current.partner.puuid) return s;
+                if (!isSameDuo(s.setup, { ...current, me: account })) return s;
                 // Only what changed is replaced, and nothing at all when the
                 // sync found nothing: the page then recomputes nothing
                 const next = { ...s };
@@ -613,7 +695,7 @@ export function createDuoContext() {
         return allies;
     }
 
-    // The last game is in the history by the time you are back in the menu
+    // Back in the menu, then again once the client's history has the game
     createEffect(
         on(
             () =>
@@ -622,6 +704,7 @@ export function createDuoContext() {
                     // The memo, not the store: a note written must not sync
                     partnerPuuid(),
                     currentSummoner.puuid,
+                    playedGame(),
                 ] as const,
             ([client]) => {
                 if (
@@ -657,7 +740,12 @@ export function createDuoContext() {
         setRules,
         setNote,
         setTheme,
-        sync,
+        /** Asked for by hand: what could not be read is tried again. */
+        sync: () => {
+            unreadable.clear();
+            unanalyzable.clear();
+            return sync();
+        },
         syncing,
         syncError,
         lastSync,

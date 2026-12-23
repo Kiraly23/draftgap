@@ -1,5 +1,6 @@
 import {
     JSXElement,
+    batch,
     createContext,
     createEffect,
     createMemo,
@@ -211,9 +212,27 @@ export function createDraftAnalysisContext() {
             setShowAnalysisPick(false);
             return;
         }
-        _setAnalysisPick(pick);
-        setShowAnalysisPick(true);
+        if (!isInDraft(pick)) return;
+        batch(() => {
+            _setAnalysisPick(pick);
+            setShowAnalysisPick(true);
+        });
     }
+
+    const isInDraft = (pick: { team: Team; championKey: string }) =>
+        [
+            ...(pick.team === "ally"
+                ? allyTeamComp()
+                : opponentTeamComp()
+            ).values(),
+        ].includes(pick.championKey);
+
+    // The champion left the draft (a trade, a dodge): nothing left to show
+    createEffect(() => {
+        if (showAnalysisPick() && !isInDraft(analysisPick()!)) {
+            setShowAnalysisPick(false);
+        }
+    });
 
     return {
         allyTeamData,

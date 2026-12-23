@@ -1,4 +1,4 @@
-import { Show, createSignal } from "solid-js";
+import { Show, createEffect, createSignal, on } from "solid-js";
 import { Button } from "../../common/Button";
 import { useBuild } from "../../../contexts/BuildContext";
 import { useDataset } from "../../../contexts/DatasetContext";
@@ -51,6 +51,9 @@ export function ImportBuildButton() {
     const [busy, setBusy] = createSignal(false);
     const [message, setMessage] = createSignal<string>();
 
+    // What was said of one build is not true of the next
+    createEffect(on(recommendedBuild, () => setMessage(undefined)));
+
     const mySpells = () => {
         const session = champSelectSession;
         const me = session.myTeam.find(
@@ -80,7 +83,9 @@ export function ImportBuildButton() {
                 championName: champion.name,
                 mySpells: mySpells(),
             });
-            setMessage(describeImport(result));
+            if (recommendedBuild() === build) {
+                setMessage(describeImport(result));
+            }
         } finally {
             setBusy(false);
         }

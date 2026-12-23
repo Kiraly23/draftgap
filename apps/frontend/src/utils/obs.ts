@@ -4,10 +4,13 @@ import {
     obsAuthentication,
     requestMessage,
 } from "@draftgap/core/src/recording/obs";
+import { asRecord, readStored, writeStored } from "./storage";
 
 type ObsMessage = { op: number; d: Record<string, any> };
 
 const OPEN_TIMEOUT_MS = 5000;
+/** Stopping a long recording can take OBS a few seconds. */
+const REQUEST_TIMEOUT_MS = 20_000;
 
 /**
  * One connection to OBS's built-in WebSocket server, kept for the requests
@@ -107,7 +110,25 @@ export async function connectObs(options: {
         request(requestType: string) {
             const id = String(nextId++);
             return new Promise<Record<string, any>>((resolve, reject) => {
-                pending.set(id, { resolve, reject });
+                // A closed socket drops what it is given without a word
+                if (socket.readyState !== WebSocket.OPEN) {
+                    reject(new Error("La connexion à OBS s'est fermée."));
+                    return;
+                }
+                const timer = setTimeout(() => {
+                    pending.delete(id);
+                    reject(new Error(`OBS n'a pas répondu à ${requestType}.`));
+                }, REQUEST_TIMEOUT_MS);
+                pending.set(id, {
+                    resolve: (d) => {
+                        clearTimeout(timer);
+                        resolve(d);
+                    },
+                    reject: (e) => {
+                        clearTimeout(timer);
+                        reject(e);
+                    },
+                });
                 socket.send(JSON.stringify(requestMessage(requestType, id)));
             });
         },
@@ -117,20 +138,36 @@ export async function connectObs(options: {
 
 export type ObsConnection = Awaited<ReturnType<typeof connectObs>>;
 
+/**
+ * Starts recording unless OBS already is. Returns whether the recording is
+ * ours to stop. Only OBS confirming makes it ours: without an answer, one
+ * that is on may be yours, and is left alone.
+ */
+export async function startObsRecording(obs: Pick<ObsConnection, "request">) {
+    const status = await obs.request("GetRecordStatus");
+    if (status.outputActive) return false;
+    try {
+        await obs.request("StartRecord");
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(
+            `${reason.replace(/\.$/, "")}. Partie non suivie : si OBS enregistre, arrête-le toi-même.`,
+        );
+    }
+    return true;
+}
+
 const RECORDINGS_KEY = "draftgap-recordings";
 
 /** The file OBS wrote for each game it recorded, by game id. */
 export function recordedGames(): Record<string, string> {
-    try {
-        return JSON.parse(localStorage.getItem(RECORDINGS_KEY) || "{}");
-    } catch {
-        return {};
-    }
+    return readStored<Record<string, string>>(
+        RECORDINGS_KEY,
+        asRecord,
+        () => ({}),
+    );
 }
 
 export function saveRecordedGame(gameId: number, path: string) {
-    localStorage.setItem(
-        RECORDINGS_KEY,
-        JSON.stringify({ ...recordedGames(), [gameId]: path }),
-    );
+    writeStored(RECORDINGS_KEY, { ...recordedGames(), [gameId]: path });
 }

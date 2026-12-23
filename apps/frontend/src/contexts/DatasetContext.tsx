@@ -2,6 +2,7 @@ import {
     JSXElement,
     createContext,
     createEffect,
+    createMemo,
     createResource,
     useContext,
 } from "solid-js";
@@ -9,6 +10,7 @@ import {
     DATASET_VERSION,
     Dataset,
 } from "@draftgap/core/src/models/dataset/Dataset";
+import { completeDataset } from "@draftgap/core/src/models/dataset/complete-dataset";
 import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
 import { useUser } from "./UserContext";
 import {
@@ -75,7 +77,8 @@ function createDatasetContext() {
             const key = { tier: config.eloBracket, name };
             const id = ++requestId;
             const fresh = await fetchDataset(key);
-            if (!fresh) throw new Error("Téléchargement du dataset impossible.");
+            if (!fresh)
+                throw new Error("Téléchargement du dataset impossible.");
             await setCachedDataset(datasetCacheKey(key), fresh);
             if (id === requestId) mutate(() => fresh);
         }
@@ -83,10 +86,20 @@ function createDatasetContext() {
         return [resource, reload] as const;
     }
 
-    const [dataset, reloadCurrentPatch] =
+    const [currentPatch, reloadCurrentPatch] =
         createCachedDatasetResource("current-patch");
     const [dataset30Days, reload30Days] =
         createCachedDatasetResource("30-days");
+
+    const completed = createMemo(() => {
+        const patch = currentPatch();
+        const month = dataset30Days();
+        return patch && month ? completeDataset(patch, month) : patch;
+    });
+    // eslint-disable-next-line solid/reactivity -- an accessor, read by its callers
+    const dataset = Object.defineProperty(() => completed(), "state", {
+        get: () => currentPatch.state,
+    }) as (() => Dataset | undefined) & Pick<typeof currentPatch, "state">;
 
     async function reloadDataset() {
         await Promise.all([reloadCurrentPatch(), reload30Days()]);

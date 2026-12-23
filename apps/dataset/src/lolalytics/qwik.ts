@@ -1,4 +1,4 @@
-import { retry } from "../utils";
+import { fetchPage } from "../fetch";
 import { type LolalyticsRole } from "./roles";
 import {
     DEFAULT_ELO_BRACKET,
@@ -333,26 +333,10 @@ export async function getLolalyticsQwikChampion(
     }
 
     const url = `https://lolalytics.com/lol/${championId}/${vsUrl}build/?${queryParams.toString()}`;
-    const res = await retry(() =>
-        fetch(url, {
-            headers: {
-                "User-Agent":
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            },
-        }),
-    );
-    if (!res.ok) {
-        throw new Error(
-            "Failed to fetch lolalytics champion " + url + " " + res.status,
-        );
-    }
-
-    const text = await res.text();
-    if (!text) {
-        throw new Error("No text for lolalytics champion " + championId);
-    }
-
-    const data = extractData(text);
-
-    return data;
+    return fetchPage(url, (text) => extractData(text), {
+        headers: {
+            "User-Agent":
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        },
+    });
 }

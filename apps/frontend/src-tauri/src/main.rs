@@ -269,11 +269,55 @@ struct Recording {
     /// The encoder that worked, reused for the next parts.
     encoder: usize,
     log: PathBuf,
+    /// When the current part was started.
+    started: Instant,
+    /// The current part died at once: its file is used again.
+    failed: bool,
 }
 
 #[derive(Default)]
 struct RecorderState {
     current: std::sync::Arc<std::sync::Mutex<Option<Recording>>>,
+    /// Held while a recording starts: `current` is only set once FFmpeg is
+    /// known to work, and a second start in between would lose the first.
+    starting: tauri::async_runtime::Mutex<()>,
+    /// Held while a recording is made into its final file: the app closing
+    /// then waits for it.
+    finishing: std::sync::Arc<std::sync::Mutex<()>>,
+}
+
+/// Ties FFmpeg to the app: Windows ends it if the app crashes or is killed,
+/// rather than let it film the desktop until the disk is full.
+#[cfg(target_os = "windows")]
+fn end_with_app(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    // Never closed: Windows closes it with the app, which ends what is in it
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return 0;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const _,
+            std::mem::size_of_val(&info) as u32,
+        );
+        job as usize
+    });
+    if job != 0 {
+        unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
+    }
 }
 
 /// The FFmpeg shipped next to the app (a Tauri sidecar).
@@ -298,9 +342,13 @@ const ENCODERS: [&[&str]; 3] = [
     ],
 ];
 
-/// A part shorter than this is dropped when joining: the desktop filmed
-/// before the game took the screen.
+/// The parts before the first one this long are dropped when joining: the
+/// desktop filmed before the game took the screen.
 const MIN_PART_SECONDS: u64 = 10;
+
+/// A part that dies sooner than this could not film the screen: the next try
+/// waits that long too.
+const PART_RETRY: Duration = Duration::from_secs(2);
 
 /// Starts FFmpeg on one part: the main screen, 30 images a second, in an
 /// MP4 that stays readable even if FFmpeg dies. Its errors go to `log`.
@@ -317,7 +365,7 @@ fn spawn_part(
         .open(log)
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
-    Command::new(ffmpeg)
+    let child = Command::new(ffmpeg)
         .args(["-hide_banner", "-loglevel", "warning", "-y"])
         .args(["-f", "lavfi", "-i", "ddagrab=framerate=30"])
         .args(ENCODERS[encoder])
@@ -328,7 +376,9 @@ fn spawn_part(
         .stderr(stderr)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .spawn()
-        .map_err(|e| format!("FFmpeg n'a pas démarré : {e}"))
+        .map_err(|e| format!("FFmpeg n'a pas démarré : {e}"))?;
+    end_with_app(&child);
+    Ok(child)
 }
 
 fn part_path(target: &Path, index: usize) -> PathBuf {
@@ -349,6 +399,7 @@ async fn start_recording(
 ) -> Result<String, String> {
     use tauri::Manager;
 
+    let _starting = recorder.starting.lock().await;
     if recorder.current.lock().unwrap().is_some() {
         return Err("Un enregistrement est déjà en cours.".into());
     }
@@ -369,6 +420,7 @@ async fn start_recording(
 
     for encoder in 0..ENCODERS.len() {
         let first = part_path(&target, 1);
+        let started = Instant::now();
         let mut child = spawn_part(&ffmpeg, encoder, &first, &log)?;
         // An encoder the card lacks makes FFmpeg quit at once
         tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(2)))
@@ -384,6 +436,8 @@ async fn start_recording(
             target: target.clone(),
             encoder,
             log: log.clone(),
+            started,
+            failed: false,
         });
 
         // Watch FFmpeg: when it stops on its own, start the next part
@@ -398,14 +452,22 @@ async fn start_recording(
                 return;
             }
             if let Ok(Some(_)) = rec.child.try_wait() {
-                let next = part_path(&rec.target, rec.parts.len() + 1);
-                match spawn_part(&ffmpeg, rec.encoder, &next, &rec.log) {
-                    Ok(child) => {
-                        rec.child = child;
+                // The screen cannot be filmed for now (locked session, lost
+                // graphics card): one try every two seconds, on one file
+                if rec.started.elapsed() < PART_RETRY {
+                    rec.failed = true;
+                    continue;
+                }
+                let index = rec.parts.len() + usize::from(!rec.failed);
+                let next = part_path(&rec.target, index);
+                // A start that fails is tried again on the next round
+                if let Ok(child) = spawn_part(&ffmpeg, rec.encoder, &next, &rec.log) {
+                    rec.child = child;
+                    rec.started = Instant::now();
+                    if !rec.failed {
                         rec.parts.push(next);
                     }
-                    // Try again on the next round
-                    Err(_) => {}
+                    rec.failed = false;
                 }
             }
         });
@@ -414,105 +476,151 @@ async fn start_recording(
     Err("Aucun encodeur vidéo n'a marché sur ce PC.".into())
 }
 
-/// How long a part lasts, read by FFmpeg; 0 when it cannot be read.
-fn part_seconds(ffmpeg: &Path, part: &Path) -> u64 {
+/// How long a part lasts, read by FFmpeg; nothing when it cannot be read.
+fn part_seconds(ffmpeg: &Path, part: &Path) -> Option<u64> {
     use std::process::Command;
-    let Ok(out) = Command::new(ffmpeg)
+    let out = Command::new(ffmpeg)
         .args(["-hide_banner", "-i"])
         .arg(part)
         .creation_flags(0x08000000)
         .output()
-    else {
-        return 0;
-    };
-    let text = String::from_utf8_lossy(&out.stderr);
-    let Some(at) = text.find("Duration: ") else { return 0 };
-    let clock = &text[at + 10..];
-    let mut fields = clock.split(|c| c == ':' || c == '.' || c == ',');
-    let mut next = || fields.next().and_then(|f| f.trim().parse::<u64>().ok()).unwrap_or(0);
-    let (h, m, s) = (next(), next(), next());
-    h * 3600 + m * 60 + s
+        .ok()?;
+    parse_duration(&String::from_utf8_lossy(&out.stderr))
 }
 
-/// Stops the recording and joins its parts into the final file, leaving out
-/// the short ones. Returns the final file, or nothing when no recording was
-/// running.
+/// The "Duration: 00:23:41.52" of FFmpeg's description of a file, which is
+/// "Duration: N/A" for a file it cannot make out.
+fn parse_duration(text: &str) -> Option<u64> {
+    let clock = &text[text.find("Duration: ")? + 10..];
+    let mut fields = clock.split([':', '.', ',']);
+    let mut next = || fields.next()?.trim().parse::<u64>().ok();
+    Some(next()? * 3600 + next()? * 60 + next()?)
+}
+
+/// Which parts make the final file, and which are deleted once it is made.
+/// A part of unknown length is never deleted: it may hold the game.
+fn sort_parts(parts: &[(PathBuf, Option<u64>, u64)]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    // Once the game is filmed, a short part is the game too: dropping it would
+    // also shift every moment of the video, counted from its end
+    let mut kept: Vec<PathBuf> = parts
+        .iter()
+        .skip_while(|(_, seconds, _)| !seconds.is_some_and(|s| s >= MIN_PART_SECONDS))
+        .filter(|(_, seconds, _)| seconds.is_some_and(|s| s > 0))
+        .map(|(path, ..)| path.clone())
+        .collect();
+    if kept.is_empty() {
+        // Nothing known to be long enough: the longest rather than nothing, or
+        // the biggest file when a length is missing
+        let known = parts.iter().all(|(_, seconds, _)| seconds.is_some());
+        let best = parts
+            .iter()
+            .max_by_key(|(_, seconds, bytes)| if known { seconds.unwrap_or(0) } else { *bytes });
+        kept.extend(best.map(|(path, ..)| path.clone()));
+    }
+    // Unless the final file itself may not play: then the others stay too
+    let sure = parts.iter().all(|(path, seconds, _)| seconds.is_some() || !kept.contains(path));
+    let done = parts
+        .iter()
+        .filter(|(path, seconds, _)| (sure && seconds.is_some()) || kept.contains(path))
+        .map(|(path, ..)| path.clone())
+        .collect();
+    (kept, done)
+}
+
+/// Stops FFmpeg and joins the parts into the final file, leaving out the
+/// desktop filmed before the game. Returns the file that has the game.
+fn finish_recording(ffmpeg: &Path, mut rec: Recording) -> PathBuf {
+    use std::io::Write;
+    use std::process::Command;
+    // "q" asks FFmpeg to stop cleanly; kill it if it does not
+    if let Some(stdin) = rec.child.stdin.as_mut() {
+        let _ = stdin.write_all(b"q");
+        let _ = stdin.flush();
+    }
+    let mut stopped = false;
+    for _ in 0..100 {
+        if let Ok(Some(_)) = rec.child.try_wait() {
+            stopped = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if !stopped {
+        let _ = rec.child.kill();
+        let _ = rec.child.wait();
+    }
+
+    let parts: Vec<_> = rec
+        .parts
+        .iter()
+        .map(|p| {
+            let bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            (p.clone(), part_seconds(ffmpeg, p), bytes)
+        })
+        .collect();
+    let (kept, done) = sort_parts(&parts);
+    let joined = if kept.len() == 1 {
+        std::fs::rename(&kept[0], &rec.target).is_ok()
+    } else {
+        let list = rec.target.with_extension("txt");
+        let lines: String = kept
+            .iter()
+            .map(|p| format!("file '{}'\n", p.to_string_lossy().replace('\'', "'\\''")))
+            .collect();
+        std::fs::write(&list, lines).is_ok()
+            && Command::new(ffmpeg)
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
+                .arg(&list)
+                .args(["-c", "copy", "-movflags", "+faststart"])
+                .arg(&rec.target)
+                .creation_flags(0x08000000)
+                .status()
+                .is_ok_and(|s| s.success())
+            && {
+                let _ = std::fs::remove_file(&list);
+                true
+            }
+    };
+    if joined {
+        for part in &done {
+            let _ = std::fs::remove_file(part);
+        }
+        rec.target
+    } else {
+        // Joining failed: the parts stay, and the longest stands for the game
+        kept.into_iter()
+            .max_by_key(|p| part_seconds(ffmpeg, p))
+            .unwrap_or(rec.target)
+    }
+}
+
+/// Stops the recording. Returns the final file, or nothing when no recording
+/// was running.
 #[tauri::command]
 async fn stop_recording(recorder: tauri::State<'_, RecorderState>) -> Result<Option<String>, String> {
-    let Some(mut rec) = recorder.current.lock().unwrap().take() else {
-        return Ok(None);
-    };
     let ffmpeg = ffmpeg_path()?;
+    let current = recorder.current.clone();
+    let finishing = recorder.finishing.clone();
     let path = tauri::async_runtime::spawn_blocking(move || {
-        use std::io::Write;
-        use std::process::Command;
-        // "q" asks FFmpeg to stop cleanly; kill it if it does not
-        if let Some(stdin) = rec.child.stdin.as_mut() {
-            let _ = stdin.write_all(b"q");
-            let _ = stdin.flush();
-        }
-        let mut stopped = false;
-        for _ in 0..100 {
-            if let Ok(Some(_)) = rec.child.try_wait() {
-                stopped = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        if !stopped {
-            let _ = rec.child.kill();
-            let _ = rec.child.wait();
-        }
-
-        let mut kept: Vec<PathBuf> = rec
-            .parts
-            .iter()
-            .filter(|p| part_seconds(&ffmpeg, p) >= MIN_PART_SECONDS)
-            .cloned()
-            .collect();
-        if kept.is_empty() {
-            // Nothing long enough: keep the longest rather than nothing
-            if let Some(longest) = rec.parts.iter().max_by_key(|p| part_seconds(&ffmpeg, p)) {
-                kept.push(longest.clone());
-            }
-        }
-        let joined = if kept.len() == 1 {
-            std::fs::rename(&kept[0], &rec.target).is_ok()
-        } else {
-            let list = rec.target.with_extension("txt");
-            let lines: String = kept
-                .iter()
-                .map(|p| format!("file '{}'\n", p.to_string_lossy().replace('\'', "'\\''")))
-                .collect();
-            std::fs::write(&list, lines).is_ok()
-                && Command::new(&ffmpeg)
-                    .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
-                    .arg(&list)
-                    .args(["-c", "copy", "-movflags", "+faststart"])
-                    .arg(&rec.target)
-                    .creation_flags(0x08000000)
-                    .status()
-                    .is_ok_and(|s| s.success())
-                && {
-                    let _ = std::fs::remove_file(&list);
-                    true
-                }
-        };
-        if joined {
-            for part in &rec.parts {
-                let _ = std::fs::remove_file(part);
-            }
-            rec.target
-        } else {
-            // Joining failed: the parts stay, and the longest stands for the game
-            kept.into_iter()
-                .max_by_key(|p| part_seconds(&ffmpeg, p))
-                .unwrap_or(rec.target)
-        }
+        let _finishing = finishing.lock().unwrap();
+        let rec = current.lock().unwrap().take()?;
+        Some(finish_recording(&ffmpeg, rec))
     })
     .await
     .map_err(|e| e.to_string())?;
-    Ok(Some(path.to_string_lossy().into_owned()))
+    Ok(path.map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// The app is closing: a recording still running is stopped and made into its
+/// file, and one being made is waited for.
+fn finish_on_exit(recorder: &RecorderState) {
+    let Ok(_finishing) = recorder.finishing.lock() else {
+        return;
+    };
+    let rec = recorder.current.lock().ok().and_then(|mut c| c.take());
+    if let (Some(rec), Ok(ffmpeg)) = (rec, ffmpeg_path()) {
+        finish_recording(&ffmpeg, rec);
+    }
 }
 
 #[derive(Serialize)]
@@ -682,14 +790,21 @@ async fn lcu_write(
     if let Some(body) = body {
         request = request.json(&body);
     }
-    let res = request.send().await.map_err(|e| {
-        if e.is_timeout() {
-            format!("The client did not answer {path} in time")
-        } else {
-            format!("Could not reach the client: {e}")
+    let res = match request.send().await {
+        Ok(res) => res,
+        Err(e) if e.is_timeout() => {
+            return Err(format!("The client did not answer {path} in time"));
         }
-    })?;
+        // The client was restarted: its new address is looked up next time
+        Err(e) => {
+            forget_lcu_credentials(&state).await;
+            return Err(format!("Could not reach the client: {e}"));
+        }
+    };
     let status = res.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        forget_lcu_credentials(&state).await;
+    }
     let text = res
         .text()
         .await
@@ -866,7 +981,13 @@ fn append_log(app: tauri::AppHandle, line: String) -> Result<(), String> {
 /// The dataset pipeline in the checkout this app was built from. This is a
 /// personal build: the sync button runs the scraper from source, with the S3
 /// credentials of its `.env`, rather than waiting for a scheduled run.
-const DATASET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dataset");
+///
+/// A build made from a secondary worktree, which has no `.env`, names the
+/// main checkout's pipeline in `DRAFTGAP_DATASET_DIR`.
+const DATASET_DIR: &str = match option_env!("DRAFTGAP_DATASET_DIR") {
+    Some(dir) => dir,
+    None => concat!(env!("CARGO_MANIFEST_DIR"), "/../../dataset"),
+};
 
 static DATASET_SYNCING: AtomicBool = AtomicBool::new(false);
 
@@ -1149,6 +1270,160 @@ fn main() {
             start_recording,
             stop_recording
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            use tauri::Manager;
+            if let tauri::RunEvent::Exit = event {
+                finish_on_exit(&app.state::<RecorderState>());
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_duration_or_says_it_is_unknown() {
+        assert_eq!(parse_duration("  Duration: 00:23:41.52, start: 0"), Some(1421));
+        assert_eq!(parse_duration("  Duration: N/A, bitrate: N/A"), None);
+        assert_eq!(parse_duration("moov atom not found"), None);
+    }
+
+    #[test]
+    fn never_deletes_a_part_of_unknown_length() {
+        let part = |name: &str| PathBuf::from(name);
+        let (kept, done) = sort_parts(&[
+            (part("desktop"), Some(3), 10),
+            (part("damaged"), None, 900),
+            (part("game"), Some(600), 500),
+        ]);
+        assert_eq!(kept, [part("game")]);
+        assert_eq!(done, [part("desktop"), part("game")]);
+    }
+
+    #[test]
+    fn keeps_the_short_parts_of_the_game() {
+        let part = |name: &str| PathBuf::from(name);
+        let (kept, done) = sort_parts(&[
+            (part("desktop"), Some(3), 10),
+            (part("game"), Some(1800), 500),
+            (part("empty"), Some(0), 1),
+            (part("end"), Some(8), 20),
+        ]);
+        assert_eq!(kept, [part("game"), part("end")]);
+        assert_eq!(done.len(), 4);
+    }
+
+    #[test]
+    fn keeps_the_longest_of_short_parts() {
+        let part = |name: &str| PathBuf::from(name);
+        let (kept, done) = sort_parts(&[
+            (part("game"), Some(9), 2),
+            (part("desktop"), Some(3), 4),
+        ]);
+        assert_eq!(kept, [part("game")]);
+        assert_eq!(done, [part("game"), part("desktop")]);
+    }
+
+    #[test]
+    fn keeps_the_biggest_part_when_none_is_known_to_be_long() {
+        let part = |name: &str| PathBuf::from(name);
+        let (kept, done) = sort_parts(&[
+            (part("short"), Some(9), 10),
+            (part("big"), None, 900),
+        ]);
+        assert_eq!(kept, [part("big")]);
+        assert_eq!(done, [part("big")]);
+    }
+
+    const DYING_APP: &str = "DRAFTGAP_TEST_DYING_APP";
+
+    /// Not a test by itself: the app of the test below, which dies at once.
+    #[test]
+    fn dying_app() {
+        if std::env::var_os(DYING_APP).is_none() {
+            return;
+        }
+        let child = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        end_with_app(&child);
+        eprintln!("PID={}", child.id());
+        std::process::abort();
+    }
+
+    #[test]
+    fn a_dying_app_takes_its_recorder_with_it() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::dying_app", "--nocapture"])
+            .env(DYING_APP, "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        let pid = text.split("PID=").nth(1).unwrap().lines().next().unwrap().trim();
+        std::thread::sleep(Duration::from_secs(1));
+        let list = std::process::Command::new("tasklist")
+            .args(["/NH", "/FI", &format!("PID eq {pid}")])
+            .output()
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&list.stdout).contains("PING"));
+    }
+
+    /// Needs the FFmpeg of `binaries`: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn makes_one_file_when_the_app_closes() {
+        use std::process::{Command, Stdio};
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries/ffmpeg-x86_64-pc-windows-msvc.exe");
+        let dir = std::env::temp_dir().join(format!("draftgap-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("game.mp4");
+        let film = |index: usize, seconds: &str, real_time: bool| {
+            let path = part_path(&target, index);
+            let mut command = Command::new(&ffmpeg);
+            command.args(["-loglevel", "error", "-y"]);
+            if real_time {
+                command.arg("-re");
+            }
+            let child = command
+                .args(["-f", "lavfi", "-i", "testsrc=size=320x180:rate=30", "-t", seconds])
+                .args(["-c:v", "libx264", "-preset", "ultrafast"])
+                .args(["-movflags", "+frag_keyframe+empty_moov+default_base_moof"])
+                .arg(&path)
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            (path, child)
+        };
+        let (desktop, mut child) = film(1, "3", false);
+        child.wait().unwrap();
+        let (game, mut child) = film(2, "20", false);
+        child.wait().unwrap();
+        let (end, child) = film(3, "600", true);
+        std::thread::sleep(Duration::from_secs(5));
+
+        let recorder = RecorderState::default();
+        let rec = Recording {
+            child,
+            parts: vec![desktop, game, end],
+            target: target.clone(),
+            encoder: 0,
+            log: dir.join("log"),
+            started: Instant::now(),
+            failed: false,
+        };
+        let path = finish_recording(&ffmpeg, rec);
+        let seconds = part_seconds(&ffmpeg, &path).unwrap();
+        let files = std::fs::read_dir(&dir).unwrap().count();
+        finish_on_exit(&recorder); // Nothing left to stop
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(path, target);
+        assert!((23..=26).contains(&seconds), "{seconds} s");
+        assert_eq!(files, 1);
+    }
 }

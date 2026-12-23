@@ -1,4 +1,4 @@
-import { Show, createResource, createSignal } from "solid-js";
+import { Show, createEffect, createResource, createSignal, on } from "solid-js";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { DuoGame } from "@draftgap/core/src/duo/duo";
 import {
@@ -44,9 +44,18 @@ export function useRecording(
 ) {
     const { isDesktop } = useMedia();
     const [recording] = createResource(
-        () => (isDesktop ? { folder: folder(), game: game() } : undefined),
-        async ({ folder, game }) => {
-            const recorded = own ? recordedGames()[game.gameId] : undefined;
+        () =>
+            isDesktop
+                ? {
+                      folder: folder(),
+                      game: game(),
+                      // OBS gives its file a moment after the game
+                      recorded: own
+                          ? recordedGames()[game().gameId]
+                          : undefined,
+                  }
+                : undefined,
+        async ({ folder, game, recorded }) => {
             if (recorded) {
                 // Listing its folder also opens it to the player
                 const dir = recorded.replace(/[\\/][^\\/]*$/, "");
@@ -97,6 +106,8 @@ export function ClipPlayer(props: {
         video.currentTime = start;
         void video.play().catch(() => undefined);
     };
+    // Another moment picked while the player is open
+    createEffect(on(() => props.at, seek, { defer: true }));
     const nudge = (seconds: number) => {
         setConfig({ videoTailSeconds: tail() + seconds });
         seek();
@@ -111,6 +122,8 @@ export function ClipPlayer(props: {
                 controls
                 preload="metadata"
                 onLoadedMetadata={seek}
+                // Moved or deleted since: the folders are read again
+                onError={() => listings.clear()}
             />
             <div class="flex flex-wrap items-center gap-2 text-[12px] text-ink-3">
                 <span>Le clip tombe trop tôt ou trop tard ?</span>

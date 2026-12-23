@@ -1,4 +1,4 @@
-import { JSX, splitProps } from "solid-js";
+import { JSX, Show, splitProps } from "solid-js";
 import { useDataset } from "../../contexts/DatasetContext";
 import { cn } from "../../utils/style";
 
@@ -11,6 +11,8 @@ export function ChampionIcon(
 ) {
     const [, other] = splitProps(props, ["championKey", "imgClass", "size"]);
     const { dataset } = useDataset();
+    // The data may not have it, such as a champion just released
+    const champion = () => dataset()?.championData[props.championKey];
 
     return (
         <div
@@ -21,23 +23,23 @@ export function ChampionIcon(
                 height: props.size + "px",
             }}
         >
-            <img
-                src={`https://ddragon.leagueoflegends.com/cdn/${
-                    dataset()!.version
-                }/img/champion/${
-                    dataset()!.championData[props.championKey].id
-                }.png`}
-                loading="lazy"
-                class={`absolute ${props.imgClass}`}
-                alt={dataset()!.championData[props.championKey].name}
-                style={{
-                    width: props.size * 1.11 + "px",
-                    height: props.size * 1.11 + "px",
-                    "max-width": props.size * 1.11 + "px",
-                    top: -props.size * 0.055 + "px",
-                    left: -props.size * 0.055 + "px",
-                }}
-            />
+            <Show when={champion()}>
+                <img
+                    src={`https://ddragon.leagueoflegends.com/cdn/${
+                        dataset()!.version
+                    }/img/champion/${champion()!.id}.png`}
+                    loading="lazy"
+                    class={`absolute ${props.imgClass}`}
+                    alt={champion()!.name}
+                    style={{
+                        width: props.size * 1.11 + "px",
+                        height: props.size * 1.11 + "px",
+                        "max-width": props.size * 1.11 + "px",
+                        top: -props.size * 0.055 + "px",
+                        left: -props.size * 0.055 + "px",
+                    }}
+                />
+            </Show>
         </div>
     );
 }

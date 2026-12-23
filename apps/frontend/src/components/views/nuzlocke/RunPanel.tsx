@@ -120,7 +120,9 @@ export function RunPanel(props: {
 
     const card = (champion: BoxChampion, dead: boolean) => {
         const c = controls();
-        const action = !c
+        // Read by the card, so it follows the "Corrections" box
+        const action = () =>
+            !c
             ? undefined
             : dead
               ? props.state.revives > 0 || correcting()
@@ -150,7 +152,7 @@ export function RunPanel(props: {
                 onRename={
                     c ? (nick) => c.setNickname(champion, nick) : undefined
                 }
-                action={action}
+                action={action()}
             />
         );
     };

@@ -3,8 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLolClient } from "../contexts/LolClientContext";
 import { useUser } from "../contexts/UserContext";
 import { useMedia } from "../hooks/useMedia";
-import { ObsConnection, connectObs, saveRecordedGame } from "../utils/obs";
+import { ObsConnection, connectObs, startObsRecording, saveRecordedGame } from "../utils/obs";
 import { logError } from "../utils/log";
+import { createSerialQueue } from "../utils/serial";
 import { createErrorToast } from "../utils/toast";
 
 /**
@@ -28,9 +29,11 @@ export function GameRecorder() {
               startedByUs: boolean;
           }
         | undefined;
-    // A game ending while OBS is still being reached waits for it, so a
-    // recording it starts is always stopped
-    let starting: Promise<void> | undefined;
+    // One change at a time: a game ending while its recording starts waits
+    // for it, and the next game waits for that one to be stopped
+    const inTurn = createSerialQueue();
+    // The game on now: a start that waited its turn may come too late
+    let wanted: number | undefined;
 
     const fail = (error: unknown) => {
         logError("obs", error);
@@ -44,6 +47,7 @@ export function GameRecorder() {
     };
 
     async function start(gameId: number) {
+        if (gameId !== wanted || !config.recorder) return;
         if (config.recorder === "builtin") {
             if (!config.videoFolder) {
                 createErrorToast(
@@ -63,22 +67,21 @@ export function GameRecorder() {
             }
             return;
         }
+        let obs: ObsConnection | undefined;
         try {
-            const obs = await connectObs({
+            obs = await connectObs({
                 port: config.obsPort,
                 password: config.obsPassword,
             });
-            const status = await obs.request("GetRecordStatus");
-            const startedByUs = !status.outputActive;
-            if (startedByUs) await obs.request("StartRecord");
+            const startedByUs = await startObsRecording(obs);
             current = { gameId, obs, startedByUs };
         } catch (error) {
+            obs?.close();
             fail(error);
         }
     }
 
     async function stop() {
-        await starting;
         const game = current;
         current = undefined;
         if (!game) return;
@@ -112,13 +115,17 @@ export function GameRecorder() {
                 isDesktop && config.recorder ? liveGame()?.gameId : undefined,
             (gameId, previous) => {
                 if (gameId === previous) return;
-                if (previous !== undefined) void stop();
-                if (gameId !== undefined) starting = start(gameId);
+                wanted = gameId;
+                if (previous !== undefined) void inTurn(stop);
+                if (gameId !== undefined) void inTurn(() => start(gameId));
             },
         ),
     );
 
-    onCleanup(() => void stop());
+    onCleanup(() => {
+        wanted = undefined;
+        void inTurn(stop);
+    });
 
     return null;
 }

@@ -4,10 +4,12 @@ import {
     createContext,
     createEffect,
     createMemo,
+    on,
     createSignal,
     useContext,
 } from "solid-js";
 import { analyzeBuild } from "@draftgap/core/src/builds/analysis";
+import { EntityAnalysisResult } from "@draftgap/core/src/builds/entity-analysis";
 import { compareBuild } from "@draftgap/core/src/builds/compare";
 import { recommendBuild } from "@draftgap/core/src/builds/recommend";
 import { fetchBuildData } from "@draftgap/core/src/builds/data";
@@ -75,7 +77,8 @@ export function createBuildContext() {
     >();
     const [showSelectedEntity, setShowSelectedEntity] = createSignal(false);
     const setSelectedEntity = (entity: BuildEntity | undefined) => {
-        if (!entity) {
+        // One nobody played has no numbers to show
+        if (!entity || !resultOf(entity)) {
             setShowSelectedEntity(false);
             return;
         }
@@ -176,6 +179,64 @@ export function createBuildContext() {
         );
     });
 
+    function resultOf(entity: BuildEntity): EntityAnalysisResult | undefined {
+        const analysis = buildAnalysisResult();
+        if (!analysis) return undefined;
+        switch (entity.type) {
+            case "rune":
+                switch (entity.runeType) {
+                    case "primary":
+                        return analysis.runes.primary[entity.id];
+                    case "secondary":
+                        return analysis.runes.secondary[entity.id];
+                    case "shard-offense":
+                        return analysis.runes.shards.offense[entity.id];
+                    case "shard-flex":
+                        return analysis.runes.shards.flex[entity.id];
+                    case "shard-defense":
+                        return analysis.runes.shards.defense[entity.id];
+                }
+                break;
+            case "item":
+                switch (entity.itemType) {
+                    case "startingSets":
+                        return analysis.items.startingSets[entity.id];
+                    case "sets":
+                        return analysis.items.sets[entity.id];
+                    case "boots":
+                        return analysis.items.boots[entity.id];
+                    default:
+                        return analysis.items.statsByOrder[entity.itemType]?.[
+                            entity.id
+                        ];
+                }
+            case "summonerSpells":
+                return analysis.summonerSpells[entity.id];
+            case "skills":
+                return entity.skillsType === "order"
+                    ? analysis.skills.order[entity.id]
+                    : analysis.skills.levels[entity.level]?.[entity.id];
+        }
+    }
+
+    /**
+     * The numbers of the choice opened; none once the build on screen no
+     * longer has it.
+     */
+    const selectedResult = createMemo(() => {
+        const entity = selectedEntity();
+        return entity && resultOf(entity);
+    });
+
+    // Another champion: the choice opened was the last one's
+    createEffect(
+        on(
+            () => `${championKey()}:${championRole()}`,
+            () => setShowSelectedEntity(false),
+            { defer: true },
+        ),
+    );
+
     // Each choice against the one most players make in its slot
     const buildComparison = createMemo(() => {
         const analysis = buildAnalysisResult();
@@ -207,6 +268,7 @@ export function createBuildContext() {
         buildPick,
         setBuildPick,
         selectedEntity,
+        selectedResult,
         showSelectedEntity,
         setSelectedEntity,
     };

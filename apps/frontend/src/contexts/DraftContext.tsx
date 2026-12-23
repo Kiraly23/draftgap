@@ -59,18 +59,19 @@ export function createDraftContext() {
         return picks.findIndex((pick) => pick.championKey === undefined);
     }
 
-    function fixClashes(championKey: string, index: number) {
-        const allyClashingChampion = allyTeam.findIndex(
-            (p) => p.championKey === championKey,
-        );
-        if (allyClashingChampion !== -1 && allyClashingChampion !== index) {
-            resetChampion("ally", allyClashingChampion);
-        }
-        const opponentClashingChampion = opponentTeam.findIndex(
-            (p) => p.championKey === championKey,
-        );
-        if (opponentClashingChampion !== -1 && allyClashingChampion !== index) {
-            resetChampion("opponent", opponentClashingChampion);
+    /** Takes a champion out of every other slot: it is in the draft once. */
+    function fixClashes(team: Team, championKey: string, index: number) {
+        for (const other of ["ally", "opponent"] as const) {
+            const picks = other === "ally" ? allyTeam : opponentTeam;
+            const setPicks = other === "ally" ? setAllyTeam : setOpponentTeam;
+            picks.forEach((p, i) => {
+                if (other === team && i === index) return;
+                if (p.championKey === championKey) resetChampion(other, i);
+                // No longer an option for who was only hovering it
+                if (p.hoverKey === championKey) {
+                    setPicks(i, "hoverKey", undefined);
+                }
+            });
         }
     }
 
@@ -107,7 +108,7 @@ export function createDraftContext() {
             const setTeam = team === "ally" ? setAllyTeam : setOpponentTeam;
 
             if (championKey !== undefined) {
-                fixClashes(championKey, index);
+                fixClashes(team, championKey, index);
             }
             if (championKey !== undefined && role !== undefined) {
                 fixRoleClashes(team, role, index);
@@ -183,8 +184,18 @@ export function createDraftContext() {
 
             const setTeam = team === "ally" ? setAllyTeam : setOpponentTeam;
 
-            if (championKey !== undefined) {
-                fixClashes(championKey, index);
+            // Someone locked it already, or hovers it too: an intent does not
+            // take it from them, and the analysis must not count it twice
+            const own = team === "ally" ? allyTeam : opponentTeam;
+            if (
+                championKey !== undefined &&
+                [...allyTeam, ...opponentTeam].some(
+                    (p) =>
+                        p.championKey === championKey ||
+                        (p !== own[index] && p.hoverKey === championKey),
+                )
+            ) {
+                championKey = undefined;
             }
 
             if (championKey !== undefined && role !== undefined) {
@@ -218,8 +229,9 @@ export function createDraftContext() {
 
     const resetAll = () => {
         batch(() => {
-            resetTeam("ally");
+            // Yours last: it is the one left selected
             resetTeam("opponent");
+            resetTeam("ally");
         });
     };
 

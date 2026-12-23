@@ -1,7 +1,17 @@
 import { createSignal } from "solid-js";
+import { asRecord, readStored, writeStored } from "../../../utils/storage";
 
 /** The game the Review shows, picked from its list or from the Journal. */
 export const [reviewGameId, setReviewGameId] = createSignal<number>();
+
+let account: string | undefined;
+
+/** Another account's game is not one of yours: back to the latest. */
+export function followReviewAccount(puuid: string) {
+    if (!puuid) return;
+    if (account && account !== puuid) setReviewGameId(undefined);
+    account = puuid;
+}
 
 export type ReviewNote = {
     /** Seconds into the game. */
@@ -11,19 +21,13 @@ export type ReviewNote = {
 
 const NOTES_KEY = "draftgap-review-notes";
 
-function readNotes(): Record<string, ReviewNote[]> {
-    try {
-        return JSON.parse(localStorage.getItem(NOTES_KEY) || "{}");
-    } catch {
-        return {};
-    }
-}
-
-const [notes, setNotes] = createSignal(readNotes());
+const [notes, setNotes] = createSignal(
+    readStored<Record<string, ReviewNote[]>>(NOTES_KEY, asRecord, () => ({})),
+);
 
 function save(next: Record<string, ReviewNote[]>) {
     setNotes(next);
-    localStorage.setItem(NOTES_KEY, JSON.stringify(next));
+    writeStored(NOTES_KEY, next);
 }
 
 /** A game's notes, in game order. */

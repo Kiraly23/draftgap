@@ -42,6 +42,8 @@ import { AnalyzeHoverToggle } from "./components/draft/AnalyzeHoverToggle";
 import { useMedia } from "./hooks/useMedia";
 import { buttonVariants } from "./components/common/Button";
 import { cn } from "./utils/style";
+import { storageFailed } from "./utils/storage";
+import { createErrorToast } from "./utils/toast";
 import FocusView from "./components/views/focus/FocusView";
 import NuzlockeView from "./components/views/nuzlocke/NuzlockeView";
 import LiveGameView from "./components/views/live/LiveGameView";
@@ -72,6 +74,15 @@ const App: Component = () => {
             startLolClientIntegration();
         }
     });
+
+    createEffect(
+        on(storageFailed, (failed) => {
+            if (!failed) return;
+            createErrorToast(
+                "Sauvegarde impossible : tes dernières notes et parties seront perdues à la fermeture de l'app.",
+            );
+        }),
+    );
 
     // A game that starts opens its tab, once: going back to another tab
     // during the game is up to you

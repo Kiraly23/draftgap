@@ -41,10 +41,9 @@ export const BuildsViewTabs = (props: { team: Team }) => {
 export const BuildsView = () => {
     const {
         buildPick,
-        selectedEntity,
         setSelectedEntity,
         showSelectedEntity,
-        buildAnalysisResult,
+        selectedResult,
         setBuildPick,
     } = useBuild();
     const { allyTeam } = useDraft();
@@ -57,8 +56,11 @@ export const BuildsView = () => {
         const index = champSelectSession.myTeam.findIndex(
             (s) => s.cellId === champSelectSession.localPlayerCellId,
         );
-        if (index >= 0 && allyTeam[index]?.championKey) {
-            setBuildPick({ team: "ally", index });
+        if (index >= 0) {
+            // Not picked yet: an ally's build opened now would stay
+            if (allyTeam[index]?.championKey) {
+                setBuildPick({ team: "ally", index });
+            }
             return;
         }
         // Outside champion select, the first ally picked rather than an
@@ -85,9 +87,7 @@ export const BuildsView = () => {
                     <BuildView />
                 </Show>
             </div>
-            <Show
-                when={selectedEntity() !== undefined && buildAnalysisResult()}
-            >
+            <Show when={selectedResult()}>
                 <Dialog
                     open={showSelectedEntity()}
                     onOpenChange={() => setSelectedEntity(undefined)}

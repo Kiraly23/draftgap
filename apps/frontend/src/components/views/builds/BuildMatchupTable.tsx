@@ -25,7 +25,7 @@ export const BuildMatchupTable = (
     props: JSX.HTMLAttributes<HTMLDivElement>,
 ) => {
     const { dataset } = useDataset();
-    const { selectedEntity, buildAnalysisResult, partialBuildDataset } =
+    const { selectedEntity, selectedResult, partialBuildDataset } =
         useBuild();
 
     const [confidenceAnalysisModalIsOpen, setConfidenceAnalysisModalIsOpen] =
@@ -44,68 +44,7 @@ export const BuildMatchupTable = (
             skills: "Skills",
         })[selectedEntity()!.type];
 
-    const data = () => {
-        const selected = selectedEntity();
-        switch (selected?.type) {
-            case "rune": {
-                switch (selected.runeType) {
-                    case "primary":
-                        return buildAnalysisResult()?.runes.primary[selected.id]
-                            .matchupResult;
-                    case "secondary":
-                        return buildAnalysisResult()?.runes.secondary[
-                            selected.id
-                        ].matchupResult;
-                    case "shard-offense":
-                        return buildAnalysisResult()?.runes.shards.offense[
-                            selected.id
-                        ].matchupResult;
-                    case "shard-flex":
-                        return buildAnalysisResult()?.runes.shards.flex[
-                            selected.id
-                        ].matchupResult;
-                    case "shard-defense":
-                        return buildAnalysisResult()?.runes.shards.defense[
-                            selected.id
-                        ].matchupResult;
-                }
-                break;
-            }
-            case "item": {
-                switch (selected.itemType) {
-                    case "startingSets":
-                        return buildAnalysisResult()?.items.startingSets[
-                            selected.id
-                        ].matchupResult;
-                    case "sets":
-                        return buildAnalysisResult()?.items.sets[selected.id]
-                            .matchupResult;
-                    case "boots":
-                        return buildAnalysisResult()?.items.boots[selected.id]
-                            .matchupResult;
-                    default:
-                        return buildAnalysisResult()?.items.statsByOrder[
-                            selected.itemType
-                        ][selected.id].matchupResult;
-                }
-            }
-            case "summonerSpells": {
-                return buildAnalysisResult()?.summonerSpells[selected.id]
-                    .matchupResult;
-            }
-            case "skills": {
-                switch (selected.skillsType) {
-                    case "order":
-                        return buildAnalysisResult()?.skills.order[selected.id]
-                            .matchupResult;
-                    case "level":
-                        return buildAnalysisResult()?.skills.levels[
-                            selected.level
-                        ][selected.id].matchupResult;
-                }
-            }
-        }
-    };
+    const data = () => selectedResult()?.matchupResult;
 
     const columns: ColumnDef<EntityMatchupAnalysisResult>[] = [
         {

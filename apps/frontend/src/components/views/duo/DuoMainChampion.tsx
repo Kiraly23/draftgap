@@ -311,11 +311,14 @@ function ChampionRow(props: {
                         }}
                     />
                 </div>
-                <Show when={s().tiedWithFirst}>
-                    <span class="whitespace-nowrap rounded-full bg-neutral-700/60 px-2 py-0.5 text-neutral-300 text-[12px]">
-                        {props.rank === 1 ? "en tête" : "à égalité"}
-                    </span>
-                </Show>
+                {/* Its room is kept, so the bars of all rows line up */}
+                <span class="w-[4.75rem] shrink-0">
+                    <Show when={s().tiedWithFirst}>
+                        <span class="whitespace-nowrap rounded-full bg-neutral-700/60 px-2 py-0.5 text-neutral-300 text-[12px]">
+                            {props.rank === 1 ? "en tête" : "à égalité"}
+                        </span>
+                    </Show>
+                </span>
                 <span
                     class="w-20 text-right tabular-nums text-neutral-400 text-[12px]"
                     title="Part des parties du poste, 30 jours. Le banrate n'est pas dans les données."

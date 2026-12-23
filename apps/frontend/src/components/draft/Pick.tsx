@@ -1,6 +1,6 @@
 import { Icon } from "solid-heroicons";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { For, Show } from "solid-js";
+import { For, onCleanup, Show } from "solid-js";
 import { useDraft } from "../../contexts/DraftContext";
 import { RoleIcon } from "../icons/roles/RoleIcon";
 import { PickOptions } from "./PickOptions";
@@ -14,6 +14,7 @@ import { useUser } from "../../contexts/UserContext";
 import { useDraftAnalysis } from "../../contexts/DraftAnalysisContext";
 import { championName } from "../../utils/i18n";
 import { useMedia } from "../../hooks/useMedia";
+import { isTyping } from "../../utils/keys";
 // eslint-disable-next-line
 tooltip;
 
@@ -24,12 +25,16 @@ type Props = {
 
 export function Pick(props: Props) {
     const { config } = useUser();
-    const { allyTeam, opponentTeam, selection, select, pickChampion } =
-        useDraft();
+    const {
+        allyTeam,
+        opponentTeam,
+        selection,
+        select,
+        pickChampion,
+        hoverChampion,
+    } = useDraft();
 
     const { isDesktop } = useMedia();
-
-    const team = () => (props.team === "ally" ? allyTeam : opponentTeam);
 
     const {
         allyTeamComp,
@@ -48,28 +53,29 @@ export function Pick(props: Props) {
         props.team === "ally" ? allyTeamComp() : opponentTeamComp();
 
     const pick = () => picks()[props.index];
+    /** The champion the slot shows: locked, or a teammate's pre-lock. */
+    const shownKey = () =>
+        pick().championKey ?? (analyzeHovers() ? pick().hoverKey : undefined);
     const teamCompRole = () =>
         [...(teamComp()?.entries() ?? [])].find(
-            (e) => e[1] === pick().championKey,
+            (e) => e[1] === shownKey(),
         )?.[0];
 
     const isSelected = () =>
         selection.team === props.team && selection.index === props.index;
 
     const champion = () => {
-        if (pick().championKey) {
-            return championData().get(pick().championKey!);
-        }
-
-        if (pick().hoverKey && analyzeHovers()) {
-            return championData().get(pick().hoverKey!);
-        }
-
-        return undefined;
+        const key = shownKey();
+        return key ? championData().get(key) : undefined;
     };
 
     function setRole(role: Role | undefined) {
-        pickChampion(props.team, props.index, pick().championKey, role);
+        const { championKey, hoverKey } = pick();
+        if (!championKey && hoverKey) {
+            hoverChampion(props.team, props.index, hoverKey, role);
+            return;
+        }
+        pickChampion(props.team, props.index, championKey, role);
     }
 
     const keyDownListener = (e: KeyboardEvent) => {
@@ -77,12 +83,13 @@ export function Pick(props: Props) {
             return;
         }
 
-        if ((e.target as HTMLElement).tagName === "INPUT") {
+        if (isTyping(e)) {
             return;
         }
 
         if (e.key === "b") {
-            if (!champion()) {
+            const role = teamCompRole();
+            if (!champion() || role === undefined) {
                 return;
             }
             e.preventDefault();
@@ -90,9 +97,7 @@ export function Pick(props: Props) {
             const link = linkByStatsSite(
                 config.defaultStatsSite,
                 champion()!.id,
-                [...teamComp().entries()].find(
-                    ([, value]) => value === pick().championKey,
-                )![0] as Role,
+                role,
             );
             if (isDesktop) {
                 openUrl(link);
@@ -107,10 +112,10 @@ export function Pick(props: Props) {
             e.preventDefault();
             pickChampion(props.team, props.index, undefined, undefined);
         } else if (e.key === "f") {
-            setAnalysisPick({
-                team: props.team,
-                championKey: team()[props.index].championKey!,
-            });
+            const championKey = shownKey();
+            if (championKey) {
+                setAnalysisPick({ team: props.team, championKey });
+            }
         }
     };
 
@@ -121,6 +126,7 @@ export function Pick(props: Props) {
     function onMouseOut() {
         document.removeEventListener("keydown", keyDownListener);
     }
+    onCleanup(onMouseOut);
 
     return (
         <div

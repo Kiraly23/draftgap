@@ -10,6 +10,7 @@ import { LOLALYTICS_ROLES, type LolalyticsRole } from "./roles";
 import { getLolalyticsQwikChampion } from "./qwik";
 import { getLolalyticsQwikChampion2 } from "./qwik-champion2";
 import type { RiotChampion } from "../riot";
+import { SourceUnavailable } from "../fetch";
 import {
     DEFAULT_ELO_BRACKET,
     type EloBracket,
@@ -40,6 +41,7 @@ export async function getChampionDataFromLolalytics(
                 ),
             ]);
         } catch (e) {
+            if (e instanceof SourceUnavailable) throw e;
             console.log(`No data for ${champion.id} (main role)`, e);
             return undefined;
         }
@@ -86,6 +88,7 @@ export async function getChampionDataFromLolalytics(
             return [remainingRoles[i], result.value] as const;
         }
 
+        if (result.reason instanceof SourceUnavailable) throw result.reason;
         console.log(
             `No data for ${champion.id} in role ${remainingRoles[i]}`,
             result.reason,

@@ -4,6 +4,7 @@ import {
     MIN_GAME_SECONDS,
     LcuGame,
     assignPositions,
+    awaitsTimeline,
     findMe,
     parseFocusGame,
     pendingFocusGameIds,
@@ -460,5 +461,17 @@ describe("reparseFocusGame", () => {
         );
         expect(parsed).toBeDefined();
         expect(parsed?.opponentKey).toBeUndefined();
+    });
+});
+
+describe("awaitsTimeline", () => {
+    const game: LcuGame = { gameCreation: 1_000_000, gameDuration: 1800 };
+    const end = 1_000_000 + 1800_000;
+
+    it("waits ten minutes after the end, and only without a timeline", () => {
+        expect(awaitsTimeline(game, undefined, end + 5_000)).toBe(true);
+        expect(awaitsTimeline(game, { frames: [] }, end + 5_000)).toBe(false);
+        expect(awaitsTimeline(game, undefined, end + 11 * 60_000)).toBe(false);
+        expect(awaitsTimeline({}, undefined, end)).toBe(false);
     });
 });

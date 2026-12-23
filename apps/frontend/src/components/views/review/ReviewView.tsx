@@ -20,6 +20,7 @@ import {
     LcuGame,
     MIN_GAME_SECONDS,
     RIFT_QUEUES,
+    awaitsTimeline,
 } from "@draftgap/core/src/focus/lcu-games";
 import {
     getCurrentSummoner,
@@ -29,10 +30,12 @@ import {
 } from "../../../api/lcu-api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useDuo } from "../../../contexts/DuoContext";
+import { useLolClient } from "../../../contexts/LolClientContext";
 import { useUser } from "../../../contexts/UserContext";
 import { useMedia } from "../../../hooks/useMedia";
 import { recordedGames } from "../../../utils/obs";
 import { cn } from "../../../utils/style";
+import { isTyping } from "../../../utils/keys";
 import { logError } from "../../../utils/log";
 import { LoadingIcon } from "../../icons/LoadingIcon";
 import { useChampionName } from "../focus/FocusGameSection";
@@ -52,6 +55,7 @@ import { ME_COLOR, PARTNER_COLOR } from "../duo/format";
 import {
     addReviewNote,
     clock,
+    followReviewAccount,
     minimapSize,
     removeReviewNote,
     setMinimapSize,
@@ -73,32 +77,60 @@ export default function ReviewView() {
     const { isDesktop } = useMedia();
     const name = useChampionName();
     const duo = useDuo();
+    const { currentSummoner, playedGame, awaitGame } = useLolClient();
     ((window as any).DRAFTGAP_DEBUG ??= {}).review = { show: setFakeReview };
 
-    const [history] = createResource(
-        () => (isDesktop ? true : undefined),
-        async () => {
+    // Another account, or the client opened after this page: read again
+    const account = createMemo(() => currentSummoner.puuid);
+    const partner = createMemo(() => duo.setup()?.partner.puuid);
+    createEffect(() => followReviewAccount(account()));
+
+    const [historyRead] = createResource(
+        () =>
+            isDesktop
+                ? { source: `account:${account()}`, played: playedGame() }
+                : undefined,
+        async ({ source }) => {
             try {
                 const games =
                     (await getMatchHistory(0, 19))?.games?.games ?? [];
-                return games.filter(
-                    (g) =>
-                        RIFT_QUEUES.has(g.queueId ?? 0) &&
-                        (g.gameDuration ?? 0) >= MIN_GAME_SECONDS,
-                );
+                return {
+                    source,
+                    games: games.filter(
+                        (g) =>
+                            RIFT_QUEUES.has(g.queueId ?? 0) &&
+                            (g.gameDuration ?? 0) >= MIN_GAME_SECONDS,
+                    ),
+                };
             } catch (e) {
                 logError("review-history", e);
-                return [];
+                return { source, games: [] };
             }
         },
     );
+    // While another account's games load, the last account's are still there
+    const history = () => {
+        const read = historyRead();
+        return read?.source === `account:${account()}` ? read.games : undefined;
+    };
 
     const selected = () =>
         reviewGameId() ?? history()?.[0]?.gameId ?? undefined;
 
     const [review] = createResource(
-        () => (isDesktop && !fakeReview() ? selected() : undefined),
-        async (gameId) => {
+        () => {
+            const gameId = selected();
+            return isDesktop && !fakeReview() && gameId !== undefined
+                ? {
+                      gameId,
+                      account: account(),
+                      partner: partner(),
+                      // Read before its timeline came: read again
+                      complete: playedGame() === gameId,
+                  }
+                : undefined;
+        },
+        async ({ gameId, partner }) => {
             try {
                 const [summoner, game, timeline] = await Promise.all([
                     getCurrentSummoner(),
@@ -106,11 +138,12 @@ export default function ReviewView() {
                     getMatchTimeline(gameId).catch(() => null),
                 ]);
                 if (!summoner || !game) return undefined;
+                if (awaitsTimeline(game, timeline)) awaitGame(gameId);
                 return buildGameReview(
                     game,
                     timeline ?? undefined,
                     summoner.puuid,
-                    duo.setup()?.partner.puuid,
+                    partner,
                 );
             } catch (e) {
                 logError("review", e);
@@ -118,7 +151,14 @@ export default function ReviewView() {
             }
         },
     );
-    const shown = () => fakeReview() ?? review();
+    // While the next game loads, the last one's review is still there: a note
+    // written then would go to the wrong game
+    const shown = () => {
+        const read = review();
+        return (
+            fakeReview() ?? (read?.gameId === selected() ? read : undefined)
+        );
+    };
 
     const duoGameIds = createMemo(
         () => new Set(duo.allGames().map((g) => g.gameId)),
@@ -138,7 +178,7 @@ export default function ReviewView() {
                 {/* The games, as a strip of champions */}
                 <Show when={!fakeReview()}>
                     <Show
-                        when={!history.loading}
+                        when={!historyRead.loading || history()}
                         fallback={<LoadingIcon class="h-5 w-5 animate-spin" />}
                     >
                         <Show
@@ -275,6 +315,7 @@ function ReviewPanel(props: {
                 setNow(0);
                 setVideoLength(undefined);
                 setSeen(new Set<number>());
+                setDraft("");
             },
         ),
     );
@@ -313,7 +354,7 @@ function ReviewPanel(props: {
     let root: HTMLDivElement | undefined;
     const onKey = (e: KeyboardEvent) => {
         if (!root?.offsetParent) return;
-        if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+        if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === "n") step(1);
         if (e.key === "p") step(-1);
     };

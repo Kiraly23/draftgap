@@ -24,6 +24,7 @@ import { useDataset } from "./DatasetContext";
 import { getMatch } from "../api/lcu-api";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
+import { readStored, writeStored } from "../utils/storage";
 import { useDraft } from "./DraftContext";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { ClientState, useLolClient } from "./LolClientContext";
@@ -39,16 +40,17 @@ const MAX_RECORDS = 500;
  */
 const RETRY_MS = 60 * 1000;
 
-function readRecords(): DraftRecord[] {
-    try {
-        const parsed: unknown = JSON.parse(
-            localStorage.getItem(STORAGE_KEY) ?? "[]",
-        );
-        return Array.isArray(parsed) ? parsed.filter(isDraftRecord) : [];
-    } catch {
-        return [];
-    }
-}
+const readRecords = () =>
+    readStored<DraftRecord[]>(
+        STORAGE_KEY,
+        (value, keepCopy) => {
+            if (!Array.isArray(value)) throw new Error("not a list");
+            const records = value.filter(isDraftRecord);
+            if (records.length < value.length) keepCopy();
+            return records;
+        },
+        () => [],
+    );
 
 const isPending = (r: DraftRecord) => r.win === undefined && !r.void;
 
@@ -80,11 +82,7 @@ export function createDraftRecordsContext() {
     function save(next: DraftRecord[]) {
         const kept = next.slice(-MAX_RECORDS);
         setRecords(kept);
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
-        } catch {
-            // Kept for the session only
-        }
+        writeStored(STORAGE_KEY, kept);
     }
 
     // A game starting: the draft as it was locked, once per game. Followed

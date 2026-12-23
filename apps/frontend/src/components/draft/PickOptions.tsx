@@ -28,7 +28,7 @@ import { championName } from "../../utils/i18n";
 export function PickOptions(props: { team: Team; index: number }) {
     const { config } = useUser();
     const { dataset } = useDataset();
-    const { pickChampion, allyTeam, opponentTeam } = useDraft();
+    const { pickChampion, hoverChampion, allyTeam, opponentTeam } = useDraft();
 
     const { allyTeamComp, opponentTeamComp, setAnalysisPick, analyzeHovers } =
         useDraftAnalysis();
@@ -37,18 +37,26 @@ export function PickOptions(props: { team: Team; index: number }) {
     const teamComp = () =>
         props.team === "ally" ? allyTeamComp() : opponentTeamComp();
 
-    const champion = () => {
+    /** The champion the slot shows: locked, or a teammate's pre-lock. */
+    const shownKey = () => {
         const pick = teamPicks()[props.index];
-
-        if (pick.championKey) {
-            return dataset()?.championData[pick.championKey!];
-        }
-        if (pick.hoverKey && analyzeHovers()) {
-            return dataset()?.championData[pick.hoverKey!];
-        }
-
-        return undefined;
+        return pick.championKey ?? (analyzeHovers() ? pick.hoverKey : undefined);
     };
+    const champion = () => {
+        const key = shownKey();
+        return key ? dataset()?.championData[key] : undefined;
+    };
+    const role = () =>
+        [...teamComp().entries()].find(([, value]) => value === shownKey())?.[0];
+
+    function setRole(role: Role) {
+        const { championKey, hoverKey } = teamPicks()[props.index];
+        if (!championKey && hoverKey) {
+            hoverChampion(props.team, props.index, hoverKey, role);
+            return;
+        }
+        pickChampion(props.team, props.index, championKey, role);
+    }
 
     return (
         <div class="absolute right-0 top-0">
@@ -89,16 +97,11 @@ export function PickOptions(props: { team: Team; index: number }) {
                                 target="_blank"
                                 class="flex items-center w-full"
                                 href={
-                                    champion()
+                                    champion() && role() !== undefined
                                         ? linkByStatsSite(
                                               config.defaultStatsSite,
                                               champion()!.id,
-                                              [...teamComp().entries()].find(
-                                                  ([, value]) =>
-                                                      value ===
-                                                      teamPicks()[props.index]
-                                                          .championKey,
-                                              )![0] as Role,
+                                              role()!,
                                           )
                                         : "#"
                                 }
@@ -113,8 +116,7 @@ export function PickOptions(props: { team: Team; index: number }) {
                             onSelect={() =>
                                 setAnalysisPick({
                                     team: props.team,
-                                    championKey:
-                                        teamPicks()[props.index].championKey!,
+                                    championKey: shownKey()!,
                                 })
                             }
                         >
@@ -133,15 +135,7 @@ export function PickOptions(props: { team: Team; index: number }) {
                                             }),
                                             "px-1.5 relative",
                                         )}
-                                        onClick={() =>
-                                            pickChampion(
-                                                props.team,
-                                                props.index,
-                                                teamPicks()[props.index]
-                                                    .championKey,
-                                                role,
-                                            )
-                                        }
+                                        onClick={() => setRole(role)}
                                     >
                                         <RoleIcon
                                             role={role}

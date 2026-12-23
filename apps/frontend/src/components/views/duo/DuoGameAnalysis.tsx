@@ -60,7 +60,7 @@ export function GameAnalysis(props: { game: DuoGame }) {
             fallback={
                 <p class="text-neutral-400 text-[13px]">
                     {isDesktop
-                        ? "Cette partie n'a pas pu être lue depuis le client. DraftGap réessaiera à son prochain lancement."
+                        ? "Cette partie n'a pas pu être lue depuis le client. Si elle vient de finir, DraftGap réessaie tout seul dans les minutes qui suivent ; sinon, à son prochain lancement."
                         : "L'analyse se lit depuis le client League : ouvre DraftGap sur ton PC."}
                 </p>
             }
