@@ -699,6 +699,7 @@ export function createFocusContext() {
         mastery,
         poolMastery,
         focusGames,
+        gameLog,
         laneBenchmark,
         benchmarkLoading: () => benchmark.loading,
         syncGames,
