@@ -180,6 +180,8 @@ function SynergyGrid(props: { data: PoolData; me: Side; partner: Side }) {
     const best = createMemo(() => {
         let top: PairOutlook | undefined;
         for (const o of outlooks().values()) {
+            // Never seen together: nothing to call the best
+            if (mode() !== "pair" && !o.synergy) continue;
             if (!top || value(o) > value(top)) top = o;
         }
         return top && pairKey(top);
@@ -667,7 +669,8 @@ function PatchSynergies(props: { data: PoolData; me: Side; partner: Side }) {
             .slice(0, 6);
     const range = () => {
         const deltas = measured().map(delta);
-        return { min: Math.min(0, ...deltas), max: Math.max(0, ...deltas) };
+        if (!deltas.length) return { min: 0, max: 0 };
+        return { min: Math.min(...deltas), max: Math.max(...deltas) };
     };
 
     return (

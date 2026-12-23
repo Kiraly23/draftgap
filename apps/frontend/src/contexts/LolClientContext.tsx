@@ -40,6 +40,7 @@ import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
 import { logError } from "../utils/log";
 import { startPolling } from "../utils/poll";
+import { createPatience } from "../utils/patience";
 import { createPlayedGameWatcher } from "../utils/playedGame";
 import { createAccountTracker } from "../utils/accountTracker";
 import { useDraftFilters } from "./DraftFiltersContext";
@@ -464,6 +465,18 @@ export const createLolClientContext = () => {
         stopPolling = untrack(() => startPolling(update));
     };
 
+    const patience = createPatience();
+    const pollDelay = () => {
+        return {
+            [ClientState.MainMenu]: 1000,
+            [ClientState.InChampSelect]: 500,
+            // Nothing in the session changes once the game has loaded
+            [ClientState.InGame]: 3000,
+            [ClientState.NotFound]: 2000,
+            [ClientState.Disabled]: 2000,
+        }[clientState()];
+    };
+
     const update = async (active: () => boolean) => {
         try {
             const inMenu = clientState() === ClientState.MainMenu;
@@ -546,9 +559,17 @@ export const createLolClientContext = () => {
                     setClientState(ClientState.InChampSelect);
                 });
             }
+            patience.succeeded();
             setClientError(undefined);
         } catch (e) {
             if (!active()) return 0;
+            // About 2 s in a draft and 15 s in a game
+            const allowed =
+                {
+                    [ClientState.InChampSelect as string]: 3,
+                    [ClientState.InGame as string]: 5,
+                }[clientState()] ?? 0;
+            if (!patience.failed(allowed)) return pollDelay();
             if (clientState() === ClientState.InChampSelect) {
                 leaveChampSelect();
             }
@@ -561,14 +582,7 @@ export const createLolClientContext = () => {
             logError("client", e);
         }
 
-        return {
-            [ClientState.MainMenu]: 1000,
-            [ClientState.InChampSelect]: 500,
-            // Nothing in the session changes once the game has loaded
-            [ClientState.InGame]: 3000,
-            [ClientState.NotFound]: 2000,
-            [ClientState.Disabled]: 2000,
-        }[clientState()];
+        return pollDelay();
     };
 
     const stopLolClientIntegration = () => {

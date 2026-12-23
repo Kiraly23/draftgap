@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../test/solidClient";
 
-
 const data = new Map<string, string>();
 Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -17,6 +16,8 @@ let myName = "Autre#EUW";
 let friends: () => Promise<unknown[]> = async () => [];
 let ranks: () => Promise<null> = async () => null;
 let awaited: number[] = [];
+let history = (): unknown[] => [game];
+let match = async (): Promise<unknown> => game;
 let state = () => "off";
 let playedGame = (): number | undefined => undefined;
 let timeline: { frames: unknown[] } | null = null;
@@ -57,8 +58,8 @@ mock.module("../hooks/useMedia", () => ({
 mock.module("../api/lcu-api", () => ({
     getCurrentSummoner: async () => null,
     getFriends: () => friends(),
-    getMatch: async () => game,
-    getMatchHistory: async () => ({ games: { games: [game] } }),
+    getMatch: () => match(),
+    getMatchHistory: async () => ({ games: { games: history() } }),
     getMatchTimeline: async () => timeline,
     getRankedStats: () => ranks(),
 }));
@@ -88,6 +89,8 @@ beforeEach(() => {
     data.clear();
     timeline = null;
     awaited = [];
+    history = () => [game];
+    match = async () => game;
     game.gameCreation = 5 * DAY;
     myName = "Autre#EUW";
     friends = async () => [];
@@ -202,5 +205,78 @@ describe("a game whose timeline comes later", () => {
         dispose();
         playedGame = () => undefined;
         state = () => "off";
+    });
+});
+
+describe("what was read is not lost", () => {
+    const setup = {
+        partner: { puuid: "old", name: "Old#1" },
+        myRole: 3,
+        partnerRole: 1,
+    } as const;
+
+    it("keeps the games when the start date moves back", async () => {
+        const { duo, dispose } = open("Old#1");
+        await duo.sync();
+        expect(duo.allGames()).toHaveLength(1);
+        history = () => [];
+        await duo.start({ ...setup, since: 0.5 * DAY });
+        await flush();
+        expect(duo.allGames()).toHaveLength(1);
+        dispose();
+    });
+
+    it("does not put the preset over another account's duo", async () => {
+        const { duo, dispose } = open("Old#1");
+        await duo.sync();
+        data.set(
+            "draftgap-duo",
+            data
+                .get("draftgap-duo")!
+                .replace('"me":{"puuid":"me"', '"me":{"puuid":"smurf"'),
+        );
+        dispose();
+        myName = RUSH_PRESET.me;
+        const [gameName, gameTag] = RUSH_PRESET.partner.split("#");
+        friends = async () => [{ puuid: "mate", gameName, gameTag }];
+        const again = createRoot((dispose) => ({
+            duo: createDuoContext(),
+            dispose,
+        }));
+        expect(again.duo.setup()?.me?.puuid).toBe("smurf");
+        await again.duo.sync();
+        expect(again.duo.setup()?.me?.puuid).toBe("smurf");
+        expect(again.duo.allGames()).toHaveLength(1);
+        again.dispose();
+    });
+
+    it("reads an analysis again after the client failed to answer", async () => {
+        const { duo, dispose } = open("Old#1");
+        await duo.sync();
+        dispose();
+        const stored = JSON.parse(data.get("draftgap-duo")!);
+        stored.analyses = {};
+        data.set("draftgap-duo", JSON.stringify(stored));
+        const again = createRoot((dispose) => ({
+            duo: createDuoContext(),
+            dispose,
+        }));
+        match = async () => {
+            throw new Error("client");
+        };
+        await again.duo.analyze(5);
+        expect(again.duo.analyses()[5]).toBeUndefined();
+        match = async () => game;
+        await again.duo.analyze(5);
+        expect(again.duo.analyses()[5]).toBeDefined();
+        again.dispose();
+    });
+
+    it("shows the ranked games when there are no normal ones", async () => {
+        const { duo, dispose } = open("Old#1");
+        await duo.sync();
+        duo.setQueue("normal");
+        expect(duo.queue()).toBe("ranked");
+        dispose();
     });
 });

@@ -93,7 +93,8 @@ export function PersonalStatsSettings() {
                                   (i) => i.participantId === p.participantId,
                               );
                               return (
-                                  identity?.player?.puuid === summoner?.puuid
+                                  !!summoner?.puuid &&
+                                  identity?.player?.puuid === summoner.puuid
                               );
                           });
 

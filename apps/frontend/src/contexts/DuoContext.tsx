@@ -176,8 +176,10 @@ export function createDuoContext() {
     // The queue the page shows: the one picked, else ranked once there is any
     const [pickedQueue, setQueue] = createSignal<DuoQueue>();
     const queue = (): DuoQueue =>
-        pickedQueue() ??
-        (rankedGames().length || !normalGames().length ? "ranked" : "normal");
+        // Without normal games the switch is hidden: no way back from there
+        !normalGames().length
+            ? "ranked"
+            : (pickedQueue() ?? (rankedGames().length ? "ranked" : "normal"));
     /** The games of the queue shown, latest first. */
     const games = createMemo(() =>
         queue() === "ranked" ? rankedGames() : normalGames(),
@@ -207,19 +209,16 @@ export function createDuoContext() {
                     me: me ?? s.setup?.me,
                     rules: s.setup?.rules ?? DEFAULT_RULES,
                 },
-                // A new partner or an earlier start: the games are read again
-                games:
-                    samePartner && next.since >= (s.setup?.since ?? 0)
-                        ? Object.fromEntries(
-                              Object.entries(s.games).filter(
-                                  ([, g]) => g.playedAt >= next.since,
-                              ),
-                          )
-                        : {},
-                solo:
-                    samePartner && next.since >= (s.setup?.since ?? 0)
-                        ? s.solo
-                        : [],
+                // An earlier start keeps the games too: the client's history
+                // may no longer have them. The sync adds the older ones
+                games: samePartner
+                    ? Object.fromEntries(
+                          Object.entries(s.games).filter(
+                              ([, g]) => g.playedAt >= next.since,
+                          ),
+                      )
+                    : {},
+                solo: samePartner ? s.solo : [],
                 analyses: samePartner ? s.analyses : {},
                 ranks: samePartner
                     ? s.ranks
@@ -369,6 +368,14 @@ export function createDuoContext() {
                 await refreshNames(current, account, side.partner);
                 return false;
             }
+            // Another account's duo, or one with someone else: replacing it
+            // would erase its games, so that is left to the setup screen
+            if (
+                current &&
+                (current.me || !sameRiotId(current.partner.name, side.partner))
+            ) {
+                return false;
+            }
             const partner = await findPresetPartner(side.partner);
             // A duo picked by hand, or another account, during the search
             const unchanged = current
@@ -403,8 +410,15 @@ export function createDuoContext() {
         partner: string,
         game?: LcuGame | null,
     ) {
+        let full: LcuGame | null | undefined;
         try {
-            const full = game ?? (await getMatch(gameId));
+            full = game ?? (await getMatch(gameId));
+        } catch (e) {
+            // The client did not answer: the next sync asks again
+            logError("duo-analysis", e);
+            return "later" as const;
+        }
+        try {
             if (!full) return undefined;
             const timeline = await getMatchTimeline(gameId).catch(() => null);
             if (awaitsTimeline(full, timeline)) {
@@ -438,6 +452,7 @@ export function createDuoContext() {
     async function analyze(gameId: number) {
         const current = setup();
         if (!isDesktop || !current?.me || analyzing().has(gameId)) return;
+        unanalyzable.delete(gameId);
         if (!needsAnalysis(gameId)) return;
         setAnalyzing((ids) => new Set([...ids, gameId]));
         try {
@@ -670,7 +685,12 @@ export function createDuoContext() {
         setRules,
         setNote,
         setTheme,
-        sync,
+        /** Asked for by hand: what could not be read is tried again. */
+        sync: () => {
+            unreadable.clear();
+            unanalyzable.clear();
+            return sync();
+        },
         syncing,
         syncError,
         lastSync,

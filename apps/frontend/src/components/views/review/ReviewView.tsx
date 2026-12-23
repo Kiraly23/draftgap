@@ -151,7 +151,14 @@ export default function ReviewView() {
             }
         },
     );
-    const shown = () => fakeReview() ?? review();
+    // While the next game loads, the last one's review is still there: a note
+    // written then would go to the wrong game
+    const shown = () => {
+        const read = review();
+        return (
+            fakeReview() ?? (read?.gameId === selected() ? read : undefined)
+        );
+    };
 
     const duoGameIds = createMemo(
         () => new Set(duo.allGames().map((g) => g.gameId)),
@@ -308,6 +315,7 @@ function ReviewPanel(props: {
                 setNow(0);
                 setVideoLength(undefined);
                 setSeen(new Set<number>());
+                setDraft("");
             },
         ),
     );

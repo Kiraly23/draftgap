@@ -44,6 +44,7 @@ import { useMedia } from "../../../hooks/useMedia";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
 import { LoadingIcon } from "../../icons/LoadingIcon";
 import { Chart } from "../../common/Chart";
+import { TextInput } from "../../common/TextInput";
 import { useChampionName } from "../focus/FocusGameSection";
 import { formatMoment } from "../nuzlocke/format";
 import { cn } from "../../../utils/style";
@@ -1183,7 +1184,10 @@ function ForecastChart(props: { outlooks: Outlook[] }) {
         const series = (o: Outlook, level: "low" | "median" | "high") => {
             const path = shown(o);
             return path.map((p, i) => {
-                const window = path.slice(Math.max(0, i - 3), i + 4);
+                // As many games on both sides: the first point stays the
+                // rank you have now
+                const reach = Math.min(3, i, path.length - 1 - i);
+                const window = path.slice(i - reach, i + reach + 1);
                 const sum = window.reduce((s, q) => s + q[level], 0);
                 return { x: p.game, y: sum / window.length };
             });
@@ -1587,15 +1591,12 @@ function JournalRow(props: {
                                 )}
                             </For>
                         </div>
-                        <input
-                            type="text"
-                            aria-label="Note de la partie"
+                        <TextInput
+                            label="Note de la partie"
                             placeholder="À retenir…"
                             value={note().note ?? ""}
-                            onChange={(e) =>
-                                duo.setNote(props.game.gameId, {
-                                    note: e.currentTarget.value,
-                                })
+                            onSave={(text) =>
+                                duo.setNote(props.game.gameId, { note: text })
                             }
                             class="w-full rounded-md border border-neutral-800 bg-black/40 px-2 py-1 placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-none text-[13px]"
                         />
@@ -1734,7 +1735,9 @@ function Weeks() {
                                         when={week.lossCauses[0]}
                                         fallback={
                                             <span class="text-neutral-400">
-                                                Défaites sans cause notée
+                                                {week.wins === week.games
+                                                    ? "Aucune défaite"
+                                                    : "Défaites sans cause notée"}
                                             </span>
                                         }
                                     >
@@ -1759,18 +1762,14 @@ function Weeks() {
                                             </Show>
                                         }
                                     >
-                                        <input
-                                            type="text"
-                                            aria-label="Thème de la semaine"
+                                        <TextInput
+                                            label="Thème de la semaine"
                                             placeholder="Thème à travailler…"
                                             value={
                                                 duo.themes()[week.start] ?? ""
                                             }
-                                            onChange={(e) =>
-                                                duo.setTheme(
-                                                    week.start,
-                                                    e.currentTarget.value,
-                                                )
+                                            onSave={(theme) =>
+                                                duo.setTheme(week.start, theme)
                                             }
                                             class="min-w-40 flex-1 rounded-md border border-neutral-800 bg-black/40 px-2 py-1 placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-none"
                                         />

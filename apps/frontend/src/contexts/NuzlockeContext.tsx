@@ -37,6 +37,7 @@ import { useDataset } from "./DatasetContext";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useDraft } from "./DraftContext";
 import { useMedia } from "../hooks/useMedia";
+import { isRunAccount } from "../utils/runAccount";
 import { logError } from "../utils/log";
 import {
     getCurrentSummoner,
@@ -73,6 +74,8 @@ export type FollowedRun = {
 
 type Stored = {
     run?: NuzlockeRun;
+    /** The account the run is played on, known from its first game. */
+    runOwner?: string;
     /** The run's games read so far, by game id. */
     games: Record<string, NuzlockeGame>;
     pastRuns: PastRun[];
@@ -96,6 +99,10 @@ function readStored(): Stored {
         }
         return {
             run: normalizeRun(parsed.run),
+            runOwner:
+                typeof parsed.runOwner === "string"
+                    ? parsed.runOwner
+                    : undefined,
             games: (parsed.games ?? {}) as Record<string, NuzlockeGame>,
             pastRuns: (parsed.pastRuns ?? []) as PastRun[],
             followed,
@@ -199,6 +206,7 @@ export function createNuzlockeContext() {
                 nicknames: {},
                 onlyBox: true,
             },
+            runOwner: undefined,
             games: {},
         }));
     }
@@ -211,6 +219,7 @@ export function createNuzlockeContext() {
         setStored((s) => ({
             ...s,
             run: undefined,
+            runOwner: undefined,
             games: {},
             pastRuns: [
                 {
@@ -309,11 +318,17 @@ export function createNuzlockeContext() {
         return owner;
     }
 
+    const OTHER_ACCOUNT =
+        "Ta run se joue sur un autre compte : connecte-toi dessus.";
+    const isOthersRun = (owner: RunOwner) =>
+        !!stored().runOwner && stored().runOwner !== owner.puuid;
+
     /** Your run as a code for your premades. Desktop only: it needs your puuid. */
     async function shareCode() {
         const current = run();
         if (!current) throw new Error("Pas de run en cours.");
         const owner = await currentOwner();
+        if (isOthersRun(owner)) throw new Error(OTHER_ACCOUNT);
         return encodeRunCode({ owner, run: current, sharedAt: Date.now() });
     }
 
@@ -336,6 +351,10 @@ export function createNuzlockeContext() {
             previous.sharedAt > shared.sharedAt
         ) {
             return "Tu as déjà un code plus récent pour cette run.";
+        }
+
+        if (previous && previous.run.startedAt > shared.run.startedAt) {
+            return "Ce code vient d'une run plus ancienne que celle que tu suis.";
         }
 
         const sameRun = previous?.run.startedAt === shared.run.startedAt;
@@ -509,22 +528,36 @@ export function createNuzlockeContext() {
 
             const owner = await currentOwner();
 
+            let others = false;
             if (current) {
-                const history = await getMatchHistory();
-                const games = await readGames(
-                    owner.puuid,
-                    history?.games?.games ?? [],
-                    current.startedAt,
-                    stored().games,
-                );
-                if (Object.keys(games).length) {
-                    setStored((s) =>
-                        // The run may have ended while the games were read
-                        s.run?.startedAt === current.startedAt
-                            ? { ...s, games: { ...s.games, ...games } }
-                            : s,
-                    );
-                }
+                const history = (await getMatchHistory())?.games?.games ?? [];
+                others = !isRunAccount({
+                    owner: stored().runOwner,
+                    puuid: owner.puuid,
+                    known: Object.keys(stored().games).map(Number),
+                    history: history.flatMap((g) => g.gameId ?? []),
+                });
+                const games = others
+                    ? {}
+                    : await readGames(
+                          owner.puuid,
+                          history,
+                          current.startedAt,
+                          stored().games,
+                      );
+                setStored((s) => {
+                    // The run may have ended while the games were read
+                    if (others || s.run?.startedAt !== current.startedAt) {
+                        return s;
+                    }
+                    const all = { ...s.games, ...games };
+                    const runOwner =
+                        s.runOwner ??
+                        (Object.keys(all).length ? owner.puuid : undefined);
+                    return Object.keys(games).length || runOwner !== s.runOwner
+                        ? { ...s, runOwner, games: all }
+                        : s;
+                });
             }
 
             for (const entry of following) {
@@ -554,6 +587,7 @@ export function createNuzlockeContext() {
             }
 
             setLastSync(Date.now());
+            if (others) setSyncError(OTHER_ACCOUNT);
         } catch (e) {
             setSyncError(e instanceof Error ? e.message : String(e));
             logError("nuzlocke-sync", e);
@@ -607,7 +641,11 @@ export function createNuzlockeContext() {
         importCode,
         unfollow,
         boxFilterFor,
-        syncGames,
+        /** Asked for by hand: what could not be read is tried again. */
+        syncGames: () => {
+            unreadable.clear();
+            return syncGames();
+        },
         syncing,
         syncError,
         lastSync,
