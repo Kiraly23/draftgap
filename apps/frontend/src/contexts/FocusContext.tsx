@@ -25,6 +25,7 @@ import {
     laneOpponentShares,
 } from "@draftgap/core/src/focus/mastery";
 import {
+    awaitsTimeline,
     parseFocusGame,
     pendingFocusGameIds,
     reparseFocusGame,
@@ -339,6 +340,8 @@ export function createFocusContext() {
                     }
                     const entry = fetched.get(gameId);
                     if (!entry) continue;
+                    // Read again when `playedGame` tells it is complete
+                    if (awaitsTimeline(entry.game, entry.timeline)) continue;
 
                     const parsed = parseFocusGame(
                         entry.game,

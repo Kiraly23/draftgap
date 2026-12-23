@@ -63,12 +63,15 @@ export function createDraftContext() {
     function fixClashes(team: Team, championKey: string, index: number) {
         for (const other of ["ally", "opponent"] as const) {
             const picks = other === "ally" ? allyTeam : opponentTeam;
-            const clashing = picks.findIndex(
-                (p, i) =>
-                    p.championKey === championKey &&
-                    !(other === team && i === index),
-            );
-            if (clashing !== -1) resetChampion(other, clashing);
+            const setPicks = other === "ally" ? setAllyTeam : setOpponentTeam;
+            picks.forEach((p, i) => {
+                if (other === team && i === index) return;
+                if (p.championKey === championKey) resetChampion(other, i);
+                // No longer an option for who was only hovering it
+                if (p.hoverKey === championKey) {
+                    setPicks(i, "hoverKey", undefined);
+                }
+            });
         }
     }
 
@@ -181,11 +184,15 @@ export function createDraftContext() {
 
             const setTeam = team === "ally" ? setAllyTeam : setOpponentTeam;
 
-            // Someone locked it already: an intent does not take it from them
+            // Someone locked it already, or hovers it too: an intent does not
+            // take it from them, and the analysis must not count it twice
+            const own = team === "ally" ? allyTeam : opponentTeam;
             if (
                 championKey !== undefined &&
                 [...allyTeam, ...opponentTeam].some(
-                    (p) => p.championKey === championKey,
+                    (p) =>
+                        p.championKey === championKey ||
+                        (p !== own[index] && p.hoverKey === championKey),
                 )
             ) {
                 championKey = undefined;

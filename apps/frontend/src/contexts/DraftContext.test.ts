@@ -51,6 +51,29 @@ describe("a champion is in the draft once", () => {
     });
 });
 
+describe("a champion hovered and locked", () => {
+    for (const team of ["ally", "opponent"] as const) {
+        it(`is no longer hovered once locked by the ${team} team`, () => {
+            const { pickChampion, hoverChampion, allyTeam } = draft();
+            hoverChampion("ally", 0, "1", 2);
+            pickChampion(team, 1, "1", undefined);
+            expect(allyTeam[0].hoverKey).toBeUndefined();
+            expect(allyTeam[0].role as number).toBe(2);
+        });
+    }
+
+    it("is counted once when two teammates hover it", () => {
+        const { hoverChampion, allyTeam } = draft();
+        hoverChampion("ally", 0, "1", undefined);
+        hoverChampion("ally", 1, "1", undefined);
+        hoverChampion("ally", 0, "1", undefined);
+        expect(allyTeam.map((p) => p.hoverKey).slice(0, 2)).toEqual(["1", undefined]);
+        hoverChampion("ally", 0, "2", undefined);
+        hoverChampion("ally", 1, "1", undefined);
+        expect(allyTeam.map((p) => p.hoverKey).slice(0, 2)).toEqual(["2", "1"]);
+    });
+});
+
 describe("a draft starting over", () => {
     it("leaves your team selected, whoever picks first", () => {
         const { resetAll, pickChampion, selection } = draft();

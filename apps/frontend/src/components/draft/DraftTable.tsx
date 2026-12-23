@@ -66,6 +66,7 @@ import { ratingToTier } from "@draftgap/core/src/draft/tier";
 import { formatRating } from "../../utils/rating";
 import { tooltip } from "../../directives/tooltip";
 import { useNuzlocke } from "../../contexts/NuzlockeContext";
+import { ClientState, useLolClient } from "../../contexts/LolClientContext";
 // eslint-disable-next-line
 tooltip;
 
@@ -106,6 +107,7 @@ export default function DraftTable() {
         isFavourite, setFavourite, config, setConfig, championMastery, activePersonalStats,
     } = useUser();
     const nuzlocke = useNuzlocke();
+    const { clientState, champSelectSession } = useLolClient();
 
     /**
      * A Nuzlocke run limits a pick to the living champions of its box: yours
@@ -353,6 +355,15 @@ export default function DraftTable() {
         const picks = trial.team === "ally" ? allyTeam : opponentTeam;
         return picks[trial.index].championKey === trial.championKey;
     };
+    /** The player locked the very champion on trial: it stays. */
+    const isTrialLocked = () => {
+        if (!trial || clientState() !== ClientState.InChampSelect) return false;
+        const players =
+            trial.team === "ally"
+                ? champSelectSession.myTeam
+                : champSelectSession.theirTeam;
+        return String(players[trial.index]?.championId) === trial.championKey;
+    };
 
     function setAnalysisPick(
         pick:
@@ -361,7 +372,7 @@ export default function DraftTable() {
     ) {
         batch(() => {
             if (!pick) {
-                if (trial && isTrialInPlace()) {
+                if (trial && isTrialInPlace() && !isTrialLocked()) {
                     pickChampion(
                         trial.team,
                         trial.index,

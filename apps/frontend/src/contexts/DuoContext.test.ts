@@ -16,6 +16,7 @@ Object.defineProperty(globalThis, "localStorage", {
 let myName = "Autre#EUW";
 let friends: () => Promise<unknown[]> = async () => [];
 let ranks: () => Promise<null> = async () => null;
+let timeline: { frames: unknown[] } | null = null;
 const DAY = 24 * 3600 * 1000;
 const game = {
     gameId: 5,
@@ -54,7 +55,7 @@ mock.module("../api/lcu-api", () => ({
     getFriends: () => friends(),
     getMatch: async () => game,
     getMatchHistory: async () => ({ games: { games: [game] } }),
-    getMatchTimeline: async () => null,
+    getMatchTimeline: async () => timeline,
     getRankedStats: () => ranks(),
 }));
 const { createRoot } = await import("solid-js");
@@ -81,6 +82,8 @@ function open(partnerName: string) {
 
 beforeEach(() => {
     data.clear();
+    timeline = null;
+    game.gameCreation = 5 * DAY;
     myName = "Autre#EUW";
     friends = async () => [];
     ranks = async () => null;
@@ -158,6 +161,21 @@ describe("answers that come late", () => {
         answer();
         await flush();
         expect(duo.setup()?.partner.puuid).toBe("new");
+        dispose();
+    });
+});
+
+describe("a game whose timeline comes later", () => {
+    it("is analysed once the timeline is there, not before", async () => {
+        game.gameCreation = Date.now() - 1800_000;
+        const { duo, dispose } = open("Old#1");
+        await duo.sync();
+        expect(duo.allGames()).toHaveLength(1);
+        expect(duo.analyses()[5]).toBeUndefined();
+        timeline = { frames: [] };
+        await duo.sync();
+        expect(duo.allGames()).toHaveLength(1);
+        expect(duo.analyses()[5]).toBeDefined();
         dispose();
     });
 });

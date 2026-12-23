@@ -120,7 +120,13 @@ export default function ReviewView() {
         () => {
             const gameId = selected();
             return isDesktop && !fakeReview() && gameId !== undefined
-                ? { gameId, account: account(), partner: partner() }
+                ? {
+                      gameId,
+                      account: account(),
+                      partner: partner(),
+                      // Read before its timeline came: read again
+                      complete: playedGame() === gameId,
+                  }
                 : undefined;
         },
         async ({ gameId, partner }) => {

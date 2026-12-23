@@ -34,7 +34,7 @@ import {
     GAME_ANALYSIS_VERSION,
     analyzeDuoGame,
 } from "@draftgap/core/src/duo/game-analysis";
-import { LcuGame } from "@draftgap/core/src/focus/lcu-games";
+import { LcuGame, awaitsTimeline } from "@draftgap/core/src/focus/lcu-games";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
@@ -407,6 +407,7 @@ export function createDuoContext() {
             const full = game ?? (await getMatch(gameId));
             if (!full) return undefined;
             const timeline = await getMatchTimeline(gameId).catch(() => null);
+            if (awaitsTimeline(full, timeline)) return "later" as const;
             return analyzeDuoGame(full, timeline ?? undefined, me, partner);
         } catch (e) {
             logError("duo-analysis", e);
@@ -444,6 +445,7 @@ export function createDuoContext() {
             );
             // The duo may have changed while the game was read
             if (!isSameDuo(setup(), current)) return;
+            if (analysis === "later") return;
             if (analysis) keepAnalyses({ [gameId]: analysis });
             else unanalyzable.add(gameId);
         } finally {
@@ -529,7 +531,8 @@ export function createDuoContext() {
                         current.partner.puuid,
                         game,
                     );
-                    if (analysis) analyses[gameId] = analysis;
+                    if (analysis && analysis !== "later")
+                        analyses[gameId] = analysis;
                 } else if (parsed === null) solo.push(gameId);
                 else unreadable.add(gameId);
             }
@@ -544,6 +547,7 @@ export function createDuoContext() {
                     me,
                     current.partner.puuid,
                 );
+                if (analysis === "later") continue;
                 if (analysis) analyses[gameId] = analysis;
                 else unanalyzable.add(gameId);
             }

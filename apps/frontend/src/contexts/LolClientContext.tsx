@@ -238,9 +238,17 @@ export const createLolClientContext = () => {
             if (selection.championId) {
                 const championKey = selection.championId.toString();
                 if (teamPicks[index].championKey === championKey) {
+                    // Entered by hand, and now locked for real
+                    const before = choices.get(selection.cellId);
+                    const justLocked =
+                        !!before && before.locked !== selection.championId;
                     // Two players swapped positions after picking. Only a
                     // change from the client counts: a role set by hand stays
-                    if (role !== undefined && positionChanged(selection)) {
+                    if (
+                        role !== undefined &&
+                        (positionChanged(selection) ||
+                            (justLocked && teamPicks[index].role !== role))
+                    ) {
                         pickChampion(team, index, championKey, role, {
                             updateSelection: false,
                             resetFilters: false,
@@ -248,7 +256,7 @@ export const createLolClientContext = () => {
                             updateView: false,
                         });
                     }
-                    return false;
+                    return justLocked;
                 }
                 const resetFilters =
                     hasCurrentSummoner() &&

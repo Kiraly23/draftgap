@@ -410,3 +410,20 @@ function focusGameOf(
         version: FOCUS_GAME_VERSION,
     };
 }
+
+/** Past this long after a game, a timeline still missing will not come. */
+const TIMELINE_WAIT_MS = 10 * 60_000;
+
+/**
+ * Whether a game just ended without its timeline yet: read now, it would be
+ * kept for good without its lane figures and with guessed positions.
+ */
+export function awaitsTimeline(
+    game: LcuGame,
+    timeline: LcuTimeline | undefined | null,
+    now = Date.now(),
+) {
+    if (timeline || game.gameCreation === undefined) return false;
+    const endedAt = game.gameCreation + (game.gameDuration ?? 0) * 1000;
+    return now - endedAt < TIMELINE_WAIT_MS;
+}

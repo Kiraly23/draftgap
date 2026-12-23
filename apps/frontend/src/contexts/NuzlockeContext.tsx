@@ -28,7 +28,11 @@ import {
     decodeRunCode,
     encodeRunCode,
 } from "@draftgap/core/src/nuzlocke/share";
-import { LcuGame, LcuTimeline } from "@draftgap/core/src/focus/lcu-games";
+import {
+    LcuGame,
+    LcuTimeline,
+    awaitsTimeline,
+} from "@draftgap/core/src/focus/lcu-games";
 import { useDataset } from "./DatasetContext";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useDraft } from "./DraftContext";
@@ -488,6 +492,10 @@ export function createNuzlockeContext() {
                 const games: Record<string, NuzlockeGame> = {};
                 for (const gameId of pending) {
                     const entry = await fetchGame(gameId);
+                    // Read again when `playedGame` tells it is complete
+                    if (entry && awaitsTimeline(entry.game, entry.timeline)) {
+                        continue;
+                    }
                     const parsed = entry
                         ? parseNuzlockeGame(entry.game, entry.timeline, puuid)
                         : undefined;
