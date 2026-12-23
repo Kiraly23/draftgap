@@ -12,6 +12,7 @@ import { FocusGameSection } from "./FocusGameSection";
 import { FocusMasterySection } from "./FocusMasterySection";
 import { FocusPool } from "./FocusPool";
 import { FocusPoolTable } from "./FocusPoolTable";
+import { FocusPoolPlan } from "./FocusPoolPlan";
 
 /**
  * The view for the one champion being learned. The draft table asks what to
@@ -24,7 +25,12 @@ export default function FocusView() {
     const { stopFocus } = useFocus();
 
     return (
-        <Show when={config.focus} fallback={<FocusSetup />}>
+        <Show when={config.focus} fallback={
+            <div class="flex flex-col gap-8">
+                <FocusSetup />
+                <FocusPoolPlan />
+            </div>
+        }>
             {(focus) => (
                 <div class="flex flex-col gap-8">
                     <header class="flex items-center gap-4 font-body">
@@ -68,6 +74,7 @@ export default function FocusView() {
                         <FocusMasterySection />
                     </div>
                     <FocusPoolTable />
+                    <FocusPoolPlan />
                 </div>
             )}
         </Show>

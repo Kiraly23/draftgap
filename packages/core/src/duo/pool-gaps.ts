@@ -120,36 +120,30 @@ export type PoolGaps = {
 type Term = { id: string; rating: number; error: number };
 
 /** What a champion of the role does against one lane, term by term. */
-type Value = { championKey: string; rating: number; terms: Term[] };
+export type LaneValue = { championKey: string; rating: number; terms: Term[] };
 
-type Opponent = { championKey: string; role: Role; share: number };
-type Lane = { opponents: Opponent[]; weight: number };
+export type Opponent = { championKey: string; role: Role; share: number };
+export type Lane = { opponents: Opponent[]; weight: number };
 
 const ln10Over400 = Math.log(10) / 400;
 /** How much the winrate moves per rating, at that rating. */
-const slope = (rating: number) => {
+export const slope = (rating: number) => {
     const w = ratingToWinrate(rating);
     return ln10Over400 * w * (1 - w);
 };
 
-export function poolGaps(
+/**
+ * The lanes a role faces, how often each is played, and what any champion of
+ * the role is worth in each. `own` champions keep all of their strength.
+ * Undefined without an opponent the dataset knows.
+ */
+export function laneModel(
     data: PoolData,
     role: Role,
-    pool: string[],
-    options: {
-        minPickrate?: number;
-        maxAdditions?: number;
-        /**
-         * The draft analysis' `pickrateHalf`: a champion proposed keeps only
-         * the part of its strength that carries over to someone who is not
-         * one of its specialists. Your pool's champions keep all of theirs:
-         * you are one.
-         */
-        pickrateHalf?: number;
-    } = {},
-): PoolGaps | undefined {
+    own: ReadonlySet<string>,
+    options: { minPickrate?: number; pickrateHalf?: number } = {},
+) {
     const minPickrate = options.minPickrate ?? GAP_MIN_PICKRATE;
-    const maxAdditions = options.maxAdditions ?? MAX_ADDITIONS;
     const pickrate = rolePickrates(data.patch);
     const faced = FACED_ROLES[role];
 
@@ -162,9 +156,6 @@ export function poolGaps(
         }
         return strengths.get(key);
     };
-
-    const mine = [...new Set(pool)].filter((key) => strengthOf(key));
-    if (!mine.length) return undefined;
 
     // The opponents, by role, with their share of the role's picks
     const opponentsByRole = faced.map((enemyRole) => {
@@ -222,10 +213,10 @@ export function poolGaps(
         }
         return term;
     };
-    const valueOf = (key: string, opponents: Opponent[]): Value => {
+    const valueOf = (key: string, opponents: Opponent[]): LaneValue => {
         const strength = strengthOf(key)!;
         const share =
-            mine.includes(key) || strength.rating <= 0
+            own.has(key) || strength.rating <= 0
                 ? 1
                 : transferableShare(
                       strength.pickrate,
@@ -245,8 +236,40 @@ export function poolGaps(
             terms,
         };
     };
+    /** The champions of the role played often enough to be proposed. */
+    const common = Object.keys(data.patch.championData).filter(
+        (key) => pickrate(key, role) >= minPickrate && strengthOf(key),
+    );
+
+    return { lanes, opponentsByRole, strengthOf, valueOf, common };
+}
+
+export function poolGaps(
+    data: PoolData,
+    role: Role,
+    pool: string[],
+    options: {
+        minPickrate?: number;
+        maxAdditions?: number;
+        /**
+         * The draft analysis' `pickrateHalf`: a champion proposed keeps only
+         * the part of its strength that carries over to someone who is not
+         * one of its specialists. Your pool's champions keep all of theirs:
+         * you are one.
+         */
+        pickrateHalf?: number;
+    } = {},
+): PoolGaps | undefined {
+    const maxAdditions = options.maxAdditions ?? MAX_ADDITIONS;
+    const model = laneModel(data, role, new Set(pool), options);
+    if (!model) return undefined;
+    const { lanes, opponentsByRole, strengthOf, valueOf, common } = model;
+
+    const mine = [...new Set(pool)].filter((key) => strengthOf(key));
+    if (!mine.length) return undefined;
+
     const bestOf = (keys: string[], opponents: Opponent[]) => {
-        let best: Value | undefined;
+        let best: LaneValue | undefined;
         for (const key of keys) {
             if (opponents.some((o) => o.championKey === key)) continue;
             const value = valueOf(key, opponents);
@@ -254,7 +277,7 @@ export function poolGaps(
         }
         return best;
     };
-    const errorOf = (value: Value) =>
+    const errorOf = (value: LaneValue) =>
         Math.sqrt(value.terms.reduce((s, t) => s + t.error ** 2, 0));
 
     // Each opponent alone, against the pool's best answer to it
@@ -279,12 +302,7 @@ export function poolGaps(
     answers.sort((a, b) => a.best.rating - b.best.rating);
     const holes = answers.filter((a) => a.best.rating < -HOLE_MARGIN);
 
-    const candidates = Object.keys(data.patch.championData).filter(
-        (key) =>
-            !mine.includes(key) &&
-            pickrate(key, role) >= minPickrate &&
-            strengthOf(key),
-    );
+    const candidates = common.filter((key) => !mine.includes(key));
 
     // The pool's best answer to every lane, updated as champions are added
     let current = lanes.map((lane) => bestOf(mine, lane.opponents));
@@ -298,7 +316,7 @@ export function poolGaps(
     const taken = new Set<string>();
     for (let round = 0; round < maxAdditions; round++) {
         let best:
-            | { key: string; gain: number; values: (Value | undefined)[] }
+            | { key: string; gain: number; values: (LaneValue | undefined)[] }
             | undefined;
         for (const key of candidates) {
             if (taken.has(key)) continue;
@@ -325,7 +343,7 @@ export function poolGaps(
         // The uncertainty of the gain, term by term: a term shared by many
         // lanes (a champion's strength) counts once, with all its weight
         const coefficients = new Map<string, { c: number; error: number }>();
-        const add = (value: Value, weight: number) => {
+        const add = (value: LaneValue, weight: number) => {
             const c = weight * slope(value.rating);
             for (const term of value.terms) {
                 const seen = coefficients.get(term.id);
