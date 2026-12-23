@@ -82,7 +82,7 @@ export function FocusPoolPlan() {
 }
 
 function Planner() {
-    const { dataset, dataset30Days } = useDataset();
+    const { dataset } = useDataset();
     const { config, personalStats, championMastery } = useUser();
     const { ownedChampions } = useDraft();
     const { myRole } = useDraftFilters();
@@ -159,13 +159,18 @@ function Planner() {
         });
     });
 
+    /** Kept, but without a game in the role this patch to value it by. */
+    const unvalued = () => {
+        const picks = plan()?.picks.map((p) => p.championKey) ?? [];
+        return data() ? wishes().keep.filter((k) => !picks.includes(k)) : [];
+    };
+
     const champions = createMemo(() =>
         Object.keys(dataset()?.championData ?? {})
             // One without a game in the role could not be valued
             .filter(
                 (key) =>
-                    dataset30Days()?.championData[key]?.statsByRole[role()]
-                        ?.games,
+                    dataset()?.championData[key]?.statsByRole[role()]?.games,
             )
             .map((key) => ({ key, name: name(key) }))
             .sort((a, b) => a.name.localeCompare(b.name)),
@@ -289,29 +294,20 @@ function Planner() {
                 )}
             </Show>
 
-            <Show when={wishes().exclude.length}>
-                <div class="flex flex-wrap items-center gap-2 text-[13px]">
-                    <span class="text-neutral-400">Écartés</span>
-                    <For each={wishes().exclude}>
-                        {(key) => (
-                            <button
-                                type="button"
-                                title={`Reproposer ${name(key)}`}
-                                aria-label={`Reproposer ${name(key)}`}
-                                class="flex items-center gap-1.5 rounded-full border border-neutral-700 py-0.5 pl-1 pr-2 text-neutral-300 transition hover:bg-neutral-800"
-                                onClick={() =>
-                                    change({
-                                        exclude: without(wishes().exclude, key),
-                                    })
-                                }
-                            >
-                                <ChampionIcon championKey={key} size={20} />
-                                {name(key)} ×
-                            </button>
-                        )}
-                    </For>
-                </div>
-            </Show>
+            <Chips
+                label="Gardés, mais sans partie à ce poste sur ce patch"
+                keys={unvalued()}
+                action="Ne plus garder"
+                onClick={release}
+            />
+            <Chips
+                label="Écartés"
+                keys={wishes().exclude}
+                action="Reproposer"
+                onClick={(key) =>
+                    change({ exclude: without(wishes().exclude, key) })
+                }
+            />
 
             <p class="text-[12px] text-neutral-400">
                 On suppose que tu vois la lane d'en face et que tu joues ta
@@ -322,6 +318,37 @@ function Planner() {
                 gain affiché est plutôt flatteur.
             </p>
         </div>
+    );
+}
+
+/** Champions set apart, each one click from its way back. */
+function Chips(props: {
+    label: string;
+    keys: string[];
+    action: string;
+    onClick: (key: string) => void;
+}) {
+    const name = useChampionName();
+    return (
+        <Show when={props.keys.length}>
+            <div class="flex flex-wrap items-center gap-2 text-[13px]">
+                <span class="text-neutral-400">{props.label}</span>
+                <For each={props.keys}>
+                    {(key) => (
+                        <button
+                            type="button"
+                            title={`${props.action} ${name(key)}`}
+                            aria-label={`${props.action} ${name(key)}`}
+                            class="flex items-center gap-1.5 rounded-full border border-neutral-700 py-0.5 pl-1 pr-2 text-neutral-300 transition hover:bg-neutral-800"
+                            onClick={() => props.onClick(key)}
+                        >
+                            <ChampionIcon championKey={key} size={20} />
+                            {name(key)} ×
+                        </button>
+                    )}
+                </For>
+            </div>
+        </Show>
     );
 }
 
