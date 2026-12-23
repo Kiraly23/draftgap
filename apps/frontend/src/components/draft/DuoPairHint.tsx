@@ -7,7 +7,7 @@ import {
     pairHint,
 } from "@draftgap/core/src/duo/pair-hint";
 import { Role } from "@draftgap/core/src/models/Role";
-import { useDuo } from "../../contexts/DuoContext";
+import { useOwnDuo } from "../../hooks/useOwnDuo";
 import { useDraft } from "../../contexts/DraftContext";
 import { useDraftAnalysis } from "../../contexts/DraftAnalysisContext";
 import { usePoolData } from "../views/duo/parts";
@@ -123,7 +123,7 @@ const sameKeys = (a: string[], b: string[]) =>
  * out; most drafts it says nothing, which is the honest answer.
  */
 export function DuoPairHint(props: { championKey: string; role: Role }) {
-    const duo = useDuo();
+    const duo = useOwnDuo();
     const data = usePoolData();
     const { allyTeam, opponentTeam, bans } = useDraft();
     const { allyTeamComp } = useDraftAnalysis();

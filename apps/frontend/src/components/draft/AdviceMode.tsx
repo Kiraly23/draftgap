@@ -52,7 +52,7 @@ export function AdviceNotice(props: {
         !personal.knows(props.role)
             ? "aucune donnée sur toi à ce rôle"
             : games()
-              ? `${games()} partie${games() > 1 ? "s" : ""} à toi à ce rôle`
+              ? `${games()} partie${games() > 1 ? "s" : ""} de performance à ce rôle`
               : "ta maîtrise seulement, aucune partie comptée à ce rôle";
 
     return (
@@ -198,13 +198,13 @@ export function AdviceWhy(props: {
                                 </th>
                                 <th
                                     class="font-normal"
-                                    title="Tes victoires sur ce champion à ce rôle, face à ce que ton niveau et la force du champion laissaient attendre"
+                                    title="Performance, dans les files cochées seulement : tes victoires sur ce champion à ce rôle, face à ce que ton niveau et la force du champion laissaient attendre"
                                 >
                                     Tes résultats
                                 </th>
                                 <th
                                     class="font-normal"
-                                    title="Ta pratique du champion à ce rôle, en points. Elle dit quelle part de la force d'un champion rare tu gardes"
+                                    title="Familiarité, toutes files confondues : ta pratique du champion à ce rôle, en points. Elle dit quelle part de la force d'un champion rare tu gardes"
                                 >
                                     Maîtrise
                                 </th>

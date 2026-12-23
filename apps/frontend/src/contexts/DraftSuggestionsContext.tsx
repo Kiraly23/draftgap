@@ -10,16 +10,17 @@ import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDataset } from "./DatasetContext";
 import { useUser } from "./UserContext";
 import { useDraftFilters } from "./DraftFiltersContext";
-import { useDuo } from "./DuoContext";
+import { useOwnDuo } from "../hooks/useOwnDuo";
 import { useDraft } from "./DraftContext";
 import { usePersonal } from "./PersonalContext";
+import { personalInputs } from "@draftgap/core/src/draft/advice";
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
     const { config } = useUser();
     const { roleFilter, myRole } = useDraftFilters();
     const { bans, ownedChampions } = useDraft();
-    const duo = useDuo();
+    const duo = useOwnDuo();
     const playerRole = () => myRole(duo.setup()?.myRole);
     const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
         useDraftAnalysis();
@@ -61,11 +62,9 @@ export function createDraftSuggestionsContext() {
     };
 
     const { poolIn } = usePersonal();
-    /** What you ask for by name is not left out for being rarely played. */
     const alwaysSuggest = () =>
-        config.adviceMode === "pool"
-            ? poolIn(playerRole())?.champions
-            : undefined;
+        personalInputs(config.adviceMode, undefined, poolIn(playerRole()))
+            .alwaysSuggest;
 
     /** Your team's picks from the draft alone, whatever is known of you. */
     const theorySuggestions = createMemo(() =>

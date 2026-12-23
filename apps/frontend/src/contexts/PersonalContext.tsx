@@ -23,6 +23,7 @@ import {
     ChampionPool,
     addPool,
     changePool,
+    claimPools,
     NO_POOLS,
     parsePools,
     Pools,
@@ -30,61 +31,48 @@ import {
     removePool,
     withActive,
 } from "../utils/pools";
+import { createAccountStore } from "../utils/accountStore";
+import { parseWishes, Wishes } from "../utils/poolWishes";
 import { readStored, writeStored } from "../utils/storage";
 import { useDataset } from "./DatasetContext";
 import { useUser } from "./UserContext";
 
-const ACCOUNT_KEY = "draftgap-personal-account";
-/** One entry per account: nothing of one can reach another. */
-const historyKey = (account: string) => `draftgap-history-${account}`;
 const POOLS_KEY = "draftgap-pools";
 
-const readHistory = (account: string) =>
-    readStored<PersonalHistory>(
-        historyKey(account),
-        (value, keepCopy) => {
+/** What the app knows of you: your games, pools and wishes, by account. */
+export function createPersonalContext(user = useUser(), data = useDataset()) {
+    const {
+        config,
+        account,
+        unclaimed: unclaimedPicks,
+        claim: claimPicks,
+    } = user;
+    const { dataset, dataset30Days } = data;
+
+    const histories = createAccountStore<PersonalHistory>({
+        key: "draftgap-history",
+        account,
+        parse: (value, keepCopy) => {
             const { history, damaged } = parseHistory(value);
             if (damaged) keepCopy();
             return history;
         },
-        () => EMPTY_HISTORY,
-    );
-
-/** What the app knows of you: your games by account, and your pools. */
-export function createPersonalContext() {
-    const { config } = useUser();
-    const { dataset, dataset30Days } = useDataset();
-
-    // The last account seen stays the one shown until another logs in
-    const lastAccount = readStored<string | undefined>(
-        ACCOUNT_KEY,
-        (value) => (typeof value === "string" && value ? value : undefined),
-        () => undefined,
-    );
-    const [account, _setAccount] = createSignal(lastAccount);
-    const [history, setHistory] = createSignal(
-        lastAccount ? readHistory(lastAccount) : EMPTY_HISTORY,
-    );
-
-    function setAccount(next: string) {
-        if (!next || next === account()) return;
-        batch(() => {
-            _setAccount(next);
-            setHistory(readHistory(next));
-        });
-        writeStored(ACCOUNT_KEY, next);
-    }
-
+        empty: () => EMPTY_HISTORY,
+    });
+    const history = histories.value;
     /** Changes the history of `owner`, ignored once another is logged in. */
-    function updateHistory(
+    const updateHistory = (
         owner: string,
         change: (history: PersonalHistory) => PersonalHistory,
-    ) {
-        if (owner !== account()) return;
-        const next = change(history());
-        setHistory(next);
-        writeStored(historyKey(owner), next);
-    }
+    ) => histories.update(change, owner);
+
+    /** What you asked of the pool planner, by role. */
+    const wishes = createAccountStore<Wishes>({
+        key: "draftgap-pool-plan",
+        account,
+        parse: parseWishes,
+        empty: () => ({}),
+    });
 
     const stats = createMemo(() => {
         const patch = dataset();
@@ -113,6 +101,38 @@ export function createPersonalContext() {
         writeStored(POOLS_KEY, next);
     };
 
+    const answered = createAccountStore<boolean>({
+        key: "draftgap-claimed",
+        account,
+        parse: (value) => value === true,
+        empty: () => false,
+    });
+    /**
+     * What was saved before accounts were told apart. No account is given it
+     * for sure, so it is used by none until you say whose it is.
+     */
+    const unclaimed = createMemo(() => {
+        if (!account() || answered.value()) return undefined;
+        const found = {
+            ...unclaimedPicks(),
+            pools: pools().list.filter((p) => p.account === undefined).length,
+            wishes: Object.keys(wishes.unclaimed()).length,
+        };
+        return Object.values(found).some(Boolean) ? found : undefined;
+    });
+    function claim(mine: boolean) {
+        const owner = account();
+        if (!owner) return;
+        batch(() => {
+            if (mine) {
+                claimPicks();
+                setPools(claimPools(pools(), owner));
+                wishes.update((own) => ({ ...wishes.unclaimed(), ...own }));
+            }
+            answered.update(() => true);
+        });
+    }
+
     const [syncing, setSyncing] = createSignal(false);
     const [syncError, setSyncError] = createSignal<string>();
     /** Bumped to ask for a sync outside of its usual moments. */
@@ -120,9 +140,12 @@ export function createPersonalContext() {
 
     return {
         account,
-        setAccount,
         history,
         updateHistory,
+        wishes: wishes.value,
+        changeWishes: wishes.update,
+        unclaimed,
+        claim,
         stats,
         /** Whether what is known of you can change a pick in this role. */
         knows: (role: Role) => {

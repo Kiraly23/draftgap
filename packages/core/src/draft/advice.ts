@@ -2,15 +2,22 @@ import type { AdviceMode } from "../models/user/Config";
 import type { Role } from "../models/Role";
 import { ratingToWinrate } from "../rating/ratings";
 import { personalStatsKey, type PersonalStats } from "./personal-stats";
-import {
-    type PickRules,
-    recommend,
-    recommendFromPool,
-} from "./recommendation";
+import { type PickRules, recommend, recommendFromPool } from "./recommendation";
 import type { Suggestion } from "./suggestions";
 
 /** Why a mode could not be followed. */
 export type AdviceFallback = "unknown" | "no-pool";
+
+/** What of you a mode lets into the scores: nothing in Optimal. */
+export const personalInputs = (
+    mode: AdviceMode,
+    stats: PersonalStats | undefined,
+    pool: { champions: string[] } | undefined,
+) => ({
+    personalStats: mode === "optimal" ? undefined : stats,
+    // What you ask for by name is not left out for being rarely played
+    alwaysSuggest: mode === "pool" ? pool?.champions : undefined,
+});
 
 /**
  * The pick advised to you in a mode, next to what the draft alone would
@@ -52,8 +59,7 @@ export function adviseMe(options: {
         favourite: (key, role) =>
             inPool
                 ? pool.priority.includes(key)
-                : rules.favourite(key, role) ||
-                  !!pool?.priority.includes(key),
+                : rules.favourite(key, role) || !!pool?.priority.includes(key),
         mastery: (key) =>
             rules.playerRole === undefined
                 ? 0

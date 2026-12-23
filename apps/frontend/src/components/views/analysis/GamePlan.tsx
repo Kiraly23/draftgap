@@ -20,7 +20,7 @@ import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { useDraftAnalysis } from "../../../contexts/DraftAnalysisContext";
 import { useExtraDraftAnalysis } from "../../../contexts/ExtraDraftAnalysisContext";
-import { useDuo } from "../../../contexts/DuoContext";
+import { useOwnDuo } from "../../../hooks/useOwnDuo";
 import {
     ARCHETYPE_NAME,
     EDGE_ADVICE,
@@ -56,7 +56,7 @@ export function GamePlan() {
         useDraftAnalysis();
     const { allyDraftExtraAnalysis, opponentDraftExtraAnalysis } =
         useExtraDraftAnalysis();
-    const duo = useDuo();
+    const duo = useOwnDuo();
     const name = useChampionName();
     const { myRole: roleInDraft } = useDraftFilters();
     // Your position in champion select first, else the duo's usual one

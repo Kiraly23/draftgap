@@ -3,7 +3,7 @@ import { fitPersonalEdges } from "./personal-model";
 import { personalStatsKey, type PersonalStats } from "./personal-stats";
 import type { PoolData } from "../duo/duo";
 import {
-    assignPositions,
+    certainRole,
     findMe,
     LcuGame,
     LcuTimeline,
@@ -21,6 +21,10 @@ export type HistoryGame = {
     role?: Role;
     /** The full game was read: a role still absent will not come. */
     roleRead?: boolean;
+    /** Times the client answered without what the role needs. */
+    tries?: number;
+    /** When the last of them was. */
+    triedAt?: number;
     playedAt: number;
     /** "16.24", when the client says it. */
     patch?: string;
@@ -33,7 +37,18 @@ export type PersonalHistory = {
     /** Mastery points by champion. */
     mastery: Record<string, number>;
     syncedAt?: number;
+    /**
+     * How the last full reading ended, absent while games may be missing: at
+     * the oldest game the client has, or where it refuses to go further.
+     */
+    complete?: HistoryEnd;
+    /** When that was: nothing older has been looked for since. */
+    completeAt?: number;
+    /** Games of the list that do not count, by id, and why. */
+    skipped?: Record<string, SkipReason>;
 };
+export type HistoryEnd = "end" | "limit";
+export type SkipReason = "remake" | "queue" | "unreadable";
 
 export const EMPTY_HISTORY: PersonalHistory = { games: [], mastery: {} };
 
@@ -63,44 +78,39 @@ const POINTS_PER_GAME = 1000;
 export function readHistoryGame(
     game: LcuGame,
     puuid: string,
-): HistoryGame | undefined {
+): HistoryGame | SkipReason {
     const me = findMe(game, puuid);
+    if (game.queueId !== undefined && !RIFT_QUEUES.has(game.queueId))
+        return "queue";
+    if ((game.gameDuration ?? MIN_GAME_SECONDS) < MIN_GAME_SECONDS)
+        return "remake";
     if (
         !game.gameId ||
         !game.gameCreation ||
         !me?.championId ||
         typeof me.stats?.win !== "boolean" ||
-        !RIFT_QUEUES.has(game.queueId ?? -1) ||
-        (game.gameDuration ?? MIN_GAME_SECONDS) < MIN_GAME_SECONDS
+        game.queueId === undefined
     ) {
-        return undefined;
+        return "unreadable";
     }
     return {
         gameId: game.gameId,
         championKey: String(me.championId),
-        // Smite is enough; the others wait for the map
-        role: readHistoryRole(game, undefined, puuid),
         playedAt: game.gameCreation,
         patch: /^\d+\.\d+/.exec(game.gameVersion ?? "")?.[0],
-        queueId: game.queueId!,
+        queueId: game.queueId,
         win: me.stats.win,
     };
 }
 
-/**
- * The role you played, from where you were on the map. Without a timeline only
- * Smite tells it for sure: the client's labels are wrong too often.
- */
+/** The role you played, only when the game shows it (see `certainRole`). */
 export function readHistoryRole(
     game: LcuGame,
     timeline: LcuTimeline | undefined,
     puuid: string,
 ) {
     const id = findMe(game, puuid)?.participantId;
-    if (id === undefined) return undefined;
-    const fromMap = !!timeline?.frames?.length;
-    const role = assignPositions(game, timeline).get(id);
-    return fromMap || role === Role.Jungle ? role : undefined;
+    return id === undefined ? undefined : certainRole(game, timeline, id);
 }
 
 /** Each game once, the latest first; what was read of a known one stays. */
@@ -127,6 +137,9 @@ function isHistoryGame(value: unknown): value is HistoryGame {
         isPositive(value.queueId) &&
         typeof value.championKey === "string" &&
         typeof value.win === "boolean" &&
+        [value.tries, value.triedAt].every(
+            (n) => n === undefined || isPositive(n),
+        ) &&
         (value.patch === undefined || typeof value.patch === "string") &&
         (value.role === undefined || ROLES.includes(value.role as Role))
     );
@@ -136,7 +149,15 @@ function isHistoryGame(value: unknown): value is HistoryGame {
 export function parseHistory(value: unknown) {
     if (!isRecord(value)) throw new Error("not a history");
     const saved = Array.isArray(value.games) ? value.games : [];
-    const games = saved.filter(isHistoryGame);
+    // Before tries were counted, a role could be the client's label, or
+    // Smite in a list that shows nobody else: it is read again
+    const games = saved
+        .filter(isHistoryGame)
+        .map((g) =>
+            g.tries === undefined
+                ? { ...g, role: undefined, roleRead: undefined }
+                : g,
+        );
     const points = isRecord(value.mastery) ? Object.entries(value.mastery) : [];
     const mastery = Object.fromEntries(
         points.filter((entry): entry is [string, number] =>
@@ -147,7 +168,26 @@ export function parseHistory(value: unknown) {
         games: mergeHistory([], games),
         mastery,
         syncedAt: isPositive(value.syncedAt) ? value.syncedAt : undefined,
+        skipped: isRecord(value.skipped)
+            ? (Object.fromEntries(
+                  Object.entries(value.skipped).filter(([, reason]) =>
+                      ["remake", "queue", "unreadable"].includes(
+                          reason as string,
+                      ),
+                  ),
+              ) as Record<string, SkipReason>)
+            : undefined,
     };
+    const complete = value.complete;
+    // Games lost to damage are read again from the client
+    if (
+        games.length === saved.length &&
+        (complete === "end" || complete === "limit") &&
+        isPositive(value.completeAt)
+    ) {
+        history.complete = complete;
+        history.completeAt = value.completeAt;
+    }
     return {
         history,
         damaged:
@@ -158,6 +198,18 @@ export function parseHistory(value: unknown) {
 }
 
 /**
+ * Why a game kept does not measure your results: its queue is not asked for,
+ * its role is still to be read or cannot be told, or the champion is played
+ * too little there to know what was expected.
+ */
+export type UnusedReason = "queue" | "waiting" | "role" | "strength";
+export type HistoryUse = {
+    /** Games that measure your results. */
+    used: number;
+    unused: Record<UnusedReason, number>;
+};
+
+/**
  * Your history as the draft score uses it. Results only count in the queues
  * asked for; having played a champion counts from any of them.
  */
@@ -166,7 +218,7 @@ export function buildPersonalStats(
     history: PersonalHistory,
     queues: readonly HistoryQueue[],
     now: number,
-): PersonalStats {
+): PersonalStats & HistoryUse {
     const counted = new Set<number>(queues.flatMap((q) => HISTORY_QUEUES[q]));
     const located = history.games.filter(
         (g): g is HistoryGame & { role: Role } => g.role !== undefined,
@@ -198,6 +250,21 @@ export function buildPersonalStats(
         strengthOf,
         now,
     );
+    const unused: Record<UnusedReason, number> = {
+        queue: 0,
+        waiting: 0,
+        role: 0,
+        strength: 0,
+    };
+    let used = 0;
+    for (const game of history.games) {
+        if (!counted.has(game.queueId)) unused.queue++;
+        else if (game.role === undefined)
+            unused[game.roleRead ? "role" : "waiting"]++;
+        else if (strengthOf(game.championKey, game.role) === undefined)
+            unused.strength++;
+        else used++;
+    }
 
     const practice: Record<string, number> = {};
     for (const game of located) {
@@ -211,7 +278,7 @@ export function buildPersonalStats(
         const key = personalStatsKey(championKey, role);
         practice[key] = Math.max(practice[key] ?? 0, points);
     }
-    return { edges, practice };
+    return { edges, practice, used, unused };
 }
 
 /** Whether anything known of you can change a pick in this role. */

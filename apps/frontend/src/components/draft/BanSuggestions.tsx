@@ -15,7 +15,7 @@ import {
     roleFromPosition,
     useLolClient,
 } from "../../contexts/LolClientContext";
-import { useDuo } from "../../contexts/DuoContext";
+import { useOwnDuo } from "../../hooks/useOwnDuo";
 import { useUser } from "../../contexts/UserContext";
 import { championName } from "../../utils/i18n";
 import { ChampionIcon } from "../icons/ChampionIcon";
@@ -47,7 +47,7 @@ export function BanSuggestions() {
     const { myRole: roleInDraft } = useDraftFilters();
     const { clientState, champSelectSession } = useLolClient();
     const { config, favouritePicks } = useUser();
-    const duo = useDuo();
+    const duo = useOwnDuo();
     /** The role you play in this draft: your position, the duo's, else yours. */
     const myRole = () => roleInDraft(duo.setup()?.myRole);
 

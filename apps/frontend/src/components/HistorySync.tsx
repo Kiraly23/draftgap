@@ -23,8 +23,7 @@ export function HistorySync() {
     const sync = createHistorySync({
         client: {
             list: async (puuid, from, to) =>
-                (await getPlayerMatchHistory(puuid, from, to))?.games?.games ??
-                [],
+                (await getPlayerMatchHistory(puuid, from, to))?.games?.games,
             mastery: getChampionMastery,
             account: async () => (await getCurrentSummoner())?.puuid,
             game: getMatch,
@@ -37,10 +36,6 @@ export function HistorySync() {
     const inMenu = () => clientState() === ClientState.MainMenu;
     const ready = () =>
         inMenu() || clientState() === ClientState.InChampSelect;
-
-    createEffect(() => {
-        if (currentSummoner.puuid) personal.setAccount(currentSummoner.puuid);
-    });
 
     // Only the last one asked for is run: a sync reads all there is
     let asked = 0;
@@ -58,7 +53,8 @@ export function HistorySync() {
                 const active = () =>
                     turn === asked &&
                     ready() &&
-                    currentSummoner.puuid === puuid;
+                    currentSummoner.puuid === puuid &&
+                    personal.account() === puuid;
                 void inTurn(async () => {
                     if (!active()) return;
                     personal.setSyncing(true);
@@ -68,7 +64,7 @@ export function HistorySync() {
                     } catch (e) {
                         logError("history-sync", e);
                         personal.setSyncError(
-                            "Le client League n'a pas répondu. Nouvel essai au prochain retour au menu.",
+                            "Le client League n'a pas tout donné : ce qui manque sera redemandé au prochain retour au menu.",
                         );
                     } finally {
                         personal.setSyncing(false);

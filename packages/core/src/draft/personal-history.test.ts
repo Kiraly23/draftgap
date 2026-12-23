@@ -40,34 +40,39 @@ const listed = (options: Partial<LcuGame> = {}): LcuGame => ({
     ...options,
 });
 
+const read = (options: Partial<LcuGame>) => readHistoryGame(listed(options), "me");
+
 describe("reading the client's history", () => {
     it("keeps the champion, date, patch, queue and result", () => {
         expect(readHistoryGame(listed(), "me")).toEqual({
             gameId: 7, championKey: "22", playedAt: 1000, patch: "16.24",
             queueId: 440, win: true,
         });
-        expect(readHistoryGame(listed({ gameVersion: undefined }), "me")?.patch).toBeUndefined();
+        expect(read({ gameVersion: undefined })).not.toHaveProperty("patch", "16.24");
     });
 
     it("leaves out another account's games, remakes, other modes and holes", () => {
-        expect(readHistoryGame(listed(), "someone else")).toBeUndefined();
+        expect(readHistoryGame(listed(), "someone else")).toBe("unreadable");
+        expect(read({ gameDuration: 200 })).toBe("remake");
+        expect(read({ queueId: 450 })).toBe("queue");
         for (const broken of [
-            { gameDuration: 200 }, { queueId: 450 }, { queueId: undefined },
+            { queueId: undefined },
             { gameId: undefined }, { gameCreation: undefined }, { participants: [] },
             { participants: [{ participantId: 3, championId: 22 }] },
         ])
-            expect(readHistoryGame(listed(broken), "me")).toBeUndefined();
+            expect(read(broken)).toBe("unreadable");
     });
 
     it("does not trust the client's lane label", () => {
         expect(readHistoryRole(listed(), undefined, "me")).toBeUndefined();
+        // The list shows nobody else, who could have Smite too
         const smite = listed();
         smite.participants![0].spell1Id = 11;
-        expect(readHistoryRole(smite, undefined, "me")).toBe(Role.Jungle);
-        expect(readHistoryGame(smite, "me")?.role).toBe(Role.Jungle);
+        expect(readHistoryRole(smite, undefined, "me")).toBeUndefined();
+        expect(readHistoryGame(smite, "me")).not.toHaveProperty("role");
         const labelled = listed();
         labelled.participants![0].timeline = { lane: "JUNGLE", role: "NONE" };
-        expect(readHistoryGame(labelled, "me")?.role).toBeUndefined();
+        expect(readHistoryGame(labelled, "me")).not.toHaveProperty("role");
     });
 });
 
@@ -105,6 +110,24 @@ describe("keeping the history", () => {
     });
 });
 
+describe("a history saved by an earlier version", () => {
+    const saved = (options = {}) => parseHistory({
+        games: [game(1, { roleRead: true })], mastery: {}, syncedAt: NOW, ...options,
+    }).history;
+
+    it("is read in full again, and its roles too", () => {
+        expect(saved().complete).toBeUndefined();
+        expect(saved().games[0]).toMatchObject({ role: undefined, roleRead: undefined });
+        const kept = game(1, { roleRead: true, tries: 1 });
+        const current = { games: [kept], complete: "end", completeAt: NOW };
+        expect(saved(current)).toMatchObject({ complete: "end", completeAt: NOW });
+        expect(saved(current).games[0]).toEqual(kept);
+        // A damaged game has to be asked for again
+        expect(saved({ ...current, games: [kept, null] }).complete).toBeUndefined();
+        expect(saved({ ...current, complete: "yes" }).complete).toBeUndefined();
+    });
+});
+
 describe("what the draft uses", () => {
     const champion = (key: string, games: Partial<Record<Role, number>>) => {
         const statsByRole = {} as ChampionData["statsByRole"];
@@ -126,6 +149,15 @@ describe("what the draft uses", () => {
     const build = (games: HistoryGame[], queues: any = ["solo"], mastery = {}) =>
         buildPersonalStats(data, { games, mastery }, queues, NOW);
 
+    it("counts every game once: used, or why it is not", () => {
+        const { used, unused } = build([
+            game(1), game(2, { queueId: 440 }), game(3, { role: undefined }),
+            game(4, { role: undefined, roleRead: true }), game(5, { championKey: "2" }),
+        ]);
+        expect(used).toBe(1);
+        expect(unused).toEqual({ queue: 1, waiting: 1, role: 1, strength: 1 });
+    });
+
     it("does not mix queues unless asked", () => {
         const games = [game(1), game(2, { queueId: 440 }), game(3, { queueId: 400 })];
         expect(build(games).edges["1:3"].games).toBe(1);
@@ -137,7 +169,7 @@ describe("what the draft uses", () => {
     });
 
     it("uses a role once read, and a strength once measured", () => {
-        expect(build([game(1, { role: undefined })])).toEqual({ edges: {}, practice: {} });
+        expect(build([game(1, { role: undefined })])).toMatchObject({ edges: {}, practice: {} });
         expect(build([game(1, { championKey: "2" })]).edges).toEqual({});
         expect(build([game(1, { championKey: "gone" })]).edges).toEqual({});
     });

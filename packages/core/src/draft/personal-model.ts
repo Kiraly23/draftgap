@@ -34,12 +34,12 @@ export type PersonalGame = {
 /**
  * Measured on simulated players (`apps/backtest/src/personal-simulation.ts`),
  * since the real spread between players is not in the data:
- * - an edge spread of 3 points loses at most 0.3 point per pick to no bonus
- *   when players have no edge at all, and gains when they have one of 3 or
- *   more. It amounts to about 280 games before your record weighs as much as
- *   zero.
- * - a half-life of 180 days is within 2 % of the best error whether form
- *   changes over two months or never.
+ * - with these very values, picks lose about 0.1 point at most to no bonus
+ *   when players have no edge or a small one, make no difference around 2
+ *   points, and gain from 3 points on, the more so with many games. It
+ *   amounts to about 280 games before your record weighs as much as zero.
+ * - no half-life wins everywhere: 180 days is within 0.1 point per pick of
+ *   the best one, whether form changes over two months or never.
  */
 export const PERSONAL_PRIORS = {
     /** Spread of a player's level around 50 %, in winrate points. */

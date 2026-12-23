@@ -12,6 +12,8 @@ import { useUser } from "../../contexts/UserContext";
 import { useMedia } from "../../hooks/useMedia";
 import { Button } from "../common/Button";
 import { ButtonGroup } from "../common/ButtonGroup";
+import { UnclaimedData } from "../UnclaimedData";
+import { Diagnostic } from "./Diagnostic";
 import { Switch } from "../common/Switch";
 
 const QUEUES: { queue: HistoryQueue; label: string }[] = [
@@ -39,6 +41,7 @@ export function PersonalStatsSettings() {
             ).length;
     const withoutRole = () =>
         personal.history().games.filter((g) => g.role === undefined).length;
+    const located = () => personal.history().games.length - withoutRole();
     const toggle = (queue: HistoryQueue) =>
         setConfig("historyQueues", (queues) =>
             queues.includes(queue)
@@ -55,8 +58,8 @@ export function PersonalStatsSettings() {
                 <p class="text-neutral-500 font-body mb-1 text-[13px]">
                     Entre des choix proches : l'estimation la plus prudente, le
                     champion que tu connais le mieux à ton rôle, ou celui qui
-                    reste à apprendre. Tes favoris et tes champions
-                    prioritaires passent devant.
+                    reste à apprendre. Tes favoris et tes champions prioritaires
+                    passent devant.
                 </p>
                 <ButtonGroup
                     options={tieBreakOptions}
@@ -69,11 +72,14 @@ export function PersonalStatsSettings() {
             </div>
 
             <div class="flex flex-col gap-2 mt-4">
-                <span class="text-[13px] font-medium">Parties comptées</span>
+                <span class="text-[13px] font-medium">
+                    Ta performance : est-ce que tu gagnes avec ce champion ?
+                </span>
                 <p class="text-neutral-500 font-body text-[13px]">
-                    Tes victoires sur un champion sont comparées à ce que ton
-                    niveau et la force du champion laissaient attendre. Chaque
-                    file garde son propre niveau.
+                    Seules les files cochées comptent. Tes victoires sont
+                    comparées à ce que ton niveau dans la file et la force du
+                    champion laissaient attendre ; l'écart, très prudent, change
+                    le score. Une partie pèse moitié moins tous les 180 jours.
                 </p>
                 <For each={QUEUES}>
                     {({ queue, label }) => (
@@ -94,6 +100,30 @@ export function PersonalStatsSettings() {
                 </For>
             </div>
 
+            <div class="flex flex-col gap-2 mt-4">
+                <span class="text-[13px] font-medium">
+                    Ta familiarité : est-ce que tu connais ce champion ?
+                </span>
+                <p class="text-neutral-500 font-body text-[13px]">
+                    Toutes tes parties sur la Faille comptent, même dans une
+                    file décochée, gagnées ou perdues, avec tes points de
+                    maîtrise Riot. Elle ne dit pas que tu gagnes et n'ajoute pas
+                    de force à un champion : elle évite de trop baisser un
+                    champion rare que tu connais, et sert au départage «
+                    maîtrise » et « apprentissage ».
+                </p>
+            </div>
+            <p class="text-neutral-400 font-body mt-3 text-[13px]">
+                <Show when={personal.stats()}>
+                    {(stats) =>
+                        `En ce moment : ${stats().used} parties pour la performance, ${located()} pour la familiarité. `
+                    }
+                </Show>
+                Le mode Optimal n'utilise ni l'une ni l'autre. Les bans
+                conseillés protègent toujours tes champions, quel que soit le
+                mode.
+            </p>
+
             <p class="text-neutral-400 font-body mt-3 text-[13px]">
                 <Show
                     when={personal.account()}
@@ -102,7 +132,7 @@ export function PersonalStatsSettings() {
                     {personal.history().games.length} parties enregistrées pour
                     ce compte
                     <Show when={withoutRole()}>
-                        , dont {withoutRole()} sans rôle lu pour l'instant
+                        , dont {withoutRole()} sans rôle sûr
                     </Show>
                     .{" "}
                     <Show when={personal.history().syncedAt}>
@@ -130,6 +160,10 @@ export function PersonalStatsSettings() {
                     </Button>
                 </div>
             </Show>
+            <div class="mt-4 empty:hidden">
+                <UnclaimedData />
+            </div>
+            <Diagnostic />
         </div>
     );
 }

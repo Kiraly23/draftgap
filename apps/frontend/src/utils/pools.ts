@@ -24,17 +24,21 @@ export const NO_POOLS: Pools = { list: [], active: {} };
 const poolSlot = (account: string | undefined, role: Role) =>
     `${account ?? ""}:${role}`;
 
-/** A role's pools for an account, with those made before any was known. */
+/** A role's pools for an account; those made before any was known are none's. */
 export const poolsOf = (
     pools: Pools,
     account: string | undefined,
     role: Role,
 ) =>
-    pools.list.filter(
-        (p) =>
-            p.role === role &&
-            (p.account === undefined || p.account === account),
-    );
+    pools.list.filter((p) => p.role === role && p.account === account);
+
+/** Pools made before any account was known, given to this one. */
+export const claimPools = (pools: Pools, account: string): Pools => ({
+    ...pools,
+    list: pools.list.map((p) =>
+        p.account === undefined ? { ...p, account } : p,
+    ),
+});
 
 export function activePool(
     pools: Pools,

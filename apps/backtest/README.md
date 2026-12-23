@@ -48,6 +48,13 @@ La commande de collecte conserve l’identifiant, l’heure de démarrage, la du
 `bun run apps/backtest/src/personal-simulation.ts [joueurs]` mesure, sur des
 joueurs inventés dont le vrai niveau est connu, ce que vaut le bonus personnel
 de la draft : erreur sur l'écart, victoire perdue par choix, demi-vie des
-parties, et le bonus avant/après sur des cas types. Les données publiées ne
-contiennent aucun joueur : la dispersion des écarts entre joueurs reste donc
-une hypothèse, testée à 0, 2, 3 et 5 points.
+parties, et le bonus avant/après sur des cas types. La colonne « app » utilise
+les réglages exacts de l'application, demi-vie de 180 jours comprise. Toutes
+les méthodes voient les mêmes joueurs et les mêmes drafts, et chaque différence
+est donnée avec son intervalle à 95 %.
+
+Les données publiées ne contiennent aucun joueur : la dispersion des écarts
+reste donc une hypothèse. Elle est testée à 0, 1, 2, 3 et 5 points, avec
+quelques écarts extrêmes, et avec des écarts seulement négatifs, pour une forme
+stable puis changeante. Ces intervalles disent la précision de la simulation,
+pas que de vrais joueurs ressemblent à l'une de ces hypothèses.

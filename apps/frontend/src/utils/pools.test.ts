@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Role } from "@draftgap/core/src/models/Role";
 import {
-    activePool, addPool, changePool, NO_POOLS, parsePools, poolsOf, removePool, withActive,
+    activePool, addPool, changePool, claimPools, NO_POOLS, parsePools, poolsOf, removePool, withActive,
 } from "./pools";
 
 const base = { role: Role.Bottom, name: "Pool", champions: ["1", "2", "1"] };
@@ -22,9 +22,11 @@ describe("champion pools", () => {
         const pools = addPool(
             addPool(NO_POOLS, base, "before any account"), { ...base, account: "me" }, "mine",
         );
-        expect(poolsOf(pools, "other", Role.Bottom).map((p) => p.id))
+        expect(poolsOf(pools, "other", Role.Bottom)).toEqual([]);
+        expect(poolsOf(pools, "me", Role.Bottom).map((p) => p.id)).toEqual(["mine"]);
+        // One made before any account was known waits to be claimed
+        expect(poolsOf(claimPools(pools, "other"), "other", Role.Bottom).map((p) => p.id))
             .toEqual(["before any account"]);
-        expect(poolsOf(pools, "me", Role.Bottom)).toHaveLength(2);
     });
 
     it("drops the priority of a champion taken out", () => {

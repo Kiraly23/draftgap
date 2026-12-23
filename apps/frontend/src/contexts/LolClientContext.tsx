@@ -145,7 +145,8 @@ export const createLolClientContext = () => {
         setBans,
         setOwnedChampions,
     } = useDraft();
-    const { isFavourite, setFavourite } = useUser();
+    const { account: shownAccount, setAccount, isFavourite, setFavourite } =
+        useUser();
     const { enterChampSelect, leaveChampSelect } = useDraftFilters();
 
     const [clientState, setClientState] = createSignal<ClientState>(
@@ -392,7 +393,10 @@ export const createLolClientContext = () => {
             return;
         }
 
+        const owner = shownAccount();
         createImportFavouritePicksToast(() => {
+            // The toast can outlive the account it was shown for
+            if (shownAccount() !== owner) return;
             for (const nonFavourite of nonFavouritePicks) {
                 setFavourite(nonFavourite.championKey, nonFavourite.role, true);
             }
@@ -423,8 +427,11 @@ export const createLolClientContext = () => {
         read: getCurrentSummoner,
         apply: (summoner) =>
             batch(() => {
-                if (summoner) setCurrentSummoner(summoner);
-                else setCurrentSummoner("puuid", "");
+                if (summoner) {
+                    setCurrentSummoner(summoner);
+                    // With it, so nothing is read under another's name
+                    setAccount(summoner.puuid);
+                } else setCurrentSummoner("puuid", "");
                 setHasCurrentSummoner(!!summoner);
             }),
     });

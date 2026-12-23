@@ -7,6 +7,7 @@ import { championName } from "../../../utils/i18n";
 import { ChampionIcon } from "../../icons/ChampionIcon";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
 import { Button } from "../../common/Button";
+import { UnclaimedData } from "../../UnclaimedData";
 import { FocusSetup } from "./FocusSetup";
 import { FocusGameSection } from "./FocusGameSection";
 import { FocusMasterySection } from "./FocusMasterySection";
@@ -27,6 +28,7 @@ export default function FocusView() {
     return (
         <Show when={config.focus} fallback={
             <div class="flex flex-col gap-8">
+                <UnclaimedData />
                 <FocusSetup />
                 <FocusPoolPlan />
             </div>
@@ -68,6 +70,7 @@ export default function FocusView() {
                             Changer de focus
                         </Button>
                     </header>
+                    <UnclaimedData />
                     <FocusPool />
                     <div class="grid gap-10 xl:grid-cols-2">
                         <FocusGameSection />

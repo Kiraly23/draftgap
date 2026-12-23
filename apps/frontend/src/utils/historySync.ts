@@ -1,5 +1,7 @@
 import {
+    HistoryEnd,
     HistoryGame,
+    MAX_HISTORY_GAMES,
     mergeHistory,
     PersonalHistory,
     readHistoryGame,
@@ -12,15 +14,26 @@ import {
 } from "@draftgap/core/src/focus/lcu-games";
 
 const PAGE = 200;
-/** A first sync reads further back; the next ones stop at a known game. */
-const MAX_PAGES = 10;
+/** Times a page is asked for before leaving the rest to the next sync. */
+const PAGE_TRIES = 3;
 /** Roles read between two saves, so little is lost when a game starts. */
 const SAVE_EVERY = 10;
 /** Between two games read in full: the client has other things to do. */
 const PAUSE_MS = 150;
+/** Answers without what the role needs, after which it is left unknown... */
+const ROLE_TRIES = 5;
+/** ...and between two of them: a client that is starting has gaps. */
+const ROLE_RETRY_MS = 6 * 3600 * 1000;
+/** A full reading is done again after this long, in case one fell short. */
+const FULL_EVERY_MS = 7 * 24 * 3600 * 1000;
 
 export type HistoryClient = {
-    list: (puuid: string, from: number, to: number) => Promise<LcuGame[]>;
+    /** Undefined when the client answered without a list. */
+    list: (
+        puuid: string,
+        from: number,
+        to: number,
+    ) => Promise<LcuGame[] | undefined>;
     mastery: () => Promise<
         { championId?: number; championPoints?: number }[] | null
     >;
@@ -29,6 +42,13 @@ export type HistoryClient = {
     game: (gameId: number) => Promise<LcuGame | null>;
     timeline: (gameId: number) => Promise<LcuTimeline | null>;
 };
+
+/**
+ * The client understood and refuses: asked for games it does not have. Not
+ * a logged out client, a busy one or one that does not answer.
+ */
+const isRefusal = (error: unknown) =>
+    /LCU returned 4(00|16|22)\b/.test(String(error));
 
 /**
  * Brings an account's history up to date from the client: the games it lists,
@@ -42,44 +62,86 @@ export function createHistorySync(options: {
         change: (history: PersonalHistory) => PersonalHistory,
     ) => void;
     pause?: () => Promise<unknown>;
+    now?: () => number;
 }) {
     const { client, history, update } = options;
+    const now = options.now ?? Date.now;
     const pause =
         options.pause ??
         (() => new Promise((resolve) => setTimeout(resolve, PAUSE_MS)));
-    /** Not readable for now: tried again when the app restarts. */
-    const failed = new Set<number>();
+    /** Failed reads this session, by game: those are asked for last. */
+    const failed = new Map<number, number>();
+    /** Accounts whose refused page was asked for again since the start. */
+    const probed = new Set<string>();
 
-    async function readList(puuid: string, active: () => boolean) {
-        // A first reading cut short left older games out: read it all again
-        const known = new Set(
-            history().syncedAt ? history().games.map((g) => g.gameId) : [],
-        );
-        const seen = new Set<number>();
-        let from = 0;
-        for (let page = 0; page < MAX_PAGES; page++) {
-            // What was read stays good if the client refuses to go further
-            const games = await client
-                .list(puuid, from, from + PAGE - 1)
-                .catch((e) => {
-                    if (page === 0) throw e;
-                    return [];
-                });
-            if (!active()) return;
-            const ids = games.flatMap((g) => g.gameId ?? []);
-            const fresh = ids.filter((id) => !seen.has(id));
-            const found = games.flatMap((g) => readHistoryGame(g, puuid) ?? []);
-            if (found.length) {
-                update(puuid, (h) => ({
-                    ...h,
-                    games: mergeHistory(h.games, found),
-                }));
+    async function readPage(
+        puuid: string,
+        from: number,
+        active: () => boolean,
+    ) {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                const games = await client.list(puuid, from, from + PAGE - 1);
+                if (!games) throw new Error("no list in the answer");
+                return games;
+            } catch (e) {
+                if (from > 0 && isRefusal(e)) return "limit" as const;
+                if (attempt >= PAGE_TRIES || !active()) throw e;
+                await pause();
             }
-            // The end, or a client that serves the same page again
-            if (!fresh.length || ids.some((id) => known.has(id))) return;
+        }
+    }
+
+    /**
+     * Reads the list from the latest game back to the first one already
+     * known, or to its end while older ones may be missing. A page that fails
+     * leaves the history marked as incomplete: the next sync reads it all.
+     */
+    async function readList(puuid: string, active: () => boolean) {
+        const { complete, completeAt = 0 } = history();
+        const full =
+            !complete ||
+            now() - completeAt > FULL_EVERY_MS ||
+            (complete === "limit" && !probed.has(puuid));
+        const known = new Set(full ? [] : history().games.map((g) => g.gameId));
+        const seen = new Set<number>();
+        const finish = (end: HistoryEnd) => {
+            probed.add(puuid);
+            update(puuid, (h) => ({ ...h, complete: end, completeAt: now() }));
+        };
+
+        for (let from = 0; from < MAX_HISTORY_GAMES;) {
+            const games = await readPage(puuid, from, active);
+            if (!active()) return;
+            if (games === "limit") return finish("limit");
+            const ids = games.flatMap((g) => g.gameId ?? []);
+            // The end, or a client that serves the same page again. Nothing
+            // at all may only be a client that is still loading
+            if (ids.every((id) => seen.has(id))) {
+                if (seen.size) finish("end");
+                return;
+            }
+            const found: HistoryGame[] = [];
+            const skipped: PersonalHistory["skipped"] = {};
+            for (const listed of games) {
+                const game = readHistoryGame(listed, puuid);
+                if (typeof game !== "string") found.push(game);
+                else if (listed.gameId) skipped[listed.gameId] = game;
+            }
+            const joined = ids.some((id) => known.has(id));
+            update(puuid, (h) => ({
+                ...h,
+                games: mergeHistory(h.games, found),
+                skipped: { ...h.skipped, ...skipped },
+                // Until the games in between are read too
+                complete: joined ? complete : undefined,
+                completeAt: joined ? completeAt : undefined,
+            }));
+            if (joined) return;
             for (const id of ids) seen.add(id);
             from += games.length;
         }
+        finish("end");
     }
 
     async function readMastery(puuid: string, active: () => boolean) {
@@ -96,9 +158,12 @@ export function createHistorySync(options: {
     }
 
     async function readRoles(puuid: string, active: () => boolean) {
-        const waiting = history().games.filter(
-            (g) => !g.roleRead && !failed.has(g.gameId),
-        );
+        const fails = (g: HistoryGame) => failed.get(g.gameId) ?? 0;
+        const waiting = history()
+            .games.filter(
+                (g) => !g.roleRead && now() - (g.triedAt ?? 0) >= ROLE_RETRY_MS,
+            )
+            .sort((a, b) => fails(a) - fails(b));
         let read: HistoryGame[] = [];
         const save = () => {
             if (!read.length) return;
@@ -114,18 +179,25 @@ export function createHistorySync(options: {
             if (!active()) break;
             try {
                 const game = await client.game(known.gameId);
-                const timeline = await client.timeline(known.gameId);
+                const timeline = game && (await client.timeline(known.gameId));
                 failures = 0;
                 if (game && awaitsTimeline(game, timeline)) continue;
+                const role = game
+                    ? readHistoryRole(game, timeline ?? undefined, puuid)
+                    : undefined;
+                // A game or a timeline missing now may be there next time;
+                // both there and still no role, there will never be one
+                const tries = (known.tries ?? 0) + 1;
+                const told = !!game && !!timeline?.frames?.length;
                 read.push({
                     ...known,
-                    role: game
-                        ? readHistoryRole(game, timeline ?? undefined, puuid)
-                        : undefined,
-                    roleRead: true,
+                    role,
+                    roleRead: role !== undefined || told || tries >= ROLE_TRIES,
+                    tries,
+                    triedAt: now(),
                 });
             } catch {
-                failed.add(known.gameId);
+                failed.set(known.gameId, fails(known) + 1);
                 // In a row, it is the client that is gone
                 if (++failures >= 3) break;
             }
@@ -133,6 +205,7 @@ export function createHistorySync(options: {
             await pause();
         }
         save();
+        if (failures >= 3) throw new Error("no full game could be read");
     }
 
     return async (
@@ -142,10 +215,16 @@ export function createHistorySync(options: {
         /** In the menu too: full games are not read during a draft. */
         idle: () => boolean,
     ) => {
-        await readList(puuid, active);
-        if (active()) await readMastery(puuid, active);
-        if (!active()) return;
-        update(puuid, (h) => ({ ...h, syncedAt: Date.now() }));
-        await readRoles(puuid, () => active() && idle());
+        // What one part misses does not keep the others from being read
+        const errors: unknown[] = [];
+        const part = async (read: () => Promise<unknown>) => {
+            if (active()) await read().catch((e) => errors.push(e));
+        };
+        await part(() => readList(puuid, active));
+        await part(() => readMastery(puuid, active));
+        if (active() && !errors.length)
+            update(puuid, (h) => ({ ...h, syncedAt: now() }));
+        await part(() => readRoles(puuid, () => active() && idle()));
+        if (errors.length) throw errors[0];
     };
 }

@@ -1,7 +1,5 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import {
-    knownChampions,
     PlanPick,
     planPool,
     PoolComparison,
@@ -11,11 +9,12 @@ import { displayNameByRole, Role, ROLES } from "@draftgap/core/src/models/Role";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { useDraft } from "../../../contexts/DraftContext";
 import { useDraftFilters } from "../../../contexts/DraftFiltersContext";
-import { useDuo } from "../../../contexts/DuoContext";
+import { useOwnDuo } from "../../../hooks/useOwnDuo";
 import { useFocus } from "../../../contexts/FocusContext";
 import { usePersonal } from "../../../contexts/PersonalContext";
 import { useUser } from "../../../contexts/UserContext";
-import { asRecord, readStored, writeStored } from "../../../utils/storage";
+import { NO_WISHES, RoleWishes, WISH_SIZES } from "../../../utils/poolWishes";
+import { championsPlayed } from "../../../utils/championsPlayed";
 import { cn } from "../../../utils/style";
 import { Button } from "../../common/Button";
 import { ButtonGroup } from "../../common/ButtonGroup";
@@ -26,33 +25,7 @@ import { percent, signedPoints } from "../duo/format";
 import { ChampionPools } from "./ChampionPools";
 import { FocusBlock, Muted, useChampionName } from "./FocusGameSection";
 
-const POOL_PLAN_KEY = "draftgap-pool-plan";
-const SIZES = [3, 4, 5].map((value) => ({ value, label: String(value) }));
-
-type Wishes = { size: number; keep: string[]; exclude: string[] };
-const NO_WISHES: Wishes = { size: 3, keep: [], exclude: [] };
-
-function readWishes() {
-    return readStored<Record<string, Wishes>>(
-        POOL_PLAN_KEY,
-        (value) =>
-            Object.fromEntries(
-                Object.entries(asRecord<Partial<Wishes>>(value)).map(
-                    ([role, { size, keep, exclude }]) => [
-                        role,
-                        {
-                            size: SIZES.some((s) => s.value === size)
-                                ? size!
-                                : NO_WISHES.size,
-                            keep: Array.isArray(keep) ? keep : [],
-                            exclude: Array.isArray(exclude) ? exclude : [],
-                        },
-                    ],
-                ),
-            ),
-        () => ({}),
-    );
-}
+const SIZES = WISH_SIZES.map((value) => ({ value, label: String(value) }));
 
 /**
  * The champions you chose to play in a role, and which three to five the
@@ -61,7 +34,7 @@ function readWishes() {
 export function FocusPoolPlan() {
     const { config } = useUser();
     const { myRole } = useDraftFilters();
-    const duo = useDuo();
+    const duo = useOwnDuo();
     const [open, setOpen] = createSignal(false);
     const [chosenRole, setChosenRole] = createSignal<Role>();
     const role = () =>
@@ -126,17 +99,18 @@ function Planner(props: { role: Role }) {
     const personal = usePersonal();
     const { ownedChampions } = useDraft();
     const { gameLog } = useFocus();
-    const duo = useDuo();
+    const duo = useOwnDuo();
     const data = usePoolData();
     const name = useChampionName();
 
     const role = () => props.role;
 
-    const [saved, setSaved] = createStore(readWishes());
-    createEffect(() => void writeStored(POOL_PLAN_KEY, saved));
-    const wishes = () => saved[role()] ?? NO_WISHES;
-    const change = (next: Partial<Wishes>) =>
-        setSaved(String(role()), { ...wishes(), ...next });
+    const wishes = () => personal.wishes()[role()] ?? NO_WISHES;
+    const change = (next: Partial<RoleWishes>) =>
+        personal.changeWishes((all) => ({
+            ...all,
+            [role()]: { ...wishes(), ...next },
+        }));
 
     const without = (keys: string[], key: string) =>
         keys.filter((k) => k !== key);
@@ -156,20 +130,9 @@ function Planner(props: { role: Role }) {
             exclude: [...without(wishes().exclude, key), key],
         });
 
-    const known = createMemo(() => {
-        const inRole = [
-            ...Object.values(gameLog()).filter((g) => g.role === role()),
-            ...personal.history().games.filter((g) => g.role === role()),
-            // Games of the duo are played in the duo's roles
-            ...(duo.setup()?.myRole === role()
-                ? duo.allGames().map((g) => ({
-                      gameId: g.gameId,
-                      championKey: g.me.championKey,
-                  }))
-                : []),
-        ];
-        return knownChampions(inRole, {}, personal.history().mastery);
-    });
+    const known = createMemo(() =>
+        championsPlayed(role(), gameLog(), personal.history(), duo),
+    );
 
     const plan = createMemo(() => {
         const d = data();

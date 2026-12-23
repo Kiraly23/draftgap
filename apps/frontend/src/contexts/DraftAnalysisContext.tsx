@@ -1,3 +1,4 @@
+import { personalInputs } from "@draftgap/core/src/draft/advice";
 import {
     JSXElement,
     batch,
@@ -85,7 +86,8 @@ export function createDraftAnalysisContext() {
         // Measured on the dataset when it was published; falls back to the
         // client's reference values on datasets that predate this.
         priorGames: dataset30Days()?.priorGames,
-        personalStats: config.adviceMode === "optimal" ? undefined : stats(),
+        personalStats: personalInputs(config.adviceMode, stats(), undefined)
+            .personalStats,
     });
 
     // Flex picks leave the role assignment ambiguous, so the analysis averages

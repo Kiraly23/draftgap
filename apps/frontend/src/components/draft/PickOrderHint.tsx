@@ -11,7 +11,7 @@ import { useDataset } from "../../contexts/DatasetContext";
 import { useDraft } from "../../contexts/DraftContext";
 import { useDraftAnalysis } from "../../contexts/DraftAnalysisContext";
 import { useDraftFilters } from "../../contexts/DraftFiltersContext";
-import { useDuo } from "../../contexts/DuoContext";
+import { useOwnDuo } from "../../hooks/useOwnDuo";
 import { useUser } from "../../contexts/UserContext";
 import { championName } from "../../utils/i18n";
 import { tooltip } from "../../directives/tooltip";
@@ -43,7 +43,7 @@ export function PickOrderHint() {
         useDraftAnalysis();
     const { myRole: roleInDraft } = useDraftFilters();
     const { config } = useUser();
-    const duo = useDuo();
+    const duo = useOwnDuo();
 
     const allyComp = () => allyWeightedComps().at(0)?.comp ?? new Map();
     const enemyComp = () => opponentWeightedComps().at(0)?.comp ?? new Map();

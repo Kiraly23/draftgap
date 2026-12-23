@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Role } from "../models/Role";
 import {
     assignPositions,
+    certainRole,
     LcuGame,
     LcuParticipant,
     LcuTimeline,
@@ -378,5 +379,70 @@ describe("parseFocusGame in the bottom lane", () => {
 
         expect(parsed.laneMateKey).toBeUndefined();
         expect(parsed.partnerKey).toBeUndefined();
+    });
+});
+
+describe("certainRole", () => {
+    const roles = (game: LcuGame, timeline?: LcuTimeline) =>
+        SEATS.map((seat) => certainRole(game, timeline, seat.id));
+    const only = (role: Role) => SEATS.map((s) => (s.role === role ? role : undefined));
+    /** The timeline with each player's frames changed. */
+    const altered = (
+        change: (frame: any, minute: number, id: number) => object | undefined,
+    ): LcuTimeline => ({
+        frames: createTimeline().frames!.map((f, minute) => ({
+            ...f,
+            participantFrames: Object.fromEntries(
+                Object.entries(f.participantFrames!).flatMap(([id, frame]) => {
+                    const next = change(frame, minute, Number(id));
+                    return next ? [[id, next]] : [];
+                }),
+            ),
+        })),
+    });
+
+    it("reads the ten roles from the map, against the client's labels", () => {
+        expect(roles(createGame(), createTimeline())).toEqual(SEATS.map((s) => s.role));
+    });
+
+    it("only knows the jungler without a usable timeline", () => {
+        for (const timeline of [
+            undefined,
+            {},
+            { frames: [] },
+            // A game cut before the second minute
+            { frames: createTimeline().frames!.slice(0, 2) },
+            // Frames that say nothing of the players
+            { frames: createTimeline().frames!.map(({ timestamp }) => ({ timestamp })) },
+            altered((f) => ({ ...f, position: undefined })),
+            altered((f) => ({ ...f, position: { x: 5000 } })),
+        ])
+            expect(roles(createGame(), timeline)).toEqual(only(Role.Jungle));
+    });
+
+    it("says nothing of a team with a hole in it", () => {
+        const holed = altered((f, _, id) => (id === 3 ? { ...f, position: undefined } : f));
+        expect(roles(createGame(), holed).slice(0, 5))
+            .toEqual([undefined, Role.Jungle, undefined, undefined, undefined]);
+        // The other team is all there
+        expect(roles(createGame(), holed).slice(5)).toEqual(SEATS.slice(5).map((s) => s.role));
+        const brief = altered((f, minute) => (minute > 3 ? undefined : f));
+        expect(roles(createGame(), brief)).toEqual(only(Role.Jungle));
+    });
+
+    it("does not tell apart two players the map does not", () => {
+        const swapping = altered((f, _, id) =>
+            id === 1 || id === 3 ? { ...f, position: { x: 4000, y: 7000 } } : f);
+        expect(roles(createGame(), swapping).slice(0, 5))
+            .toEqual([undefined, Role.Jungle, undefined, Role.Bottom, Role.Support]);
+        const sharing = altered((f) => ({ ...f, minionsKilled: 40 }));
+        expect(roles(createGame(), sharing).slice(0, 5))
+            .toEqual([Role.Top, Role.Jungle, Role.Middle, undefined, undefined]);
+    });
+
+    it("trusts Smite only when one player of the team has it", () => {
+        const two = createGame();
+        two.participants![0].spell1Id = SMITE;
+        expect(roles(two, createTimeline()).slice(0, 5)).toEqual(Array(5).fill(undefined));
     });
 });
