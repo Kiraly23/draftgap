@@ -4,6 +4,7 @@ import {
     PoolPick,
     suggestBans,
 } from "@draftgap/core/src/draft/bans";
+import { protectiveBans } from "@draftgap/core/src/draft/protect";
 import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
 import { ratingToWinrate } from "@draftgap/core/src/rating/ratings";
 import { useDataset } from "../../contexts/DatasetContext";
@@ -15,8 +16,10 @@ import {
     roleFromPosition,
     useLolClient,
 } from "../../contexts/LolClientContext";
+import { usePersonal } from "../../contexts/PersonalContext";
 import { useOwnDuo } from "../../hooks/useOwnDuo";
 import { useUser } from "../../contexts/UserContext";
+import { banPool, keptFromBans } from "../../utils/banPool";
 import { championName } from "../../utils/i18n";
 import { ChampionIcon } from "../icons/ChampionIcon";
 import { LolChampSelectChampSelectPlayerSelection } from "../../types/Lcu";
@@ -39,7 +42,10 @@ const percent = (share: number) =>
  * The bans worth the most while bans are open: in champion select until the
  * last one is made, and outside it on an empty draft.
  */
-export function BanSuggestions() {
+export function BanSuggestions(props: {
+    /** The pick advised to you: what to protect until you state one. */
+    planned?: string;
+}) {
     const { isLoaded, dataset, dataset30Days } = useDataset();
     const { allyTeam, opponentTeam, bans } = useDraft();
     const { allyWeightedComps, opponentWeightedComps, draftAnalysisConfig } =
@@ -47,6 +53,7 @@ export function BanSuggestions() {
     const { myRole: roleInDraft } = useDraftFilters();
     const { clientState, champSelectSession } = useLolClient();
     const { config, favouritePicks } = useUser();
+    const personal = usePersonal();
     const duo = useOwnDuo();
     /** The role you play in this draft: your position, the duo's, else yours. */
     const myRole = () => roleInDraft(duo.setup()?.myRole);
@@ -119,43 +126,30 @@ export function BanSuggestions() {
         { equals: samePick },
     );
 
-    /**
-     * What you may play in your role: your stated pick when there is one,
-     * else the champions played in duo, focused and marked as favourites.
-     */
-    const pool = createMemo((): PoolPick[] => {
-        const own = ownPick();
-        if (own) return [own];
-
-        const role = myRole();
-        const weights = new Map<string, number>();
-        const add = (championKey: string, pickRole: Role | undefined) => {
-            if (pickRole !== role) return;
-            if (!dataset()?.championData[championKey]) return;
-            weights.set(championKey, (weights.get(championKey) ?? 0) + 1);
-        };
-        for (const game of duo.allGames()) {
-            add(
-                game.me.championKey,
-                duo.analyses()[game.gameId]?.me.role ?? duo.setup()?.myRole,
-            );
-        }
-        for (const focus of [
-            ...Object.values(config.focusHistory ?? {}),
-            ...(config.focus ? [config.focus] : []),
-        ]) {
-            add(focus.championKey, focus.role);
-        }
-        for (const favourite of favouritePicks()) {
-            const [championKey, pickRole] = favourite.split(":");
-            add(championKey, Number(pickRole) as Role);
-        }
-        return [...weights].map(([championKey, weight]) => ({
-            championKey,
-            role,
-            weight,
-        }));
-    });
+    /** The pool you use in your role, whatever you have stated. */
+    const chosen = () => personal.poolIn(myRole())?.champions ?? [];
+    const pool = createMemo((): PoolPick[] =>
+        banPool({
+            role: myRole(),
+            stated: ownPick(),
+            chosen: chosen(),
+            seen: [
+                ...duo.allGames().map((game) => ({
+                    championKey: game.me.championKey,
+                    role:
+                        duo.analyses()[game.gameId]?.me.role ??
+                        duo.setup()?.myRole,
+                })),
+                ...Object.values(config.focusHistory ?? {}),
+                ...(config.focus ? [config.focus] : []),
+                ...[...favouritePicks()].map((favourite) => {
+                    const [championKey, role] = favourite.split(":");
+                    return { championKey, role: Number(role) as Role };
+                }),
+            ],
+            known: (key) => !!dataset()?.championData[key],
+        }),
+    );
 
     /**
      * What your duo partner may play in their role: their stated pick, else
@@ -185,6 +179,15 @@ export function BanSuggestions() {
         }));
     });
 
+    /** Champions of your side, never proposed as a ban. */
+    const kept = createMemo(() =>
+        keptFromBans({
+            pools: [pool(), partnerPool()],
+            chosen: chosen(),
+            wanted: [props.planned, ...allyTeam.map((p) => p.hoverKey)],
+        }),
+    );
+
     const suggestions = createMemo(() => {
         if (!isLoaded() || !banPhase()) return [];
         const unavailable = [
@@ -205,9 +208,29 @@ export function BanSuggestions() {
             {
                 pool: [...pool(), ...partnerPool()],
                 unavailable,
+                keep: kept(),
                 heldRoles: held,
             },
         ).slice(0, SHOWN);
+    });
+
+    /** The pick to protect, and the bans that do it best. */
+    const protection = createMemo(() => {
+        if (!isLoaded() || !banPhase()) return;
+        const own = ownPick();
+        const championKey = own?.championKey ?? props.planned;
+        if (!championKey || bans.includes(championKey)) return;
+        const found = protectiveBans(
+            dataset30Days()!,
+            championKey,
+            own?.role ?? myRole(),
+            allyWeightedComps(),
+            opponentWeightedComps(),
+            draftAnalysisConfig(),
+            bans,
+            kept(),
+        );
+        return found.length ? { championKey, bans: found } : undefined;
     });
 
     const name = (championKey: string) =>
@@ -250,7 +273,7 @@ export function BanSuggestions() {
         <Show when={suggestions().length}>
             <div class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-line bg-surface px-3 py-2">
                 <span class="text-[12px] font-medium text-ink-3">
-                    Bans conseillés
+                    Bans utiles à l'équipe
                 </span>
                 <For each={suggestions()}>
                     {(ban) => <BanChip ban={ban} name={name} />}
@@ -286,6 +309,49 @@ export function BanSuggestions() {
                     {against()}
                     {tied() ? " · à égalité" : ""} ⓘ
                 </span>
+                <Show when={protection()}>
+                    {(found) => (
+                        <div class="flex w-full flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-2">
+                            <span class="text-[12px] font-medium text-ink-3">
+                                Pour protéger {name(found().championKey)}
+                            </span>
+                            <For each={found().bans}>
+                                {(ban) => (
+                                    <div class="flex items-center gap-2">
+                                        <ChampionIcon
+                                            championKey={ban.championKey}
+                                            size={28}
+                                        />
+                                        <div class="flex flex-col leading-tight">
+                                            <span class="text-[13px] font-medium text-ink">
+                                                {name(ban.championKey)}
+                                            </span>
+                                            <span class="text-[12px] tabular-nums text-ink-2">
+                                                {points(ban.saved)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                )}
+                            </For>
+                            <span
+                                class="ml-auto cursor-help text-[12px] text-ink-3"
+                                // @ts-ignore
+                                use:tooltip={{
+                                    content: (
+                                        <span>
+                                            Ce que ton pick gagne en moyenne sur
+                                            sa voie si ce contre est banni, selon
+                                            ses chances d'être choisi. Le reste de
+                                            l'équipe ne compte pas ici.
+                                        </span>
+                                    ),
+                                }}
+                            >
+                                gain moyen ⓘ
+                            </span>
+                        </div>
+                    )}
+                </Show>
             </div>
         </Show>
     );
