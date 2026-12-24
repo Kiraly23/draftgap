@@ -1,0 +1,160 @@
+import { describe, expect, test } from "bun:test";
+import { defaultChampionRoleData } from "../models/dataset/ChampionRoleData";
+import type { Dataset } from "../models/dataset/Dataset";
+import { ROLES } from "../models/Role";
+import type { AnalyzeDraftConfig } from "./analysis";
+import { facing, fallbacks, type Outcome } from "./fallbacks";
+import { protectiveBans } from "./protect";
+import type { Suggestion } from "./suggestions";
+
+const config: AnalyzeDraftConfig = {
+    ignoreChampionWinrates: false,
+    riskLevel: "medium",
+    minGames: 0,
+};
+/** `a` wins this often against `b`, 50 % when absent. */
+function world(
+    winrates: Record<string, Record<string, number>>,
+    games: Record<string, number> = {},
+): Dataset {
+    const keys = ["plan", "other", "hard", "soft", "rare", "even"];
+    const winrate = (a: string, b: string) =>
+        winrates[a]?.[b] ?? 1 - (winrates[b]?.[a] ?? 0.5);
+    const stats = (key: string) => {
+        const played = games[key] ?? 20_000;
+        const data = { ...defaultChampionRoleData(), games: played, wins: played / 2 };
+        for (const other of keys)
+            if (other !== key)
+                for (const enemy of ROLES)
+                    data.matchup[enemy][other] = {
+                        championKey: other,
+                        games: 50_000,
+                        wins: 50_000 * winrate(key, other),
+                    };
+        return data;
+    };
+    return {
+        version: "test",
+        date: "",
+        championData: Object.fromEntries(
+            keys.map((key) => [
+                key,
+                {
+                    key, id: key, name: key, i18n: {},
+                    statsByRole: Object.fromEntries(
+                        ROLES.map((role) => [role, stats(key)]),
+                    ),
+                },
+            ]),
+        ),
+    } as unknown as Dataset;
+}
+const data = world(
+    { plan: { hard: 0.4, soft: 0.47, rare: 0.35 } },
+    { rare: 200 },
+);
+const names = (bans: { championKey: string }[]) => bans.map((b) => b.championKey);
+
+describe("bans qui protègent un pick", () => {
+    test("le contre probable passe avant le contre rare, même plus dur", () => {
+        const bans = protectiveBans(data, "plan", 0, [], [], config);
+        expect(names(bans)).toEqual(["hard", "soft", "rare"].filter((k) =>
+            names(bans).includes(k)));
+        expect(bans[0].championKey).toBe("hard");
+        expect(bans[0].saved).toBeGreaterThan(0);
+        expect(bans[0].saved).toBeGreaterThan(
+            bans.find((b) => b.championKey === "rare")?.saved ?? 0,
+        );
+    });
+    test("ni un champion déjà banni, ni un de ton camp", () => {
+        expect(
+            names(protectiveBans(data, "plan", 0, [], [], config, ["hard"])),
+        ).not.toContain("hard");
+        expect(
+            names(
+                protectiveBans(
+                    data, "plan", 0, [], [], config, [], new Set(["hard"]),
+                ),
+            ),
+        ).not.toContain("hard");
+    });
+    test("rien à protéger quand l'adversaire a déjà choisi, ou sans contre", () => {
+        const picked = [{ comp: new Map([[0 as const, "even"]]), probability: 1 }];
+        expect(protectiveBans(data, "plan", 0, [], picked, config)).toEqual([]);
+        expect(protectiveBans(world({}), "plan", 0, [], [], config)).toEqual([]);
+    });
+});
+
+const row = (championKey: string, winrate = 0.5) =>
+    ({
+        championKey,
+        role: 0,
+        draftResult: { totalRating: 0, ratingStdError: 1, winrate },
+        effects: [{ scenario: 0, weight: 1, rating: 0, variance: 1 }],
+    }) as unknown as Suggestion;
+const outcome = (key: string, tied: string[] = []): Outcome => ({
+    pick: {
+        suggestion: row(key),
+        reason: "best",
+        contenderCount: 1 + tied.length,
+    },
+    tied: new Set([key, ...tied].map((k) => `${k}:0`)),
+    outside: false,
+});
+
+describe("plans B", () => {
+    test("un contre révélé change les scores par son seul matchup", () => {
+        const rows = facing(
+            [row("plan"), row("other"), row("hard")],
+            data,
+            { championKey: "hard", role: 0 },
+            config,
+        );
+        expect(rows.map((r) => r.championKey)).toEqual(["plan", "other"]);
+        const [plan, other] = rows;
+        expect(plan.draftResult.totalRating).toBeLessThan(-20);
+        expect(plan.draftResult.winrate).toBeLessThan(0.48);
+        expect(other.draftResult.totalRating).toBeCloseTo(0, 5);
+        expect(plan.effects![0].rating).toBe(plan.draftResult.totalRating);
+        expect(plan.effects![0].variance).toBeGreaterThan(1);
+    });
+    const base = {
+        planned: "plan",
+        role: 0 as const,
+        counters: ["hard"],
+        gone: () => outcome("other"),
+        countered: () => outcome("other"),
+    };
+    test("un remplaçant par cas", () => {
+        expect(
+            fallbacks(base).map((f) => [f.when, f.championKey, f.instead]),
+        ).toEqual([
+            ["gone", "plan", "other"],
+            ["countered", "hard", "other"],
+        ]);
+    });
+    test("le plan reste s'il vaut encore le meilleur", () => {
+        const [, met] = fallbacks({
+            ...base,
+            countered: () => outcome("other", ["plan"]),
+        });
+        expect(met).toMatchObject({ instead: "plan", holds: true });
+    });
+    test("le remplaçant ne change pas sans raison", () => {
+        const before = fallbacks({ ...base, gone: () => outcome("even") });
+        const still = fallbacks({
+            ...base, before, gone: () => outcome("other", ["even"]),
+        });
+        expect(still[0].instead).toBe("even");
+        const worse = fallbacks({ ...base, before, gone: () => outcome("other") });
+        expect(worse[0].instead).toBe("other");
+    });
+    test("rien à dire quand rien n'est jouable ou que le rôle est inconnu", () => {
+        const empty: Outcome = { tied: new Set(), outside: false };
+        expect(
+            fallbacks({
+                ...base, gone: () => empty, countered: () => undefined,
+            }),
+        ).toEqual([]);
+    });
+});

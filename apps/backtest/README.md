@@ -170,3 +170,21 @@ champions dont le mot change, fenêtre du 23 décembre :
 Un ban peut aussi faire monter le mot : il laisse plus de place aux autres contres.
 
 L'exposition ne touche ni au score ni au classement.
+
+## Bans protecteurs
+
+`bun run apps/backtest/src/protect-measure.ts <ancien.json> <récent.json>` compare,
+pour chaque champion courant, le ban conseillé à d'autres façons de bannir. Gain
+moyen pour ce pick sur sa voie, en points de winrate estimés :
+
+| Rôle | Meilleur ban | Choisi sur l'autre fenêtre | Le plus joué | Au hasard | Même ban |
+|---|---|---|---|---|---|
+| Top | 0,20 | 0,18 | 0,00 | 0,00 | 69 % |
+| Jungle | 0,10 | 0,09 | −0,02 | 0,01 | 57 % |
+| Milieu | 0,16 | 0,16 | −0,02 | −0,01 | 77 % |
+| Tireur | 0,14 | 0,13 | 0,00 | 0,01 | 67 % |
+| Support | 0,15 | 0,12 | −0,02 | 0,01 | 51 % |
+
+Le gain est petit mais tient quand le ban est choisi sur l'autre fenêtre.
+**Exploratoire** : même recouvrement de 18 jours que plus haut. C'est une estimation
+par les matchups, pas un gain mesuré en partie.

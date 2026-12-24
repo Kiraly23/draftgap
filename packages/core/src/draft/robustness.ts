@@ -82,6 +82,8 @@ export function pickExposure(
     enemyComps: WeightedTeamComp[],
     config: AnalyzeDraftConfig,
     unavailable: Iterable<string> = [],
+    /** How many replies to fear are kept. */
+    limit = FEARED,
 ): Exposure | undefined {
     if (!fullDataset.championData[championKey]) return;
     const priors = resolvePriorGames(config);
@@ -172,7 +174,7 @@ export function pickExposure(
                 });
     }
     result.points = result.expected - result.adverse;
-    result.feared = byChampion(result.feared).slice(0, FEARED);
+    result.feared = byChampion(result.feared).slice(0, limit);
     return result;
 }
 

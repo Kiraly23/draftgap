@@ -13,6 +13,7 @@ import { useDraftRecords } from "../../contexts/DraftRecordsContext";
 import { useDraftView } from "../../contexts/DraftViewContext";
 import { rankedChoices } from "@draftgap/core/src/draft/choices";
 import { ChoiceComparison, ExpressChoices } from "./DraftChoices";
+import { Fallbacks } from "./Fallbacks";
 import { createComparison, type DraftMode } from "../../hooks/createComparison";
 import { playable, recommend } from "@draftgap/core/src/draft/recommendation";
 import { useAdvice } from "../../hooks/useAdvice";
@@ -905,7 +906,14 @@ export default function DraftTable() {
                                 rows={allySuggestions()} theory={theorySuggestions()}
                                 outside={advice().outside} />
                         </Show>
-                        <BanSuggestions />
+                        <BanSuggestions
+                            planned={forMe() ? recommendedPick()?.suggestion.championKey : undefined}
+                        />
+                        <Show when={forMe() && recommendedPick()?.suggestion}>
+                            {(planned) => (
+                                <Fallbacks planned={planned()} rows={allySuggestions()} />
+                            )}
+                        </Show>
                         <PickOrderHint />
                     </div>
                 </Show>

@@ -43,21 +43,30 @@ export function useAdvice() {
         (roleFilter() === undefined || roleFilter() === playerRole());
 
     /** `scored`: your team's rows, when they are already scored in this mode. */
-    function adviseIn(mode: AdviceMode, scored = suggestionsIn(mode)) {
+    function adviseIn(
+        mode: AdviceMode,
+        scored = suggestionsIn(mode),
+        /** The same question if the draft went on otherwise. */
+        change: {
+            without?: string[];
+            rows?: (rows: Suggestion[]) => Suggestion[];
+        } = {},
+    ) {
         const role = playerRole();
-        const rows = limit(scored, ownBox()).filter((s) => s.role === role);
+        const then = change.rows ?? ((rows: Suggestion[]) => rows);
+        const rows = limit(then(scored), ownBox()).filter((s) => s.role === role);
         const shown = new Set(rows.map((s) => s.championKey));
         return adviseMe({
             mode,
             rows,
-            theory: theorySuggestions().filter(
+            theory: then(theorySuggestions()).filter(
                 (s) => s.role === role && shown.has(s.championKey),
             ),
             pool: personal.poolIn(role),
             stats: personal.stats(),
             known: personal.knows(role),
             rules: {
-                bans: new Set(bans),
+                bans: new Set([...bans, ...(change.without ?? [])]),
                 owned: ownedChampions(),
                 playerRole: role,
                 favourite: isFavourite,
