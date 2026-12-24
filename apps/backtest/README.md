@@ -146,7 +146,7 @@ défavorable) tient d'une fenêtre à l'autre.
 
 **Exploratoire** : fenêtres du 11 et du 23 décembre 2026, 18 jours en commun sur
 30. Elles se ressemblent donc en partie parce qu'elles contiennent les mêmes
-parties. À refaire avec deux fenêtres séparées, possible à partir du 22 janvier
+parties. À refaire avec deux fenêtres séparées, possible à partir du 10 janvier
 2027. Un seul champion de jungle passe de « peu » à « très » exposé, aucun ailleurs.
 
 L'exposition ne touche ni au score ni au classement.
