@@ -36,6 +36,7 @@ import {
     laneBenchmarkFromDpm,
 } from "@draftgap/core/src/focus/dpm";
 import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
+import { usePersonal } from "./PersonalContext";
 import { useUser } from "./UserContext";
 import { useDataset } from "./DatasetContext";
 import {
@@ -48,7 +49,7 @@ import { useDraft } from "./DraftContext";
 import { getTeamComps } from "@draftgap/core/src/role/role-predictor";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
-import { asRecord, readStored, writeStored } from "../utils/storage";
+import { createFocusLog } from "../utils/focusLog";
 import {
     getCurrentSummoner,
     getDpmBuild,
@@ -57,7 +58,6 @@ import {
     getMatchTimeline,
 } from "../api/lcu-api";
 
-const FOCUS_GAMES_KEY = "draftgap-focus-games";
 const DPM_CACHE_PREFIX = "draftgap-dpm-";
 
 /** A patch still in progress gains games all day; a finished one never changes. */
@@ -80,30 +80,6 @@ const MIN_PATCH_GAMES = 5000;
  * without holding the first one up for long.
  */
 const REREADS_PER_SYNC = 30;
-
-/**
- * The focus games found so far, by game id.
- *
- * Only games that count are kept. A verdict that a game is not the focus —
- * another role, say — depends on how positions are read, and was wrong while
- * the client's own labels were trusted; kept on disk, it would never be
- * revisited. They are remembered for the session only.
- */
-type FocusGameLog = Record<string, FocusGame>;
-
-/** Earlier versions also stored rejected games, as null: drop them. */
-function readGameLog(): FocusGameLog {
-    return readStored<FocusGameLog>(
-        FOCUS_GAMES_KEY,
-        (value) =>
-            Object.fromEntries(
-                Object.entries(asRecord<FocusGame | null>(value)).filter(
-                    (entry): entry is [string, FocusGame] => entry[1] !== null,
-                ),
-            ),
-        () => ({}),
-    );
-}
 
 /** One entry per champion, rank and patch: the outdated ones only take room. */
 function dropOldBenchmarks() {
@@ -141,7 +117,8 @@ type BenchmarkSource = {
 };
 
 export function createFocusContext() {
-    const { config, setConfig } = useUser();
+    const { account, config, setConfig } = useUser();
+    const { history: ownHistory } = usePersonal();
     const { dataset, dataset30Days, isLoaded } = useDataset();
     const { clientState, champSelectSession, playedGame, awaitGame } =
         useLolClient();
@@ -150,9 +127,8 @@ export function createFocusContext() {
     const { allyTeam } = useDraft();
     const { isDesktop } = useMedia();
 
-    const [gameLog, setGameLog] = createSignal<FocusGameLog>(readGameLog());
+    const { gameLog, updateLog } = createFocusLog(account, ownHistory);
     dropOldBenchmarks();
-    createEffect(() => void writeStored(FOCUS_GAMES_KEY, gameLog()));
 
     const focusId = (focus: FocusChampion) =>
         `${focus.championKey}:${focus.role}`;
@@ -161,7 +137,7 @@ export function createFocusContext() {
     // so a sync does not fetch them again until the app restarts
     const rejected = new Map<string, Set<number>>();
     function rejectedFor(focus: FocusChampion) {
-        const id = focusId(focus);
+        const id = `${account()}:${focusId(focus)}`;
         const known = rejected.get(id) ?? new Set<number>();
         rejected.set(id, known);
         return known;
@@ -318,6 +294,7 @@ export function createFocusContext() {
 
     async function syncOnce() {
         const pool = focusPool();
+        const owner = account();
         if (!pool.length || !isDesktop) return;
 
         setSyncing(true);
@@ -327,6 +304,8 @@ export function createFocusContext() {
             if (!summoner?.puuid) {
                 throw new Error("Le client League n'est pas prêt.");
             }
+            // Another account just logged in: its own sync comes with it
+            if (summoner.puuid !== owner) return;
 
             const history = await getMatchHistory();
             const games = history?.games?.games ?? [];
@@ -385,7 +364,9 @@ export function createFocusContext() {
             }
 
             // The new games show now: reading old ones again takes a while
-            setGameLog({ ...log });
+            const save = () =>
+                updateLog((known) => ({ ...known, ...log }), owner);
+            save();
             if (failure) throw failure;
 
             const stale = Object.values(log)
@@ -415,7 +396,7 @@ export function createFocusContext() {
                 ) ?? { ...previous, version: FOCUS_GAME_VERSION };
             }
 
-            setGameLog(log);
+            save();
             setLastSync(Date.now());
         } catch (e) {
             setSyncError(e instanceof Error ? e.message : String(e));
@@ -432,6 +413,7 @@ export function createFocusContext() {
             () =>
                 [
                     clientState(),
+                    account(),
                     config.focus?.championKey,
                     config.focus?.role,
                     config.focus?.startedAt,

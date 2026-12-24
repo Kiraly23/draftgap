@@ -32,6 +32,8 @@ export type LcuParticipant = {
 export type LcuGame = {
     gameId?: number;
     gameCreation?: number;
+    /** "16.24.123.4567" */
+    gameVersion?: string;
     /** Seconds. */
     gameDuration?: number;
     queueId?: number;
@@ -182,6 +184,71 @@ function positionsFromMap(
         positions.set(support.id, Role.Support);
     }
     return positions;
+}
+
+/** Positions seen in minutes 2 to 10 below which a lane is not told. */
+const MIN_SEEN = 3;
+/** On the map's grid, 15,000 wide: closer than this, two lanes look alike. */
+const MIN_LANE_GAP = 1000;
+/** Creeps at 10 minutes that tell the carry from the support. */
+const MIN_CREEP_GAP = 10;
+
+/**
+ * One player's role, only when the game shows it: Smite when nobody else of
+ * the team has it, else the map. Unlike `assignPositions` it never guesses,
+ * neither from the client's labels nor from a map with holes: for records
+ * where a game left out costs less than one put in the wrong role.
+ */
+export function certainRole(
+    game: LcuGame,
+    timeline: LcuTimeline | undefined,
+    participantId: number,
+): Role | undefined {
+    const me = game.participants?.find(
+        (p) => p.participantId === participantId,
+    );
+    if (!me) return undefined;
+    const team = game.participants!.filter((p) => p.teamId === me.teamId);
+    // A list only shows the player it was asked for: no telling who else has
+    // Smite, so nothing is told before the full game
+    const smiters = team.filter(hasSmite);
+    if (team.length !== 5 || smiters.length !== 1) return undefined;
+    if (hasSmite(me)) return Role.Jungle;
+    if (!timeline) return undefined;
+
+    const frames = timeline.frames ?? [];
+    const early = frames.filter((f) => {
+        const minute = minuteOf(f.timestamp);
+        return minute >= 2 && minute <= 10;
+    });
+    const at10 = early.findLast((f) => minuteOf(f.timestamp) >= 8);
+    const laners: { id?: number; side: number; creeps?: number }[] = [];
+    for (const p of team) {
+        if (p === smiters[0]) continue;
+        const id = String(p.participantId);
+        const sides = early.flatMap((f) => {
+            const { x, y } = f.participantFrames?.[id]?.position ?? {};
+            return Number.isFinite(x) && Number.isFinite(y) ? [y! - x!] : [];
+        });
+        if (sides.length < MIN_SEEN) return undefined;
+        laners.push({
+            id: p.participantId,
+            side: sides.reduce((a, b) => a + b, 0) / sides.length,
+            creeps: at10?.participantFrames?.[id]?.minionsKilled,
+        });
+    }
+    laners.sort((a, b) => b.side - a.side);
+    const at = laners.findIndex((p) => p.id === participantId);
+    const apart = (i: number) =>
+        laners[i].side - laners[i + 1].side >= MIN_LANE_GAP;
+    if (at === 0) return apart(0) ? Role.Top : undefined;
+    if (!apart(1)) return undefined;
+    if (at === 1) return apart(0) ? Role.Middle : undefined;
+    const mine = laners[at].creeps;
+    const other = laners[at === 2 ? 3 : 2].creeps;
+    if (mine === undefined || other === undefined) return undefined;
+    if (Math.abs(mine - other) < MIN_CREEP_GAP) return undefined;
+    return mine > other ? Role.Bottom : Role.Support;
 }
 
 /**
@@ -352,7 +419,8 @@ export function reparseFocusGame(
 
     const parsed = focusGameOf(game, timeline, me, previous);
     // The champion read back is only trusted where it agrees on the lane
-    if (!parsed || parsed.opponentKey !== previous.opponentKey) return undefined;
+    if (!parsed || parsed.opponentKey !== previous.opponentKey)
+        return undefined;
     // A timeline the client failed to give back must not erase the lane read
     // from it before
     return {

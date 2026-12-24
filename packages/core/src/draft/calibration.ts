@@ -1,7 +1,7 @@
 import { LcuGame } from "../focus/lcu-games";
 import { RiskLevel } from "../risk/risk-level";
 import type { TermWeights } from "./analysis";
-import type { TieBreak } from "../models/user/Config";
+import type { AdviceMode, TieBreak } from "../models/user/Config";
 import type { PriorGames } from "../risk/risk-level";
 import type { Role } from "../models/Role";
 
@@ -14,6 +14,9 @@ export type PickSnapshot = {
     advised: string;
     candidates: string[];
     personal: boolean;
+    /** Absent from older records: the mode followed, and what the draft alone advised. */
+    mode?: AdviceMode;
+    optimal?: string;
     minGames: number;
     minPickrate: number;
     pickrateHalf: number;

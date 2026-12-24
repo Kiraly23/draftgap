@@ -6,16 +6,22 @@ import type { ChampionData } from "../models/dataset/ChampionData";
 import { analyzeDraft, analyzeDuo, analyzeMatchup, type AnalyzeDraftConfig } from "./analysis";
 import { getSuggestions, neutralConfig, type Suggestion } from "./suggestions";
 import { anticipateEnemyResponse } from "./anticipation";
-import { pairedGap, recommend, type PickRules } from "./recommendation";
-import { personalRatingAdjustment } from "./personal-stats";
+import { pairedGap, recommend, recommendFromPool, type PickRules } from "./recommendation";
+import type { PersonalStats } from "./personal-stats";
+import { winrateToRating } from "../rating/ratings";
 
 const config: AnalyzeDraftConfig = {
     riskLevel: "medium", minGames: 1000, ignoreChampionWinrates: false, pickrateHalf: 0.02,
 };
-const stats = {
-    overall: { games: 100, wins: 50 },
-    byChampionRole: { "B:0": { games: 20, wins: 12 } },
-    priorGames: 30,
+const stats: PersonalStats = {
+    edges: {
+        "B:0": {
+            rating: winrateToRating(0.54), noise: 5, ratingStdError: 15,
+            reliability: 0.3, games: 120, wins: 70, effectiveGames: 100,
+            expected: 0.5,
+        },
+    },
+    practice: {},
 };
 const rules: PickRules = {
     playerRole: Role.Top, bans: new Set(), objective: "learn",
@@ -144,9 +150,6 @@ describe("draft advice", () => {
 
     it("keeps boundary records finite and leaves the empty pair at zero", () => {
         for (const wins of [0, 1]) {
-            const total = { games: 1, wins };
-            const rec = { ...stats, overall: total, byChampionRole: { "B:0": total } };
-            expect(personalRatingAdjustment(rec, "B", 0).rating).toBe(0);
             const { data, add } = fixture();
             add("X", Role.Support, 1, wins);
             removeRankBias(data);
@@ -167,5 +170,20 @@ describe("draft advice", () => {
             .toBeCloseTo(0, 8);
         expect(analyzeMatchup(data, Role.Top, "D", Role.Top, "F", 590).rating)
             .toBeCloseTo(0, 8);
+    });
+
+    it("keeps to the pool, and says so when it has to leave it", () => {
+        const rows = top(fixture().data, { ...config, minGames: 0 });
+        const from = (pool: string[], bans: string[] = []) => {
+            const { pick, outside } = recommendFromPool(
+                rows, { ...rules, bans: new Set(bans) }, new Set(pool),
+            );
+            return [pick?.suggestion.championKey, outside];
+        };
+        expect(from(["B"])).toEqual(["B", false]);
+        expect(from(["B", "Z3"], ["B"])).toEqual(["Z3", false]);
+        expect(from(["B", "Z3"], ["B", "Z3"])).toEqual(["A", true]);
+        expect(from(["unknown"])).toEqual(["A", true]);
+        expect(from(["B"], rows.map((s) => s.championKey))).toEqual([undefined, false]);
     });
 });

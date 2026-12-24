@@ -112,3 +112,21 @@ export function recommend(rows: Suggestion[], rules: PickRules) {
         suggestion: strongest(contenders), reason: "solid", contenderCount,
     });
 }
+
+/**
+ * Advice kept to a pool. When none of it can be picked, the best of the other
+ * champions, told apart by `outside`.
+ */
+export function recommendFromPool(
+    rows: Suggestion[],
+    rules: PickRules,
+    pool: ReadonlySet<string>,
+) {
+    const advice = recommend(
+        rows.filter((s) => pool.has(s.championKey)),
+        rules,
+    );
+    if (advice.pick) return { ...advice, outside: false };
+    const other = recommend(rows, rules);
+    return { ...other, outside: !!other.pick };
+}

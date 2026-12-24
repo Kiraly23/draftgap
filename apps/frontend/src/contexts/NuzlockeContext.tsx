@@ -422,7 +422,8 @@ export function createNuzlockeContext() {
         return cell.puuid && followed()[cell.puuid] ? cell.puuid : undefined;
     }
 
-    /** The box the draft table is limited to for this slot, if any. */
+    /** The box the draft table is limited to for this slot, if any: yours
+     * when no team is given. */
     function boxFilterFor(
         team: "ally" | "opponent" | undefined,
         index: number,

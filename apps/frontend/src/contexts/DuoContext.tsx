@@ -34,11 +34,16 @@ import {
     GAME_ANALYSIS_VERSION,
     analyzeDuoGame,
 } from "@draftgap/core/src/duo/game-analysis";
-import { LcuGame, awaitsTimeline } from "@draftgap/core/src/focus/lcu-games";
+import {
+    LcuGame,
+    awaitsTimeline,
+    findMe,
+} from "@draftgap/core/src/focus/lcu-games";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useNuzlocke } from "./NuzlockeContext";
 import { useMedia } from "../hooks/useMedia";
 import { logError } from "../utils/log";
+import { isRunAccount } from "../utils/runAccount";
 import { asRecord, readStored, writeStored } from "../utils/storage";
 import { LolSummonerSummoner } from "../types/Lcu";
 import { isPresetPartner, RUSH_PRESET } from "./duoPreset";
@@ -557,7 +562,24 @@ export function createDuoContext() {
         setSyncError(undefined);
         try {
             const account = await myAccount();
-            if (current.me && current.me.puuid !== account.puuid) {
+            const history = (await getMatchHistory())?.games?.games ?? [];
+            // One set up before accounts were kept is this one's only if its
+            // games are in this account's history, on the same champions
+            const isMine = isRunAccount({
+                owner: current.me?.puuid,
+                puuid: account.puuid,
+                known: allGames().map((g) => ({
+                    gameId: g.gameId,
+                    championKey: g.me.championKey,
+                })),
+                history: history.flatMap((g) => {
+                    const championId = findMe(g, account.puuid)?.championId;
+                    return g.gameId && championId
+                        ? [{ gameId: g.gameId, championKey: String(championId) }]
+                        : [];
+                }),
+            });
+            if (!isMine) {
                 setOtherAccount(account);
                 return;
             }
@@ -578,7 +600,6 @@ export function createDuoContext() {
                 );
             }
             const me = account.puuid;
-            const history = (await getMatchHistory())?.games?.games ?? [];
             const known = new Set([
                 ...Object.keys(stored().games).map(Number),
                 ...stored().solo,

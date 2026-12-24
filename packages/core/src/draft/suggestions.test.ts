@@ -247,10 +247,7 @@ describe("draft choices", () => {
             {
                 ...baseConfig, playerRole: Role.Top,
                 weights: { champion: 0.8, duo: 0.35, matchup: 1.1 },
-                personalStats: {
-                    overall: { games: 100, wins: 50 }, priorGames: 30,
-                    byChampionRole: { "2:0": { games: 25, wins: 16 } },
-                },
+                personalStats: { edges: { "2:0": edge(12, 6) }, practice: {} },
             },
         ).filter((s) => s.role === Role.Top);
         const a = pool.find((s) => s.championKey === "2")!;
@@ -447,6 +444,11 @@ describe("getSuggestions", () => {
     });
 });
 
+const edge = (rating: number, noise: number) => ({
+    rating, noise, ratingStdError: 20, reliability: 0.3,
+    games: 100, wins: 55, effectiveGames: 90, expected: 0.5,
+});
+
 describe("personal stats", () => {
     const dataset = createSyntheticDataset(42);
     const dataset30Days = createSyntheticDataset(1337);
@@ -469,99 +471,70 @@ describe("personal stats", () => {
         ),
     );
 
-    it("does nothing without personal games on a champion", () => {
-        const ratings = withPersonal({
-            priorGames: 30,
-            overall: { games: 500, wins: 260 },
-            byChampionRole: {},
-        });
-        for (const [key, rating] of baseline) {
-            expect(ratings.get(key)!).toBeCloseTo(rating, 9);
+    const key = personalStatsKey("2", Role.Middle);
+
+    it("does nothing for a champion you never played", () => {
+        const ratings = withPersonal({ edges: {}, practice: {} });
+        for (const [other, rating] of baseline)
+            expect(ratings.get(other)!).toBeCloseTo(rating, 9);
+    });
+
+    it("moves only the champion you have an edge on, by that edge", () => {
+        for (const rating of [15, -15]) {
+            const ratings = withPersonal({
+                edges: { [key]: edge(rating, 5) },
+                practice: {},
+            });
+            for (const [other, before] of baseline)
+                expect(ratings.get(other)! - before).toBeCloseTo(
+                    other === key ? rating : 0,
+                    9,
+                );
         }
     });
 
-    it("does nothing when you have no overall record to compare against", () => {
-        const ratings = withPersonal({
-            priorGames: 30,
-            overall: { games: 0, wins: 0 },
-            byChampionRole: {
-                [personalStatsKey("2", Role.Middle)]: { games: 50, wins: 40 },
-            },
-        });
-        for (const [key, rating] of baseline) {
-            expect(ratings.get(key)!).toBeCloseTo(rating, 9);
-        }
-    });
-
-    it("raises a champion you beat your own baseline on", () => {
-        const key = personalStatsKey("2", Role.Middle);
-        const ratings = withPersonal({
-            priorGames: 10,
-            // 50% overall, 80% on this champion
-            overall: { games: 500, wins: 250 },
-            byChampionRole: { [key]: { games: 50, wins: 40 } },
-        });
-        expect(ratings.get(key)!).toBeGreaterThan(baseline.get(key)!);
-    });
-
-    it("lowers a champion you underperform your own baseline on", () => {
-        const key = personalStatsKey("2", Role.Middle);
-        const ratings = withPersonal({
-            priorGames: 10,
-            overall: { games: 500, wins: 250 },
-            byChampionRole: { [key]: { games: 50, wins: 10 } },
-        });
-        expect(ratings.get(key)!).toBeLessThan(baseline.get(key)!);
-    });
-
-    it("only moves the champion you have a record on", () => {
-        const key = personalStatsKey("2", Role.Middle);
-        const ratings = withPersonal({
-            priorGames: 10,
-            overall: { games: 500, wins: 250 },
-            byChampionRole: { [key]: { games: 50, wins: 40 } },
-        });
-        for (const [otherKey, rating] of baseline) {
-            if (otherKey === key) continue;
-            expect(ratings.get(otherKey)!).toBeCloseTo(rating, 9);
-        }
-    });
-
-    it("trusts a large personal sample more than a small one", () => {
-        const key = personalStatsKey("2", Role.Middle);
-        const overall = { games: 500, wins: 250 };
-        const few = withPersonal({
-            priorGames: 30,
-            overall,
-            byChampionRole: { [key]: { games: 5, wins: 4 } },
-        });
-        const many = withPersonal({
-            priorGames: 30,
-            overall,
-            byChampionRole: { [key]: { games: 200, wins: 160 } },
-        });
-        const baseRating = baseline.get(key)!;
-        expect(many.get(key)! - baseRating).toBeGreaterThan(
-            few.get(key)! - baseRating,
-        );
-    });
-
-    it("widens the uncertainty of a champion judged on few personal games", () => {
-        const key = personalStatsKey("2", Role.Middle);
+    it("carries the luck of your games into the uncertainty", () => {
         const errorFor = (personalStats?: PersonalStats) =>
             getSuggestions(dataset, dataset30Days, team, enemy, {
                 ...baseConfig,
                 personalStats,
             }).find((s) => `${s.championKey}:${s.role}` === key)!.draftResult
                 .ratingStdError;
-
         expect(
-            errorFor({
-                priorGames: 30,
-                overall: { games: 500, wins: 250 },
-                byChampionRole: { [key]: { games: 10, wins: 8 } },
-            }),
-        ).toBeGreaterThan(errorFor(undefined));
+            errorFor({ edges: { [key]: edge(0, 8) }, practice: {} }) ** 2 -
+                errorFor() ** 2,
+        ).toBeCloseTo(64, 6);
+    });
+
+    it("keeps more of a rare pick's strength the better you know it", () => {
+        const strength = (points: number, pickrateHalf: number) =>
+            getSuggestions(dataset, dataset30Days, team, enemy, {
+                ...baseConfig,
+                pickrateHalf,
+                personalStats: { edges: {}, practice: { [strong]: points } },
+            }).find((s) => `${s.championKey}:${s.role}` === strong)!
+                .effects![0].terms!.champion;
+        const strong = getSuggestions(dataset, dataset30Days, team, enemy, baseConfig)
+            .filter((s) => s.effects![0].terms!.champion > 1)
+            .map((s) => `${s.championKey}:${s.role}`)[0];
+        const full = strength(0, 0);
+        const none = strength(0, 10);
+        expect(none).toBeLessThan(full);
+        expect(strength(5_000, 10)).toBeCloseTo((full + none) / 2, 9);
+        expect(strength(10_000, 10)).toBeCloseTo(full, 9);
+        expect(strength(900_000, 10)).toBeCloseTo(full, 9);
+    });
+
+    it("suggests a champion asked for however rarely it is played", () => {
+        const found = (config: object) =>
+            getSuggestions(dataset, dataset30Days, team, enemy, {
+                ...baseConfig,
+                minGames: Infinity,
+                ...config,
+            }).map((s) => `${s.championKey}:${s.role}`);
+        const alwaysSuggest = ["2"];
+        expect(found({ alwaysSuggest })).toEqual([]);
+        expect(found({ alwaysSuggest, playerRole: Role.Middle })).toEqual([key]);
     });
 });
 

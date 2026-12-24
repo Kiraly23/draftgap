@@ -18,7 +18,7 @@ import { ratingToWinrate } from "../rating/ratings";
 import { ratingErrorToWinrateError } from "../rating/uncertainty";
 import { getStats } from "./utils";
 import { WeightedTeamComp } from "./team-comp";
-import { personalRatingAdjustment } from "./personal-stats";
+import { personalRatingAdjustment, personalShare } from "./personal-stats";
 import { rolePickrates, transferableShare } from "./pickrate";
 
 /**
@@ -54,6 +54,7 @@ export const neutralConfig = (config: AnalyzeDraftConfig): AnalyzeDraftConfig =>
     personalStats: undefined,
     playerRole: undefined,
     pickrateHalf: 0,
+    alwaysSuggest: undefined,
 });
 
 export interface Suggestion {
@@ -104,24 +105,20 @@ export function getSuggestions(
             continue;
 
         for (const role of remainingRoles) {
-            if (
-                (getStats(synergyMatchupDataset, championKey, role).games /
-                    30) *
-                    7 <
-                config.minGames
-            )
-                continue;
-            if (minPickrate > 0 && pickrate(championKey, role) < minPickrate)
+            const { games } = getStats(synergyMatchupDataset, championKey, role);
+            const asked =
+                games > 0 &&
+                config.playerRole === role &&
+                config.alwaysSuggest?.includes(championKey);
+            if (!asked && (games / 30) * 7 < config.minGames) continue;
+            if (!asked && minPickrate > 0 && pickrate(championKey, role) < minPickrate)
                 continue;
 
             // Applied to the candidate only: this is the champion you would be
             // playing, unlike the rest of the draft.
             const local = config.playerRole === undefined || config.playerRole === role;
-            const personal = personalRatingAdjustment(
-                local ? config.personalStats : undefined,
-                championKey,
-                role,
-            );
+            const mine = local ? config.personalStats : undefined;
+            const personal = personalRatingAdjustment(mine, championKey, role);
 
             const championResult = !config.ignoreChampionWinrates
                 ? keepTransferable(
@@ -132,12 +129,18 @@ export function getSuggestions(
                           championKey,
                           priors.champion,
                       ),
-                      // Whoever of your team plays it is no more one of its
-                      // specialists than you: the enemy's side is scored with
-                      // neutralConfig, which turns this off
-                      transferableShare(
-                          pickrate(championKey, role),
-                          pickrateHalf,
+                      // Whoever of your team plays it is not one of its
+                      // specialists, unless you know it well yourself. The
+                      // enemy's side is scored with neutralConfig, which
+                      // turns this off
+                      personalShare(
+                          mine,
+                          championKey,
+                          role,
+                          transferableShare(
+                              pickrate(championKey, role),
+                              pickrateHalf,
+                          ),
                       ),
                   )
                 : undefined;

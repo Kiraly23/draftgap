@@ -39,6 +39,7 @@ import { useMedia } from "../hooks/useMedia";
 import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
 import { logError } from "../utils/log";
+import { measure } from "../utils/timings";
 import { startPolling } from "../utils/poll";
 import { createPatience } from "../utils/patience";
 import { createPlayedGameWatcher } from "../utils/playedGame";
@@ -145,7 +146,8 @@ export const createLolClientContext = () => {
         setBans,
         setOwnedChampions,
     } = useDraft();
-    const { isFavourite, setFavourite } = useUser();
+    const { account: shownAccount, setAccount, isFavourite, setFavourite } =
+        useUser();
     const { enterChampSelect, leaveChampSelect } = useDraftFilters();
 
     const [clientState, setClientState] = createSignal<ClientState>(
@@ -392,7 +394,10 @@ export const createLolClientContext = () => {
             return;
         }
 
+        const owner = shownAccount();
         createImportFavouritePicksToast(() => {
+            // The toast can outlive the account it was shown for
+            if (shownAccount() !== owner) return;
             for (const nonFavourite of nonFavouritePicks) {
                 setFavourite(nonFavourite.championKey, nonFavourite.role, true);
             }
@@ -423,8 +428,11 @@ export const createLolClientContext = () => {
         read: getCurrentSummoner,
         apply: (summoner) =>
             batch(() => {
-                if (summoner) setCurrentSummoner(summoner);
-                else setCurrentSummoner("puuid", "");
+                if (summoner) {
+                    setCurrentSummoner(summoner);
+                    // With it, so nothing is read under another's name
+                    setAccount(summoner.puuid);
+                } else setCurrentSummoner("puuid", "");
                 setHasCurrentSummoner(!!summoner);
             }),
     });
@@ -529,6 +537,13 @@ export const createLolClientContext = () => {
                     await account.enter(active);
                     if (!active()) return 0;
                 }
+                const start = performance.now();
+                const entering = clientState() !== ClientState.InChampSelect;
+                const picked = () =>
+                    [...allyTeam, ...opponentTeam]
+                        .map((p) => p.championKey)
+                        .join();
+                const [picks, banned] = [picked(), bans.join()];
                 batch(() => {
                     if (clientState() !== ClientState.InChampSelect) {
                         draftEntry++;
@@ -558,6 +573,9 @@ export const createLolClientContext = () => {
                     );
                     setClientState(ClientState.InChampSelect);
                 });
+                if (entering) measure("enter", start);
+                else if (picked() !== picks) measure("pick", start);
+                else if (bans.join() !== banned) measure("ban", start);
             }
             patience.succeeded();
             setClientError(undefined);

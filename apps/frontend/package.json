@@ -12,6 +12,7 @@
         "update-data": "bun run scripts/update-data.ts",
         "publish-tauri-update": "bun scripts/publish-tauri-update.ts",
         "tauri-dev": "tauri dev",
+        "tauri-test": "tauri build --no-bundle --config src-tauri/tauri.test.conf.json",
         "format": "bunx prettier . --write"
     },
     "dependencies": {

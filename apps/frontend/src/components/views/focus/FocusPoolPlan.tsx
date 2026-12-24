@@ -1,7 +1,5 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import {
-    knownChampions,
     PlanPick,
     planPool,
     PoolComparison,
@@ -11,10 +9,12 @@ import { displayNameByRole, Role, ROLES } from "@draftgap/core/src/models/Role";
 import { useDataset } from "../../../contexts/DatasetContext";
 import { useDraft } from "../../../contexts/DraftContext";
 import { useDraftFilters } from "../../../contexts/DraftFiltersContext";
-import { useDuo } from "../../../contexts/DuoContext";
+import { useOwnDuo } from "../../../hooks/useOwnDuo";
 import { useFocus } from "../../../contexts/FocusContext";
+import { usePersonal } from "../../../contexts/PersonalContext";
 import { useUser } from "../../../contexts/UserContext";
-import { asRecord, readStored, writeStored } from "../../../utils/storage";
+import { NO_WISHES, RoleWishes, WISH_SIZES } from "../../../utils/poolWishes";
+import { championsPlayed } from "../../../utils/championsPlayed";
 import { cn } from "../../../utils/style";
 import { Button } from "../../common/Button";
 import { ButtonGroup } from "../../common/ButtonGroup";
@@ -22,84 +22,95 @@ import { ChampionIcon } from "../../icons/ChampionIcon";
 import { RoleIcon } from "../../icons/roles/RoleIcon";
 import { usePoolData } from "../duo/parts";
 import { percent, signedPoints } from "../duo/format";
+import { ChampionPools } from "./ChampionPools";
 import { FocusBlock, Muted, useChampionName } from "./FocusGameSection";
 
-const POOL_PLAN_KEY = "draftgap-pool-plan";
-const SIZES = [3, 4, 5].map((value) => ({ value, label: String(value) }));
+const SIZES = WISH_SIZES.map((value) => ({ value, label: String(value) }));
 
-type Wishes = { size: number; keep: string[]; exclude: string[] };
-const NO_WISHES: Wishes = { size: 3, keep: [], exclude: [] };
-
-function readWishes() {
-    return readStored<Record<string, Wishes>>(
-        POOL_PLAN_KEY,
-        (value) =>
-            Object.fromEntries(
-                Object.entries(asRecord<Partial<Wishes>>(value)).map(
-                    ([role, { size, keep, exclude }]) => [
-                        role,
-                        {
-                            size: SIZES.some((s) => s.value === size)
-                                ? size!
-                                : NO_WISHES.size,
-                            keep: Array.isArray(keep) ? keep : [],
-                            exclude: Array.isArray(exclude) ? exclude : [],
-                        },
-                    ],
-                ),
-            ),
-        () => ({}),
-    );
-}
-
-/** Which three to five champions to practise, and what to play on a ban. */
+/**
+ * The champions you chose to play in a role, and which three to five the
+ * statistics would have you practise. The second never changes the first.
+ */
 export function FocusPoolPlan() {
-    const [open, setOpen] = createSignal(false);
-
-    return (
-        <FocusBlock title="Pool conseillé">
-            <Show
-                when={open()}
-                fallback={
-                    <div class="flex flex-wrap items-center gap-4 font-body">
-                        <Button
-                            variant="secondary"
-                            onClick={() => setOpen(true)}
-                        >
-                            Choisir mes champions à travailler
-                        </Button>
-                        <Muted>
-                            3 à 5 champions qui se complètent, et quoi jouer
-                            quand l'un d'eux est banni.
-                        </Muted>
-                    </div>
-                }
-            >
-                <Planner />
-            </Show>
-        </FocusBlock>
-    );
-}
-
-function Planner() {
-    const { dataset } = useDataset();
-    const { config, personalStats, championMastery } = useUser();
-    const { ownedChampions } = useDraft();
+    const { config } = useUser();
     const { myRole } = useDraftFilters();
-    const { gameLog } = useFocus();
-    const duo = useDuo();
-    const data = usePoolData();
-    const name = useChampionName();
-
+    const duo = useOwnDuo();
+    const [open, setOpen] = createSignal(false);
     const [chosenRole, setChosenRole] = createSignal<Role>();
     const role = () =>
         chosenRole() ?? config.focus?.role ?? myRole(duo.setup()?.myRole);
 
-    const [saved, setSaved] = createStore(readWishes());
-    createEffect(() => void writeStored(POOL_PLAN_KEY, saved));
-    const wishes = () => saved[role()] ?? NO_WISHES;
-    const change = (next: Partial<Wishes>) =>
-        setSaved(String(role()), { ...wishes(), ...next });
+    return (
+        <>
+            <FocusBlock title="Mes pools">
+                <div class="flex max-w-3xl flex-col gap-4 font-body">
+                    <div class="flex gap-1" role="group" aria-label="Rôle">
+                        <For each={ROLES}>
+                            {(r) => (
+                                <button
+                                    type="button"
+                                    title={displayNameByRole[r]}
+                                    aria-label={displayNameByRole[r]}
+                                    aria-pressed={role() === r}
+                                    onClick={() => setChosenRole(r)}
+                                    class={cn(
+                                        "rounded-md border p-1.5 transition",
+                                        role() === r
+                                            ? "border-neutral-300 bg-neutral-800"
+                                            : "border-neutral-700 opacity-60 hover:opacity-100",
+                                    )}
+                                >
+                                    <RoleIcon role={r} class="h-6" />
+                                </button>
+                            )}
+                        </For>
+                    </div>
+                    <ChampionPools role={role()} />
+                </div>
+            </FocusBlock>
+            <FocusBlock title="Pool conseillé">
+                <Show
+                    when={open()}
+                    fallback={
+                        <div class="flex flex-wrap items-center gap-4 font-body">
+                            <Button
+                                variant="secondary"
+                                onClick={() => setOpen(true)}
+                            >
+                                Choisir mes champions à travailler
+                            </Button>
+                            <Muted>
+                                3 à 5 champions qui se complètent, et quoi jouer
+                                quand l'un d'eux est banni.
+                            </Muted>
+                        </div>
+                    }
+                >
+                    <Planner role={role()} />
+                </Show>
+            </FocusBlock>
+        </>
+    );
+}
+
+function Planner(props: { role: Role }) {
+    const { dataset } = useDataset();
+    const { config } = useUser();
+    const personal = usePersonal();
+    const { ownedChampions } = useDraft();
+    const { gameLog } = useFocus();
+    const duo = useOwnDuo();
+    const data = usePoolData();
+    const name = useChampionName();
+
+    const role = () => props.role;
+
+    const wishes = () => personal.wishes()[role()] ?? NO_WISHES;
+    const change = (next: Partial<RoleWishes>) =>
+        personal.changeWishes((all) => ({
+            ...all,
+            [role()]: { ...wishes(), ...next },
+        }));
 
     const without = (keys: string[], key: string) =>
         keys.filter((k) => k !== key);
@@ -119,25 +130,9 @@ function Planner() {
             exclude: [...without(wishes().exclude, key), key],
         });
 
-    const known = createMemo(() => {
-        const inRole = [
-            ...Object.values(gameLog()).filter((g) => g.role === role()),
-            // Games of the duo are played in the duo's roles
-            ...(duo.setup()?.myRole === role()
-                ? duo.allGames().map((g) => ({
-                      gameId: g.gameId,
-                      championKey: g.me.championKey,
-                  }))
-                : []),
-        ];
-        const record = Object.fromEntries(
-            Object.entries(personalStats().byChampionRole)
-                .map(([id, stats]) => [id.split(":"), stats] as const)
-                .filter(([[, r]]) => r === String(role()))
-                .map(([[key], stats]) => [key, stats]),
-        );
-        return knownChampions(inRole, record, championMastery());
-    });
+    const known = createMemo(() =>
+        championsPlayed(role(), gameLog(), personal.history(), duo),
+    );
 
     const plan = createMemo(() => {
         const d = data();
@@ -188,27 +183,6 @@ function Planner() {
     return (
         <div class="flex max-w-3xl flex-col gap-4 font-body">
             <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-                <div class="flex gap-1" role="group" aria-label="Rôle">
-                    <For each={ROLES}>
-                        {(r) => (
-                            <button
-                                type="button"
-                                title={displayNameByRole[r]}
-                                aria-label={displayNameByRole[r]}
-                                aria-pressed={role() === r}
-                                onClick={() => setChosenRole(r)}
-                                class={cn(
-                                    "rounded-md border p-1.5 transition",
-                                    role() === r
-                                        ? "border-neutral-300 bg-neutral-800"
-                                        : "border-neutral-700 opacity-60 hover:opacity-100",
-                                )}
-                            >
-                                <RoleIcon role={r} class="h-6" />
-                            </button>
-                        )}
-                    </For>
-                </div>
                 <div class="flex items-center gap-2">
                     <span class="text-[13px] text-neutral-400">Champions</span>
                     <ButtonGroup
@@ -262,6 +236,10 @@ function Planner() {
                                 )}
                             </For>
                         </ul>
+                        <AcceptPlan
+                            role={role()}
+                            champions={plan().picks.map((p) => p.championKey)}
+                        />
                         <Show when={spare(plan().picks).length}>
                             <p class="text-[13px] text-neutral-300">
                                 {spare(plan().picks).map(name).join(" et ")}{" "}
@@ -318,6 +296,67 @@ function Planner() {
                 gain affiché est plutôt flatteur.
             </p>
         </div>
+    );
+}
+
+/** Makes the proposal yours, on your word only. */
+function AcceptPlan(props: { role: Role; champions: string[] }) {
+    const personal = usePersonal();
+    const [confirming, setConfirming] = createSignal(false);
+    const current = () => personal.poolIn(props.role);
+    const saved = () =>
+        personal
+            .poolsIn(props.role)
+            .find(
+                (pool) =>
+                    pool.champions.length === props.champions.length &&
+                    props.champions.every((key) =>
+                        pool.champions.includes(key),
+                    ),
+            );
+
+    return (
+        <Show
+            when={!saved()}
+            fallback={
+                <Muted>C'est déjà ton pool « {saved()?.name} ».</Muted>
+            }
+        >
+            <div class="flex flex-wrap items-center gap-2">
+                <Button
+                    variant="secondary"
+                    onClick={() =>
+                        personal.createPool(
+                            props.role,
+                            `Pool ${personal.poolsIn(props.role).length + 1}`,
+                            props.champions,
+                        )
+                    }
+                >
+                    Enregistrer comme nouveau pool
+                </Button>
+                <Show when={current()}>
+                    {(pool) => (
+                        <Button
+                            variant="secondary"
+                            onBlur={() => setConfirming(false)}
+                            onClick={() => {
+                                if (confirming()) {
+                                    personal.changePool(pool().id, {
+                                        champions: props.champions,
+                                    });
+                                }
+                                setConfirming(!confirming());
+                            }}
+                        >
+                            {confirming()
+                                ? "Confirmer le remplacement"
+                                : `Remplacer « ${pool().name} »`}
+                        </Button>
+                    )}
+                </Show>
+            </div>
+        </Show>
     );
 }
 

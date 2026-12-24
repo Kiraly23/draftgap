@@ -82,6 +82,8 @@ export interface AnalyzeDraftConfig {
     personalStats?: PersonalStats;
     /** In the live table only the local role receives player adjustments. */
     playerRole?: Role;
+    /** Champions suggested in `playerRole` however rarely they are played. */
+    alwaysSuggest?: string[];
 }
 
 export const resolveWeights = (config: AnalyzeDraftConfig): TermWeights => ({

@@ -1,0 +1,21 @@
+{
+    "productName": "DraftGap Test",
+    "mainBinaryName": "DraftGapTest",
+    "identifier": "com.draftgap.test",
+    "bundle": {
+        "active": false,
+        "externalBin": []
+    },
+    "app": {
+        "windows": [
+            {
+                "fullscreen": false,
+                "height": 850,
+                "resizable": true,
+                "title": "DraftGap Test (données séparées)",
+                "width": 1600,
+                "useHttpsScheme": true
+            }
+        ]
+    }
+}

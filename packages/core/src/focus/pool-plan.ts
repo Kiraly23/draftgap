@@ -73,7 +73,7 @@ export const UNAVAILABLE = 0.2;
  * the one where the champion plays most of its games: 16,000 points on
  * Katarina do not make a bottom laner.
  */
-function isMainRole(data: PoolData, role: Role, championKey: string) {
+export function isMainRole(data: PoolData, role: Role, championKey: string) {
     const stats = data.month.championData[championKey]?.statsByRole;
     if (!stats) return false;
     const total = ROLES.reduce<number>((sum, r) => sum + (stats[r]?.games ?? 0), 0);

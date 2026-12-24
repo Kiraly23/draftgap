@@ -11,6 +11,10 @@ import * as solid from "solid-js/dist/solid.js";
  */
 mock.module("solid-js", () => solid);
 
+// @ts-ignore -- same here
+const store = await import("solid-js/store/dist/store.js");
+mock.module("solid-js/store", () => store);
+
 // Run from the repository's root, Bun does not see this app's JSX settings
 // and asks for React's. Tests render nothing: the import only has to work.
 mock.module("react/jsx-dev-runtime", () => ({ jsxDEV: () => undefined }));
