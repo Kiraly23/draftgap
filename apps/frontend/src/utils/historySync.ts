@@ -1,8 +1,8 @@
 import {
+    addGames,
     HistoryEnd,
     HistoryGame,
     MAX_HISTORY_GAMES,
-    mergeHistory,
     PersonalHistory,
     readHistoryGame,
     readHistoryRole,
@@ -14,6 +14,8 @@ import {
 } from "@draftgap/core/src/focus/lcu-games";
 
 const PAGE = 200;
+/** Games listed, kept or not, past which a reading stops in any case. */
+const MAX_LISTED = 5 * MAX_HISTORY_GAMES;
 /** Times a page is asked for before leaving the rest to the next sync. */
 const PAGE_TRIES = 3;
 /** Roles read between two saves, so little is lost when a game starts. */
@@ -101,26 +103,49 @@ export function createHistorySync(options: {
         const { complete, completeAt = 0 } = history();
         const full =
             !complete ||
+            // Costs a page or two, and the client may have changed its mind
+            complete === "repeat" ||
             now() - completeAt > FULL_EVERY_MS ||
             (complete === "limit" && !probed.has(puuid));
-        const known = new Set(full ? [] : history().games.map((g) => g.gameId));
+        const known = new Set(
+            full
+                ? []
+                : [
+                      ...history().games.map((g) => g.gameId),
+                      ...Object.keys(history().skipped ?? {}).map(Number),
+                  ],
+        );
         const seen = new Set<number>();
         const finish = (end: HistoryEnd) => {
             probed.add(puuid);
-            update(puuid, (h) => ({ ...h, complete: end, completeAt: now() }));
+            update(puuid, (h) => ({
+                ...h,
+                complete: end,
+                completeAt: now(),
+                failedAt: undefined,
+            }));
         };
+        let kept = 0;
+        let repeated = false;
 
-        for (let from = 0; from < MAX_HISTORY_GAMES;) {
+        for (let from = 0; from < MAX_LISTED;) {
             const games = await readPage(puuid, from, active);
             if (!active()) return;
             if (games === "limit") return finish("limit");
             const ids = games.flatMap((g) => g.gameId ?? []);
-            // The end, or a client that serves the same page again. Nothing
-            // at all may only be a client that is still loading
-            if (ids.every((id) => seen.has(id))) {
-                if (seen.size) finish("end");
+            if (!games.length) {
+                // Nothing at all may only be a client that is still loading
+                if (seen.size) finish("oldest");
                 return;
             }
+            // The same games again say nothing of what comes after them
+            if (ids.every((id) => seen.has(id))) {
+                if (repeated) return finish("repeat");
+                repeated = true;
+                await pause();
+                continue;
+            }
+            repeated = false;
             const found: HistoryGame[] = [];
             const skipped: PersonalHistory["skipped"] = {};
             for (const listed of games) {
@@ -130,18 +155,19 @@ export function createHistorySync(options: {
             }
             const joined = ids.some((id) => known.has(id));
             update(puuid, (h) => ({
-                ...h,
-                games: mergeHistory(h.games, found),
-                skipped: { ...h.skipped, ...skipped },
+                ...addGames(h, found, skipped),
                 // Until the games in between are read too
                 complete: joined ? complete : undefined,
                 completeAt: joined ? completeAt : undefined,
+                failedAt: joined ? undefined : h.failedAt,
             }));
             if (joined) return;
+            kept += found.filter((g) => !seen.has(g.gameId)).length;
+            if (kept >= MAX_HISTORY_GAMES) return finish("full");
             for (const id of ids) seen.add(id);
             from += games.length;
         }
-        finish("end");
+        finish("full");
     }
 
     async function readMastery(puuid: string, active: () => boolean) {
@@ -220,7 +246,14 @@ export function createHistorySync(options: {
         const part = async (read: () => Promise<unknown>) => {
             if (active()) await read().catch((e) => errors.push(e));
         };
-        await part(() => readList(puuid, active));
+        await part(async () => {
+            try {
+                await readList(puuid, active);
+            } catch (e) {
+                update(puuid, (h) => ({ ...h, failedAt: now() }));
+                throw e;
+            }
+        });
         await part(() => readMastery(puuid, active));
         if (active() && !errors.length)
             update(puuid, (h) => ({ ...h, syncedAt: now() }));

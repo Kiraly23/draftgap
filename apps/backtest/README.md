@@ -58,3 +58,25 @@ reste donc une hypothèse. Elle est testée à 0, 1, 2, 3 et 5 points, avec
 quelques écarts extrêmes, et avec des écarts seulement négatifs, pour une forme
 stable puis changeante. Ces intervalles disent la précision de la simulation,
 pas que de vrais joueurs ressemblent à l'une de ces hypothèses.
+
+## Normales et soloQ
+
+`bun run apps/backtest/src/queue-simulation.ts [joueurs]` cherche si compter les
+normales aide à choisir en soloQ. Sept méthodes : soloQ seule, normales comptées
+autant, moitié moins ou quatre fois moins, normales seulement sous 100 parties de
+soloQ, et deux modèles où l'écart a une part commune aux files et une part propre
+à chacune. La ressemblance entre les écarts d'un même joueur en normale et en
+soloQ va de 1 (identiques) à 0 (sans rapport).
+
+Pour des écarts de 3 points, avec 700 joueurs :
+
+- aucune méthode ne déplace le résultat de plus de 0,15 point de victoire par
+  choix ;
+- compter les normales aide si la ressemblance est de 0,8 ou plus, et dessert
+  si elle est nulle ;
+- à moitié poids, le gain est plus petit mais aucune perte nette n'apparaît.
+  À 5 points d'écart, une petite perte apparaît aussi à ressemblance nulle.
+
+Rien ne mesure cette ressemblance pour un vrai joueur : aucun poids n'a donc été
+changé. La soloQ seule reste le réglage de départ, et les files se cochent à la
+main. La flex n'est pas simulée à part : la question est la même.

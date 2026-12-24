@@ -17,27 +17,22 @@ import {
     ratingToWinrate,
     winrateToRating,
 } from "@draftgap/core/src/rating/ratings";
+import {
+    DAY,
+    difference,
+    mean,
+    normal,
+    POINT,
+    random,
+    restart,
+} from "./simulation";
 
-const DAY = 24 * 3600 * 1000;
-/** Rating of one winrate point near 50 %. */
-const POINT = winrateToRating(0.51);
 const CHAMPIONS = 12;
 /** The rest of the draft moves each pick by about this much, in points. */
 const DRAFT_SPREAD = 1.5;
 
 type Games = { champion: number; at: number; win: boolean }[];
 type Method = (games: Games, strengths: number[], now: number) => number[];
-
-let seed = 1;
-/** mulberry32: consecutive draws show no pattern, unlike a congruential one. */
-const random = () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
-};
-const normal = () =>
-    Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
 
 /** The bonus the app gave until 3.16: your winrate against your overall one. */
 const previous: Method = (games, strengths) => {
@@ -154,7 +149,7 @@ function measure(
             { error: [] as number[], loss: [] as number[] },
         ]),
     );
-    seed = 1;
+    restart();
     for (let i = 0; i < players; i++) {
         const p = player(world.games, world.spread, world.days, world.memory);
         const drafts = Array.from({ length: DRAFTS }, () =>
@@ -181,18 +176,6 @@ function measure(
     return results;
 }
 
-const mean = (values: number[]) =>
-    values.reduce((a, b) => a + b, 0) / values.length;
-/** Mean difference between two methods on the same players, at 95 %. */
-function difference(a: number[], b: number[]) {
-    const gaps = a.map((x, i) => x - b[i]);
-    const center = mean(gaps);
-    const variance = mean(gaps.map((g) => (g - center) ** 2));
-    const margin = 1.96 * Math.sqrt(variance / (gaps.length - 1));
-    const sign =
-        center - margin > 0 ? "pire" : center + margin < 0 ? "mieux" : "=";
-    return `${center >= 0 ? "+" : ""}${center.toFixed(2)} ± ${margin.toFixed(2)} ${sign}`;
-}
 const PLAYERS = Number(process.argv[2] ?? 1000);
 const PRODUCTION = "app";
 const app = joint({});

@@ -11,6 +11,7 @@ import { usePersonal } from "../contexts/PersonalContext";
 import { createHistorySync } from "../utils/historySync";
 import { logError } from "../utils/log";
 import { createSerialQueue } from "../utils/serial";
+import { spanOf } from "../utils/timings";
 
 /**
  * Keeps your history up to date by itself: when the client opens, when the
@@ -59,6 +60,7 @@ export function HistorySync() {
                     if (!active()) return;
                     personal.setSyncing(true);
                     personal.setSyncError(undefined);
+                    const done = spanOf("sync");
                     try {
                         await sync(puuid, active, inMenu);
                     } catch (e) {
@@ -68,6 +70,7 @@ export function HistorySync() {
                         );
                     } finally {
                         personal.setSyncing(false);
+                        done();
                     }
                 });
             },

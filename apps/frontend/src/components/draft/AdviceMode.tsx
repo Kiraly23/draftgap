@@ -14,6 +14,7 @@ import { usePersonal } from "../../contexts/PersonalContext";
 import { useUser } from "../../contexts/UserContext";
 import { championName } from "../../utils/i18n";
 import { ButtonGroup } from "../common/ButtonGroup";
+import { measure } from "../../utils/timings";
 
 const MODES: { value: AdviceMode; label: string }[] = [
     { value: "optimal", label: "Optimal" },
@@ -30,7 +31,10 @@ export function AdviceModePicker() {
             size="sm"
             options={MODES}
             selected={config.adviceMode}
-            onChange={(mode: AdviceMode) => setConfig("adviceMode", mode)}
+            onChange={(mode: AdviceMode) => {
+                measure("mode");
+                setConfig("adviceMode", mode);
+            }}
         />
     );
 }

@@ -34,6 +34,7 @@ import {
 import { createAccountStore } from "../utils/accountStore";
 import { parseWishes, Wishes } from "../utils/poolWishes";
 import { readStored, writeStored } from "../utils/storage";
+import { step } from "../utils/timings";
 import { useDataset } from "./DatasetContext";
 import { useUser } from "./UserContext";
 
@@ -78,18 +79,19 @@ export function createPersonalContext(user = useUser(), data = useDataset()) {
         const patch = dataset();
         const month = dataset30Days();
         if (!patch || !month) return undefined;
-        return buildPersonalStats(
-            {
-                patch,
-                month,
-                priors: getPriorGames(
-                    config.riskLevel,
-                    resolvePublishedPriorGames(month.priorGames),
-                ),
-            },
-            history(),
-            config.historyQueues,
-            Date.now(),
+        const priors = getPriorGames(
+            config.riskLevel,
+            resolvePublishedPriorGames(month.priorGames),
+        );
+        const queues = [...config.historyQueues];
+        const mine = history();
+        return step("tes statistiques", () =>
+            buildPersonalStats(
+                { patch, month, priors },
+                mine,
+                queues,
+                Date.now(),
+            ),
         );
     });
 

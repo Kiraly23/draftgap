@@ -30,7 +30,9 @@ import { DuoProvider } from "./contexts/DuoContext";
 import { DraftRecordsProvider } from "./contexts/DraftRecordsContext";
 import { CrashScreen } from "./components/common/CrashScreen";
 import { logError } from "./utils/log";
+import { watchFreezes } from "./utils/timings";
 
+watchFreezes();
 setupMobileVH();
 setupAnalytics();
 

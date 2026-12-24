@@ -14,6 +14,8 @@ import { useOwnDuo } from "../hooks/useOwnDuo";
 import { useDraft } from "./DraftContext";
 import { usePersonal } from "./PersonalContext";
 import { personalInputs } from "@draftgap/core/src/draft/advice";
+import type { AdviceMode } from "@draftgap/core/src/models/user/Config";
+import { step } from "../utils/timings";
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
@@ -61,68 +63,64 @@ export function createDraftSuggestionsContext() {
         );
     };
 
-    const { poolIn } = usePersonal();
-    const alwaysSuggest = () =>
-        personalInputs(config.adviceMode, undefined, poolIn(playerRole()))
-            .alwaysSuggest;
-
+    const { poolIn, stats } = usePersonal();
     /** Your team's picks from the draft alone, whatever is known of you. */
-    const theorySuggestions = createMemo(() =>
-        isLoaded()
-            ? getMarginalizedSuggestions(
-                  dataset()!,
-                  dataset30Days()!,
-                  allyWeightedComps(),
-                  opponentWeightedComps(),
-                  {
-                      ...draftAnalysisConfig(),
-                      personalStats: undefined,
-                      playerRole: playerRole(),
-                  },
-              )
-            : [],
-    );
+    const theorySuggestions = createMemo(() => scored("optimal"));
 
-    const allySuggestions = createMemo(() => {
+    /** Your team's picks as a mode scores them, before any anticipation. */
+    function scored(mode: AdviceMode) {
         if (!isLoaded()) return [];
-
-        return withAnticipation(
-            getMarginalizedSuggestions(
-                dataset()!,
-                dataset30Days()!,
+        const patch = dataset()!;
+        const month = dataset30Days()!;
+        const comps = [allyWeightedComps(), opponentWeightedComps()] as const;
+        const settings = {
+            ...draftAnalysisConfig(),
+            ...personalInputs(
+                mode,
+                // Not read in Optimal: nothing to redo as your games come in
+                mode === "optimal" ? undefined : stats(),
+                poolIn(playerRole()),
+            ),
+            playerRole: playerRole(),
+        };
+        return step("calcul des suggestions", () =>
+            getMarginalizedSuggestions(patch, month, ...comps, settings),
+        );
+    }
+    /** The table's rows in a mode, chosen or not: the diagnostic asks for all. */
+    const suggestionsIn = (mode: AdviceMode) =>
+        step("calcul des suggestions", () =>
+            withAnticipation(
+                scored(mode),
                 allyWeightedComps(),
                 opponentWeightedComps(),
-                {
-                    ...draftAnalysisConfig(),
-                    playerRole: playerRole(),
-                    alwaysSuggest: alwaysSuggest(),
-                },
+                "ally",
             ),
-            allyWeightedComps(),
-            opponentWeightedComps(),
-            "ally",
         );
-    });
+    const allySuggestions = createMemo(() => suggestionsIn(config.adviceMode));
 
     const opponentSuggestions = createMemo(() => {
         if (!isLoaded()) return [];
 
-        return withAnticipation(
-            getMarginalizedSuggestions(
-                dataset()!,
-                dataset30Days()!,
+        return step("calcul des suggestions", () =>
+            withAnticipation(
+                getMarginalizedSuggestions(
+                    dataset()!,
+                    dataset30Days()!,
+                    opponentWeightedComps(),
+                    allyWeightedComps(),
+                    neutralConfig(draftAnalysisConfig()),
+                ),
                 opponentWeightedComps(),
                 allyWeightedComps(),
-                neutralConfig(draftAnalysisConfig()),
+                "opponent",
             ),
-            opponentWeightedComps(),
-            allyWeightedComps(),
-            "opponent",
         );
     });
 
     return {
         allySuggestions,
+        suggestionsIn,
         theorySuggestions,
         opponentSuggestions,
         playerRole,

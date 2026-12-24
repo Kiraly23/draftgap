@@ -6,6 +6,7 @@ import type { ChampionData } from "../models/dataset/ChampionData";
 import type { Dataset } from "../models/dataset/Dataset";
 import { Role, ROLES } from "../models/Role";
 import {
+    addGames,
     buildPersonalStats,
     HistoryGame,
     knowsRole,
@@ -119,12 +120,30 @@ describe("a history saved by an earlier version", () => {
         expect(saved().complete).toBeUndefined();
         expect(saved().games[0]).toMatchObject({ role: undefined, roleRead: undefined });
         const kept = game(1, { roleRead: true, tries: 1 });
-        const current = { games: [kept], complete: "end", completeAt: NOW };
-        expect(saved(current)).toMatchObject({ complete: "end", completeAt: NOW });
+        const current = { games: [kept], complete: "oldest", completeAt: NOW };
+        expect(saved(current)).toMatchObject({ complete: "oldest", completeAt: NOW });
         expect(saved(current).games[0]).toEqual(kept);
         // A damaged game has to be asked for again
         expect(saved({ ...current, games: [kept, null] }).complete).toBeUndefined();
         expect(saved({ ...current, complete: "yes" }).complete).toBeUndefined();
+        // It used to be said of a repeated page too
+        expect(saved({ ...current, complete: "end" }).complete).toBeUndefined();
+        for (const complete of ["limit", "repeat", "full"])
+            expect(saved({ ...current, complete }).complete).toBe(complete as any);
+        // A kept game is not among those left out
+        expect(saved({ ...current, skipped: { 1: "unreadable", 7: "queue" } }).skipped).toEqual({ 7: "queue" });
+    });
+});
+
+describe("games left out", () => {
+    it("stop being left out once they can be read", () => {
+        const first = addGames({ games: [], mastery: {} }, [game(1)], { 2: "unreadable", 3: "queue" });
+        expect(first.skipped).toEqual({ 2: "unreadable", 3: "queue" });
+        const next = addGames(first, [game(1), game(2)]);
+        expect(next.games).toHaveLength(2);
+        expect(next.skipped).toEqual({ 3: "queue" });
+        // Kept once, a game the client then answers badly for stays kept
+        expect(addGames(next, [], { 2: "unreadable" }).skipped).toEqual({ 3: "queue" });
     });
 });
 
@@ -156,6 +175,18 @@ describe("what the draft uses", () => {
         ]);
         expect(used).toBe(1);
         expect(unused).toEqual({ queue: 1, waiting: 1, role: 1, strength: 1 });
+    });
+
+    it("keeps each queue's record, asked for or not", () => {
+        const { byQueue, used } = build([
+            game(1, { win: true }), game(2, { win: false }),
+            game(3, { win: true, queueId: 440 }), game(4, { win: true, queueId: 480 }),
+            game(5, { role: undefined }),
+        ]);
+        expect(used).toBe(2);
+        expect(byQueue["1:3"]).toEqual({
+            solo: { games: 2, wins: 1 }, flex: { games: 1, wins: 1 }, normal: { games: 1, wins: 1 },
+        });
     });
 
     it("does not mix queues unless asked", () => {

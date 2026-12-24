@@ -80,6 +80,8 @@ export function PersonalStatsSettings() {
                     comparées à ce que ton niveau dans la file et la force du
                     champion laissaient attendre ; l'écart, très prudent, change
                     le score. Une partie pèse moitié moins tous les 180 jours.
+                    Ajouter les normales aide un peu si tu y joues comme en
+                    classée, et dessert un peu sinon.
                 </p>
                 <For each={QUEUES}>
                     {({ queue, label }) => (

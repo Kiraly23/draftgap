@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { EMPTY_HISTORY, parseHistory, PersonalHistory } from "@draftgap/core/src/draft/personal-history";
+import { EMPTY_HISTORY, MAX_HISTORY_GAMES, parseHistory, PersonalHistory } from "@draftgap/core/src/draft/personal-history";
 import type { LcuGame } from "@draftgap/core/src/focus/lcu-games";
 import { createHistorySync, HistoryClient } from "./historySync";
 
@@ -69,12 +69,69 @@ describe("history sync", () => {
         expect([two.gameId, two.role, one.role]).toEqual([450, undefined, 1]);
     });
 
-    it("stops when the client serves the same page again", async () => {
+    it("does not take the same page again for the end", async () => {
+        // The real client: the same games whatever the index asked for
         let calls = 0;
         const { sync, history } = setup({ list: async () => (calls++, all.slice(0, 20)) });
         await sync("me", yes, yes);
-        expect(calls).toBe(2);
+        expect(calls).toBe(3);
         expect(history().games).toHaveLength(20);
+        expect(history().complete).toBe("repeat");
+        expect(history().syncedAt).toBeGreaterThan(0);
+    });
+
+    it("goes on after a page repeated by accident", async () => {
+        let hiccup = true;
+        const { sync, history } = setup({
+            list: async (_, from, to) => {
+                if (from === 200 && hiccup) return ((hiccup = false), all.slice(0, 200));
+                return all.slice(from, to + 1);
+            },
+        });
+        await sync("me", yes, yes);
+        expect(history().games).toHaveLength(450);
+        expect(history().complete).toBe("oldest");
+    });
+
+    it("gets older games from a client that stops repeating itself", async () => {
+        let stuck = true;
+        const { sync, history } = setup({
+            list: async (_, from, to) => stuck ? all.slice(0, 200) : all.slice(from, to + 1),
+        });
+        await sync("me", yes, () => false);
+        expect(history().complete).toBe("repeat");
+        stuck = false;
+        await sync("me", yes, () => false);
+        expect(history().games).toHaveLength(450);
+        expect(history().complete).toBe("oldest");
+    });
+
+    it("says when it stops because no more is kept", async () => {
+        const many = Array.from({ length: MAX_HISTORY_GAMES + 500 }, (_, i) => game(9000 - i));
+        const { sync, history } = setup({ list: async (_, from, to) => many.slice(from, to + 1) });
+        await sync("me", yes, () => false);
+        expect(history().games).toHaveLength(MAX_HISTORY_GAMES);
+        expect(history().complete).toBe("full");
+        // ARAM games take no place
+        const mixed = many.map((g, i) => (i % 2 ? { ...g, queueId: 450 } : g));
+        const other = setup({ list: async (_, from, to) => mixed.slice(from, to + 1) });
+        await other.sync("me", yes, () => false);
+        expect(other.history().games).toHaveLength(many.length / 2);
+        expect(other.history().complete).toBe("oldest");
+    });
+
+    it("counts a game first unreadable, then read, only as kept", async () => {
+        let broken = true;
+        const { sync, history } = setup({
+            list: async (_, from, to) => all.slice(0, 3).slice(from, to + 1)
+                .map((g) => (broken && g.gameId === 449 ? { ...g, participants: [] } : g)),
+        });
+        await sync("me", yes, () => false);
+        expect(history().skipped).toEqual({ 449: "unreadable" });
+        broken = false;
+        await sync("me", yes, () => false);
+        expect(history().games.map((g) => g.gameId)).toEqual([450, 449, 448]);
+        expect(history().skipped).toEqual({});
     });
 
     it("keeps the first pages if the client refuses to go further", async () => {
@@ -125,6 +182,7 @@ describe("history sync", () => {
         await expect(first.sync("me", yes, yes)).rejects.toThrow("503");
         expect(first.history().games).toHaveLength(200);
         expect(first.history().complete).toBeUndefined();
+        expect(first.history().failedAt).toBe(clock);
         expect(first.history().syncedAt).toBeUndefined();
         // The rest was still read
         expect(first.history().mastery).toEqual({ 64: 9000 });
@@ -138,7 +196,8 @@ describe("history sync", () => {
         const ids = next.history().games.map((g) => g.gameId);
         expect(ids).toHaveLength(450);
         expect(new Set(ids).size).toBe(450);
-        expect(next.history().complete).toBe("end");
+        expect(next.history().complete).toBe("oldest");
+        expect(next.history().failedAt).toBeUndefined();
         // Only the roles that were missing
         expect(next.read).toHaveLength(250);
     });
@@ -153,7 +212,7 @@ describe("history sync", () => {
         let known = all.slice(400);
         let fail = false;
         await sync("me", yes, yes);
-        expect(history()).toMatchObject({ complete: "end" });
+        expect(history()).toMatchObject({ complete: "oldest" });
         known = all;
         fail = true;
         await expect(sync("me", yes, yes)).rejects.toThrow("timeout");
@@ -172,7 +231,7 @@ describe("history sync", () => {
             },
         });
         await flaky.sync("me", yes, yes);
-        expect(flaky.history()).toMatchObject({ complete: "end" });
+        expect(flaky.history()).toMatchObject({ complete: "oldest" });
         expect(flaky.history().games).toHaveLength(450);
 
         const loading = setup({ list: async () => [] });

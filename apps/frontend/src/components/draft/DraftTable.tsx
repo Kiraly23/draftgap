@@ -15,7 +15,7 @@ import { rankedChoices } from "@draftgap/core/src/draft/choices";
 import { ChoiceComparison, ExpressChoices } from "./DraftChoices";
 import { createComparison, type DraftMode } from "../../hooks/createComparison";
 import { playable, recommend } from "@draftgap/core/src/draft/recommendation";
-import { adviseMe } from "@draftgap/core/src/draft/advice";
+import { useAdvice } from "../../hooks/useAdvice";
 import { usePersonal } from "../../contexts/PersonalContext";
 import { AdviceModePicker, AdviceNotice, AdviceWhy } from "./AdviceMode";
 import { TieBreak } from "@draftgap/core/src/models/user/Config";
@@ -68,7 +68,6 @@ import {
 import { ratingToTier } from "@draftgap/core/src/draft/tier";
 import { formatRating } from "../../utils/rating";
 import { tooltip } from "../../directives/tooltip";
-import { useNuzlocke } from "../../contexts/NuzlockeContext";
 import { ClientState, useLolClient } from "../../contexts/LolClientContext";
 // eslint-disable-next-line
 tooltip;
@@ -110,15 +109,9 @@ export default function DraftTable() {
     const {
         isFavourite, setFavourite, config, setConfig,
     } = useUser();
-    const nuzlocke = useNuzlocke();
     const { clientState, champSelectSession } = useLolClient();
 
-    /**
-     * A Nuzlocke run limits a pick to the living champions of its box: yours
-     * for your slot, a followed premade's for theirs.
-     */
-    const boxFilter = () =>
-        nuzlocke.boxFilterFor(selection.team, selection.index);
+    const { box: boxFilter, limit, forMe, adviseIn } = useAdvice();
 
     const suggestions = () =>
         selection.team === "opponent"
@@ -129,38 +122,13 @@ export default function DraftTable() {
         // If we don't have owned champions, we are not logged in, so we own all champions.
         ownedChampions().size === 0 || ownedChampions().has(championKey);
 
-    const forMe = () =>
-        selection.team === "ally" &&
-        (roleFilter() === undefined || roleFilter() === playerRole());
+    const limited = createMemo(() =>
+        dataset() ? limit(suggestions()) : suggestions(),
+    );
     const pool = createMemo(() => {
-        let filtered = suggestions();
+        let filtered = limited();
         if (!dataset()) {
             return filtered;
-        }
-
-        const box = boxFilter();
-        // A box by role has its own roles, which a role filter left on another
-        // one would empty
-        const roleOutsideBox =
-            box?.mode === "lane" && !box.roles.includes(roleFilter()!);
-        if (roleFilter() !== undefined && !roleOutsideBox) {
-            filtered = filtered.filter((s) => s.role === roleFilter());
-        }
-
-        if (box) {
-            filtered = filtered.filter((s) =>
-                box.alive.has(
-                    box.mode === "hardcore"
-                        ? s.championKey
-                        : `${s.championKey}:${s.role}`,
-                ),
-            );
-        }
-
-        if (favouriteFilter()) {
-            filtered = filtered.filter((s) =>
-                isFavourite(s.championKey, s.role),
-            );
         }
 
         if (forMe() && config.showFavouritesAtTop) {
@@ -251,33 +219,17 @@ export default function DraftTable() {
     // Table visibility is a preference. Availability is a hard constraint on
     // advice, even when a banned champion is displayed at the bottom.
     const advice = createMemo(() => {
-        const rows = pool();
-        const rules = {
-            bans: new Set(bans),
-            favourite: isFavourite,
-            objective: config.tieBreak,
-        };
         if (!forMe())
             return {
-                ...recommend(selection.team ? rows : [], {
-                    ...rules, objective: "solid", mastery: () => 0,
+                ...recommend(selection.team ? limited() : [], {
+                    bans: new Set(bans),
+                    favourite: isFavourite,
+                    objective: "solid",
+                    mastery: () => 0,
                 }),
                 outside: false, optimal: undefined, fallback: undefined,
             };
-        const role = playerRole();
-        const mine = rows.filter((s) => s.role === role);
-        const shown = new Set(mine.map((s) => s.championKey));
-        return adviseMe({
-            mode: config.adviceMode,
-            rows: mine,
-            theory: theorySuggestions().filter(
-                (s) => s.role === role && shown.has(s.championKey),
-            ),
-            pool: personal.poolIn(role),
-            stats: personal.stats(),
-            known: personal.knows(role),
-            rules: { ...rules, owned: ownedChampions(), playerRole: role },
-        });
+        return adviseIn(config.adviceMode, allySuggestions());
     });
     /** Whether the scores on screen hold something about you. */
     const personalised = () =>

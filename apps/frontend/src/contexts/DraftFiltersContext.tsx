@@ -6,6 +6,7 @@ import {
     useContext,
 } from "solid-js";
 import { Role, ROLES } from "@draftgap/core/src/models/Role";
+import { measure } from "../utils/timings";
 
 const PREFERRED_ROLE_KEY = "draftgap-preferred-role";
 
@@ -56,6 +57,7 @@ export function createDraftFiltersContext() {
     const [preferredRole, _setPreferredRole] =
         createSignal(readPreferredRole());
     function setPreferredRole(role: Role) {
+        measure("role");
         _setPreferredRole(role);
         try {
             localStorage.setItem(PREFERRED_ROLE_KEY, String(role));
@@ -85,10 +87,13 @@ export function createDraftFiltersContext() {
 
     /** A role picked in the filter by hand: a view, never a change of role. */
     function chooseRole(role: Role | undefined) {
+        measure("role");
         setRoleFilter(role);
     }
 
     function enterChampSelect(role: Role | undefined) {
+        const before = assignedRole();
+        if (before !== undefined && before !== role) measure("role");
         // Your position feeds the hints (bans, pool), never the table's
         // filter: the table shows every role until you choose one
         setAssignedRole(role);

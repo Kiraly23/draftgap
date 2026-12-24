@@ -1,4 +1,5 @@
-import { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
+import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
+import { step } from "./timings";
 
 const DB_NAME = "draftgap-datasets";
 const STORE_NAME = "datasets";
@@ -34,18 +35,31 @@ async function withStore<T>(
 
 // Cache failures must never break dataset loading (private browsing,
 // storage quota, ...), so every helper swallows errors.
+//
+// The file is kept as it was downloaded. Kept as an object, the 30 days (about
+// 50 MB) froze the page for 330 to 450 ms at each start while the browser
+// rebuilt it, and 240 ms more to save it: parsing the text takes half as long.
+export type CachedDataset = { file: Blob; modified: string | null };
+
+export async function readDataset(file: Blob) {
+    const text = await file.text();
+    return step("lecture des statistiques", () => JSON.parse(text) as Dataset);
+}
+
 export async function getCachedDataset(key: string) {
     try {
-        return (await withStore("readonly", (store) => store.get(key))) as
-            Dataset | undefined;
+        const cached = (await withStore("readonly", (store) =>
+            store.get(key),
+        )) as CachedDataset | undefined;
+        return cached && { ...cached, dataset: await readDataset(cached.file) };
     } catch {
         return undefined;
     }
 }
 
-export async function setCachedDataset(key: string, dataset: Dataset) {
+export async function setCachedDataset(key: string, cached: CachedDataset) {
     try {
-        await withStore("readwrite", (store) => store.put(dataset, key));
+        await withStore("readwrite", (store) => store.put(cached, key));
     } catch {
         // ignore
     }

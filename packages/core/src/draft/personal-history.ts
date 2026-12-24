@@ -37,17 +37,25 @@ export type PersonalHistory = {
     /** Mastery points by champion. */
     mastery: Record<string, number>;
     syncedAt?: number;
-    /**
-     * How the last full reading ended, absent while games may be missing: at
-     * the oldest game the client has, or where it refuses to go further.
-     */
+    /** How the last full reading ended, absent while it is not over. */
     complete?: HistoryEnd;
     /** When that was: nothing older has been looked for since. */
     completeAt?: number;
+    /** When the client last failed to give the list, absent once it did. */
+    failedAt?: number;
     /** Games of the list that do not count, by id, and why. */
     skipped?: Record<string, SkipReason>;
 };
-export type HistoryEnd = "end" | "limit";
+/**
+ * Why a full reading stopped:
+ * - oldest: an empty page came after the last game,
+ * - limit: the client refuses to go further,
+ * - repeat: it gave the same games again. The real client does it whatever
+ *   the index asked for, so there may be older ones and nothing tells,
+ * - full: as many games as are kept were read.
+ */
+export const HISTORY_ENDS = ["oldest", "limit", "repeat", "full"] as const;
+export type HistoryEnd = (typeof HISTORY_ENDS)[number];
 export type SkipReason = "remake" | "queue" | "unreadable";
 
 export const EMPTY_HISTORY: PersonalHistory = { games: [], mastery: {} };
@@ -124,6 +132,32 @@ export function mergeHistory(known: HistoryGame[], found: HistoryGame[]) {
         .slice(0, MAX_HISTORY_GAMES);
 }
 
+/**
+ * A page of the list added to the history. A game that could not be read
+ * once and now can is not left out any more, nor the reverse.
+ */
+export function addGames(
+    history: PersonalHistory,
+    found: HistoryGame[],
+    skipped: Record<string, SkipReason> = {},
+): PersonalHistory {
+    const games = mergeHistory(history.games, found);
+    return {
+        ...history,
+        games,
+        skipped: withoutKept({ ...history.skipped, ...skipped }, [
+            ...found,
+            ...games,
+        ]),
+    };
+}
+function withoutKept(skipped: Record<string, SkipReason>, kept: HistoryGame[]) {
+    const ids = new Set(kept.map((g) => String(g.gameId)));
+    return Object.fromEntries(
+        Object.entries(skipped).filter(([id]) => !ids.has(id)),
+    );
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
 const isPositive = (value: unknown): value is number =>
@@ -168,21 +202,26 @@ export function parseHistory(value: unknown) {
         games: mergeHistory([], games),
         mastery,
         syncedAt: isPositive(value.syncedAt) ? value.syncedAt : undefined,
+        failedAt: isPositive(value.failedAt) ? value.failedAt : undefined,
         skipped: isRecord(value.skipped)
-            ? (Object.fromEntries(
-                  Object.entries(value.skipped).filter(([, reason]) =>
-                      ["remake", "queue", "unreadable"].includes(
-                          reason as string,
+            ? withoutKept(
+                  Object.fromEntries(
+                      Object.entries(value.skipped).filter(([, reason]) =>
+                          ["remake", "queue", "unreadable"].includes(
+                              reason as string,
+                          ),
                       ),
-                  ),
-              ) as Record<string, SkipReason>)
+                  ) as Record<string, SkipReason>,
+                  games,
+              )
             : undefined,
     };
-    const complete = value.complete;
-    // Games lost to damage are read again from the client
+    // Games lost to damage are read again from the client. "end", saved
+    // before repeated pages were told apart, proves nothing: read again too
+    const complete = HISTORY_ENDS.find((end) => end === value.complete);
     if (
         games.length === saved.length &&
-        (complete === "end" || complete === "limit") &&
+        complete &&
         isPositive(value.completeAt)
     ) {
         history.complete = complete;
@@ -207,7 +246,17 @@ export type HistoryUse = {
     /** Games that measure your results. */
     used: number;
     unused: Record<UnusedReason, number>;
+    /**
+     * Your games and wins on a champion in a role, queue by queue, asked for
+     * or not: to be shown, since one queue does not vouch for another.
+     */
+    byQueue: Record<string, Partial<Record<HistoryQueue, QueueRecord>>>;
 };
+export type QueueRecord = { games: number; wins: number };
+const queueOf = (queueId: number) =>
+    (Object.keys(HISTORY_QUEUES) as HistoryQueue[]).find((queue) =>
+        (HISTORY_QUEUES[queue] as readonly number[]).includes(queueId),
+    );
 
 /**
  * Your history as the draft score uses it. Results only count in the queues
@@ -267,8 +316,18 @@ export function buildPersonalStats(
     }
 
     const practice: Record<string, number> = {};
+    const byQueue: HistoryUse["byQueue"] = {};
     for (const game of located) {
         const key = personalStatsKey(game.championKey, game.role);
+        const queue = queueOf(game.queueId);
+        if (queue) {
+            const record = ((byQueue[key] ??= {})[queue] ??= {
+                games: 0,
+                wins: 0,
+            });
+            record.games++;
+            if (game.win) record.wins++;
+        }
         practice[key] = (practice[key] ?? 0) + POINTS_PER_GAME;
     }
     // The points hold the games already: the larger of the two counts
@@ -278,7 +337,7 @@ export function buildPersonalStats(
         const key = personalStatsKey(championKey, role);
         practice[key] = Math.max(practice[key] ?? 0, points);
     }
-    return { edges, practice, used, unused };
+    return { edges, practice, used, unused, byQueue };
 }
 
 /** Whether anything known of you can change a pick in this role. */

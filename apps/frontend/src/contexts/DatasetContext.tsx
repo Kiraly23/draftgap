@@ -12,11 +12,13 @@ import {
 } from "@draftgap/core/src/models/dataset/Dataset";
 import { completeDataset } from "@draftgap/core/src/models/dataset/complete-dataset";
 import { EloBracket } from "@draftgap/core/src/models/rank/elo-bracket";
+import { afterPaint, spanOf, step } from "../utils/timings";
 import { useUser } from "./UserContext";
 import {
     getCachedDataset,
     setCachedDataset,
     pruneDatasetCache,
+    readDataset,
 } from "../utils/datasetCache";
 
 type DatasetKey = { tier: EloBracket; name: "30-days" | "current-patch" };
@@ -24,17 +26,29 @@ type DatasetKey = { tier: EloBracket; name: "30-days" | "current-patch" };
 const DATASET_BASE_URL =
     import.meta.env.VITE_DATASET_BASE_URL || "https://bucket.draftgap.com";
 
+const CACHE_PREFIX = `file-v${DATASET_VERSION}/`;
 const datasetCacheKey = ({ tier, name }: DatasetKey) =>
-    `v${DATASET_VERSION}/${tier}/${name}`;
+    `${CACHE_PREFIX}${tier}/${name}`;
 
-const fetchDataset = async ({ tier, name }: DatasetKey) => {
+/** Undefined when it fails, or when it is still the one `known` names. */
+const fetchDataset = async (
+    { tier, name }: DatasetKey,
+    known?: string | null,
+) => {
     try {
         const response = await fetch(
             `${DATASET_BASE_URL}/datasets/v${DATASET_VERSION}/${tier}/${name}.json`,
             { cache: "no-store" },
         );
-        const json = await response.json();
-        return json as Dataset;
+        const modified = response.headers.get("last-modified");
+        if (known && modified === known) {
+            // About 50 MB that would change nothing
+            void response.body?.cancel();
+            return undefined;
+        }
+        if (!response.ok) throw new Error(`dataset: ${response.status}`);
+        const file = await response.blob();
+        return { file, modified, dataset: await readDataset(file) };
     } catch (err) {
         console.error(err);
         return undefined;
@@ -44,23 +58,28 @@ const fetchDataset = async ({ tier, name }: DatasetKey) => {
 function createDatasetContext() {
     const { config } = useUser();
 
-    pruneDatasetCache(`v${DATASET_VERSION}/`);
+    pruneDatasetCache(CACHE_PREFIX);
 
     // Serve the cached copy instantly (if any) and refresh it from the
     // network in the background, so startup never waits on the download.
     function createCachedDatasetResource(name: DatasetKey["name"]) {
         let requestId = 0;
+        const save = (
+            key: DatasetKey,
+            { file, modified }: { file: Blob; modified: string | null },
+        ) => setCachedDataset(datasetCacheKey(key), { file, modified });
         const [resource, { mutate }] = createResource(
             () => ({ tier: config.eloBracket, name }),
             async (key: DatasetKey) => {
                 const id = ++requestId;
                 const cached = await getCachedDataset(datasetCacheKey(key));
 
-                const refresh = fetchDataset(key).then(async (fresh) => {
-                    if (fresh)
-                        await setCachedDataset(datasetCacheKey(key), fresh);
-                    return fresh;
-                });
+                const refresh = fetchDataset(key, cached?.modified).then(
+                    async (fresh) => {
+                        if (fresh) await save(key, fresh);
+                        return fresh?.dataset;
+                    },
+                );
 
                 if (!cached) return refresh;
 
@@ -68,7 +87,7 @@ function createDatasetContext() {
                     // Drop the response if the elo bracket changed meanwhile
                     if (fresh && id === requestId) mutate(() => fresh);
                 });
-                return cached;
+                return cached.dataset;
             },
         );
 
@@ -79,8 +98,8 @@ function createDatasetContext() {
             const fresh = await fetchDataset(key);
             if (!fresh)
                 throw new Error("Téléchargement du dataset impossible.");
-            await setCachedDataset(datasetCacheKey(key), fresh);
-            if (id === requestId) mutate(() => fresh);
+            await save(key, fresh);
+            if (id === requestId) mutate(() => fresh.dataset);
         }
 
         return [resource, reload] as const;
@@ -94,7 +113,11 @@ function createDatasetContext() {
     const completed = createMemo(() => {
         const patch = currentPatch();
         const month = dataset30Days();
-        return patch && month ? completeDataset(patch, month) : patch;
+        return patch && month
+            ? step("préparation des statistiques", () =>
+                  completeDataset(patch, month),
+              )
+            : patch;
     });
     // eslint-disable-next-line solid/reactivity -- an accessor, read by its callers
     const dataset = Object.defineProperty(() => completed(), "state", {
@@ -107,6 +130,10 @@ function createDatasetContext() {
 
     const isLoaded = () =>
         dataset() !== undefined && dataset30Days() !== undefined;
+    const shown = [spanOf("data"), spanOf("start", 0)];
+    createEffect(() => {
+        if (isLoaded()) afterPaint((seen) => shown.splice(0).map((end) => end(seen)));
+    });
 
     createEffect(() => {
         (window as any).DRAFTGAP_DEBUG = (window as any).DRAFTGAP_DEBUG || {};

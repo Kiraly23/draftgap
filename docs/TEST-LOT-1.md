@@ -15,13 +15,17 @@ Il n'a pas l'enregistreur de parties (FFmpeg n'est pas fourni avec).
 
 ## Contrôles
 
-1. Client League ouvert, au menu : Réglages, puis **Diagnostic**. La liste doit
-   être « complète » ou « le client refuse d'aller plus loin ».
+1. Client League ouvert, au menu : Réglages, puis **Diagnostic**. La ligne
+   « Liste » dit pourquoi la lecture s'est arrêtée : vraie fin, refus du client,
+   mêmes parties redonnées, limite de stockage ou erreur. « Redonne toujours les
+   mêmes parties » est la réponse normale du client actuel.
 2. Attendre dans le menu que « rôle pas encore lu » disparaisse : chaque partie
    est lue en entier, soit plusieurs minutes pour quelques centaines.
 3. Comparer le nombre par file et par rôle avec ce que montre le client.
-4. En sélection des champions : « Remettre la fluidité à zéro », faire la draft,
-   puis « Refaire le diagnostic ». Comparer les trois modes.
+4. Faire une draft, puis « Refaire le diagnostic » : la fluidité se mesure toute
+   seule, moment par moment, et se garde d'un lancement à l'autre. Comparer les
+   trois modes avec la draft : les limites (favoris, Nuzlocke, bans, champions
+   possédés) sont les mêmes.
 5. Se connecter à un second compte : les nombres doivent changer du tout au
    tout, puis revenir à l'identique avec le premier.
 

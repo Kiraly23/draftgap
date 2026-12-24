@@ -1,41 +1,27 @@
 import { createSignal, For, Show } from "solid-js";
-import {
-    type AdviceFallback,
-    adviseMe,
-    personalInputs,
-} from "@draftgap/core/src/draft/advice";
-import { getMarginalizedSuggestions } from "@draftgap/core/src/draft/suggestions";
-import { buildPersonalStats } from "@draftgap/core/src/draft/personal-history";
+import type { AdviceFallback } from "@draftgap/core/src/draft/advice";
 import { displayNameByRole } from "@draftgap/core/src/models/Role";
 import type { AdviceMode } from "@draftgap/core/src/models/user/Config";
-import {
-    getPriorGames,
-    resolvePublishedPriorGames,
-} from "@draftgap/core/src/risk/risk-level";
 import { useDataset } from "../../contexts/DatasetContext";
 import { useDraft } from "../../contexts/DraftContext";
-import { useDraftAnalysis } from "../../contexts/DraftAnalysisContext";
+import { useDraftFilters } from "../../contexts/DraftFiltersContext";
 import { useDraftSuggestions } from "../../contexts/DraftSuggestionsContext";
 import { useDuo } from "../../contexts/DuoContext";
 import { useFocus } from "../../contexts/FocusContext";
 import { useLolClient } from "../../contexts/LolClientContext";
 import { usePersonal } from "../../contexts/PersonalContext";
 import { useUser } from "../../contexts/UserContext";
+import { useAdvice } from "../../hooks/useAdvice";
 import {
+    describeChampions,
     describeHistory,
+    describeTimings,
     reportText,
     type Section,
 } from "../../utils/diagnostic";
 import { championName } from "../../utils/i18n";
-import {
-    resetSmoothness,
-    smoothness,
-    watchSmoothness,
-} from "../../utils/smoothness";
+import { clearTimings, timings, watched } from "../../utils/timings";
 import { Button } from "../common/Button";
-
-// From the start: what matters is how the draft went, not this window
-watchSmoothness();
 
 const MODES: Record<AdviceMode, string> = {
     optimal: "Optimal",
@@ -64,12 +50,12 @@ function timed<T>(compute: () => T): [T, string] {
  * client. Everything stays on this computer; no name or account id in it.
  */
 export function Diagnostic() {
-    const { config, isFavourite, favouritePicks } = useUser();
-    const { dataset, dataset30Days, isLoaded } = useDataset();
+    const { config, favouritePicks } = useUser();
+    const { dataset, isLoaded } = useDataset();
     const { bans, ownedChampions } = useDraft();
-    const { allyWeightedComps, opponentWeightedComps, draftAnalysisConfig } =
-        useDraftAnalysis();
+    const { roleFilter } = useDraftFilters();
     const { playerRole } = useDraftSuggestions();
+    const { ownBox, favouritesOnly, forMe, adviseIn } = useAdvice();
     const { currentSummoner } = useLolClient();
     const { gameLog } = useFocus();
     const duo = useDuo();
@@ -77,62 +63,67 @@ export function Diagnostic() {
     const [report, setReport] = createSignal<Section[]>();
     const [copied, setCopied] = createSignal(false);
 
+    /** Everything that keeps a pick from being advised, as in the draft. */
+    function limits(): Section {
+        const limitedTo = ownBox();
+        const owned = ownedChampions().size;
+        return {
+            title: "Limites appliquées, les mêmes que dans la draft",
+            rows: [
+                [
+                    "Rôle affiché",
+                    roleFilter() === undefined
+                        ? "tous"
+                        : displayNameByRole[roleFilter()!],
+                ],
+                ["Favoris seulement", favouritesOnly() ? "oui" : "non"],
+                [
+                    "Box Nuzlocke",
+                    limitedTo
+                        ? `${limitedTo.alive.size} champions en vie`
+                        : "aucune",
+                ],
+                ["Champions bannis", `${bans.length}`],
+                [
+                    "Champions possédés",
+                    owned ? `${owned}` : "inconnus, tous permis",
+                ],
+                [
+                    "Réponses adverses anticipées",
+                    config.anticipateEnemyPicks ? "oui" : "non",
+                ],
+            ],
+        };
+    }
+
     function modes(): Section[] {
         const patch = dataset();
-        const month = dataset30Days();
-        if (!isLoaded() || !patch || !month) return [];
+        if (!isLoaded() || !patch) return [];
         const role = playerRole();
-        const pool = personal.poolIn(role);
-        const [stats, statsTime] = timed(() =>
-            buildPersonalStats(
+        const nameOf = (key: string) =>
+            patch.championData[key]
+                ? championName(patch.championData[key], config)
+                : key;
+        const stats = personal.stats();
+        const known = stats ? [describeChampions(stats, role, nameOf)] : [];
+        const title = `Les trois modes, draft affichée, ${displayNameByRole[role]}`;
+        if (!forMe())
+            return [
+                ...known,
                 {
-                    patch,
-                    month,
-                    priors: getPriorGames(
-                        config.riskLevel,
-                        resolvePublishedPriorGames(month.priorGames),
-                    ),
+                    title,
+                    rows: [
+                        [
+                            "Non calculés",
+                            "la draft montre un autre choix que le tien : sélectionne ton emplacement et ton rôle",
+                        ],
+                    ],
                 },
-                personal.history(),
-                config.historyQueues,
-                Date.now(),
-            ),
-        );
-        const rowsIn = (mode: AdviceMode) =>
-            getMarginalizedSuggestions(
-                patch,
-                month,
-                allyWeightedComps(),
-                opponentWeightedComps(),
-                {
-                    ...draftAnalysisConfig(),
-                    ...personalInputs(mode, stats, pool),
-                    playerRole: role,
-                },
-            ).filter((s) => s.role === role);
-        const theory = rowsIn("optimal");
-        const times: Section["rows"] = [
-            ["Lecture de ton historique", statsTime],
-        ];
+            ];
+        const times: Section["rows"] = [];
         const rows = (Object.keys(MODES) as AdviceMode[]).map(
             (mode): [string, string] => {
-                const [advice, time] = timed(() =>
-                    adviseMe({
-                        mode,
-                        rows: rowsIn(mode),
-                        theory,
-                        pool,
-                        stats,
-                        known: personal.knows(role),
-                        rules: {
-                            bans: new Set(bans),
-                            owned: ownedChampions(),
-                            playerRole: role,
-                            favourite: isFavourite,
-                            objective: config.tieBreak,
-                        },
-                    }),
-                );
+                const [advice, time] = timed(() => adviseIn(mode));
                 times.push([`Conseil ${MODES[mode]}`, time]);
                 const pick = advice.pick?.suggestion;
                 const notes = [
@@ -142,29 +133,16 @@ export function Diagnostic() {
                 return [
                     MODES[mode],
                     pick
-                        ? `${championName(patch.championData[pick.championKey], config)}, ${(pick.draftResult.winrate * 100).toFixed(1).replace(".", ",")} %${notes.length ? ` (${notes.join(", ")})` : ""}`
-                        : "aucun choix possible (rôle déjà pris ?)",
+                        ? `${nameOf(pick.championKey)}, ${(pick.draftResult.winrate * 100).toFixed(1).replace(".", ",")} %${notes.length ? ` (${notes.join(", ")})` : ""}`
+                        : "aucun choix possible avec ces limites",
                 ];
             },
         );
-        const smooth = smoothness();
         return [
-            {
-                title: `Les trois modes, draft affichée, ${displayNameByRole[role]}`,
-                rows,
-            },
-            {
-                title: "Temps de calcul et fluidité",
-                rows: [
-                    ...times,
-                    [
-                        "Blocages de plus de 50 ms",
-                        smooth
-                            ? `${smooth.freezes}, le plus long ${Math.round(smooth.longest)} ms`
-                            : "non mesurable ici",
-                    ],
-                ],
-            },
+            ...known,
+            limits(),
+            { title, rows },
+            { title: "Temps de calcul", rows: times },
         ];
     }
 
@@ -213,11 +191,11 @@ export function Diagnostic() {
     }
 
     function run() {
-        // Read first: the measures below freeze the page themselves
         const parts = [
             ...describeHistory(personal.history(), personal.stats()),
             isolation(),
             ...modes(),
+            describeTimings(timings(), watched()),
         ];
         setCopied(false);
         setReport(parts);
@@ -245,11 +223,11 @@ export function Diagnostic() {
                             <Button
                                 variant="secondary"
                                 onClick={() => {
-                                    resetSmoothness();
+                                    clearTimings();
                                     setReport(undefined);
                                 }}
                             >
-                                Remettre la fluidité à zéro
+                                Effacer les mesures
                             </Button>
                         </>
                     )}
