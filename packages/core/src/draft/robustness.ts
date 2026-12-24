@@ -17,8 +17,9 @@ export const FEARED = 3;
 
 export type FearedReply = {
     championKey: string;
+    /** Where it would cost you most, when it can go to both halves. */
     role: Role;
-    /** Given that the role is still open. */
+    /** That they pick it in this role: the role open, then the champion. */
     probability: number;
     /** Matchup rating for you: negative, it costs you. */
     rating: number;
@@ -43,6 +44,27 @@ export type Exposure = {
 /** Enemy roles met in lane: yours, and both halves of the bottom lane. */
 export const lanesOf = (role: Role) =>
     ROLES.filter((enemy) => BLIND_EXPOSURE[role][enemy] !== undefined);
+
+/**
+ * One line per champion, by what it costs. A champion played both as marksman
+ * and support can only be picked once: its chances add up, as they exclude
+ * each other, and its rating is their mean.
+ */
+function byChampion(replies: FearedReply[]) {
+    const cost = (r: FearedReply) => r.probability * r.rating;
+    const seen = new Map<string, FearedReply>();
+    for (const reply of [...replies].sort((a, b) => cost(a) - cost(b))) {
+        const first = seen.get(reply.championKey);
+        if (!first) {
+            seen.set(reply.championKey, { ...reply });
+            continue;
+        }
+        const total = cost(first) + cost(reply);
+        first.probability += reply.probability;
+        first.rating = total / first.probability;
+    }
+    return [...seen.values()].sort((a, b) => cost(a) - cost(b));
+}
 
 /**
  * How badly a pick can be answered by those who have not picked yet. Only the
@@ -108,9 +130,7 @@ export function pickExposure(
                 fullDataset,
                 enemyRole,
                 mine,
-                new Map(
-                    partner === undefined ? [] : [[partnerRole!, partner]],
-                ),
+                new Map(partner === undefined ? [] : [[partnerRole!, partner]]),
                 taken,
                 config,
             ))
@@ -142,12 +162,17 @@ export function pickExposure(
             open * outcomes.reduce((s, o) => s + o.probability * o.value, 0);
         result.adverse += open * adverseMean(outcomes);
         for (const { value, shown, ...reply } of outcomes)
-            if (shown) result.feared.push({ ...reply, rating: value });
+            // Outside the role's own mean, a reply weighs by the chance that
+            // the role is open at all
+            if (shown)
+                result.feared.push({
+                    ...reply,
+                    probability: open * reply.probability,
+                    rating: value,
+                });
     }
     result.points = result.expected - result.adverse;
-    result.feared = result.feared
-        .sort((a, b) => a.probability * a.rating - b.probability * b.rating)
-        .slice(0, FEARED);
+    result.feared = byChampion(result.feared).slice(0, FEARED);
     return result;
 }
 
@@ -158,8 +183,14 @@ export type ExposureLevel = "low" | "medium" | "high";
  * role: its lowest third, the middle, or the highest. Champions played in less
  * than 1 % of the role's games get no word: with few games their matchups are
  * pulled to zero, and they would look safe for being unknown.
+ *
+ * The scale is that of a draft without bans, and does not move. What is placed
+ * on it is the exposure as it stands: banning what beats a pick lowers it.
  */
-export function exposureScale(fullDataset: Dataset, config: AnalyzeDraftConfig) {
+export function exposureScale(
+    fullDataset: Dataset,
+    config: AnalyzeDraftConfig,
+) {
     const pickrate = rolePickrates(fullDataset);
     const known = new Map<Role, { low: number; high: number }>();
     const bounds = (role: Role) => {
@@ -180,18 +211,15 @@ export function exposureScale(fullDataset: Dataset, config: AnalyzeDraftConfig) 
         return found;
     };
     /** Only for a lane still wholly open, as the bounds are. */
-    return (championKey: string, role: Role): ExposureLevel | undefined => {
+    return (
+        championKey: string,
+        role: Role,
+        exposure = pickExposure(fullDataset, championKey, role, [], [], config),
+    ): ExposureLevel | undefined => {
         if (!(pickrate(championKey, role) >= PLAUSIBLE_PICKRATE)) return;
         const { low, high } = bounds(role);
-        const points = pickExposure(
-            fullDataset,
-            championKey,
-            role,
-            [],
-            [],
-            config,
-        )?.points;
-        if (points === undefined) return;
+        if (!exposure) return;
+        const { points } = exposure;
         return points <= low ? "low" : points >= high ? "high" : "medium";
     };
 }

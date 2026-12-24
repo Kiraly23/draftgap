@@ -159,7 +159,10 @@ export function createDraftSuggestionsContext() {
             exposure.from.length === lanesOf(role).length &&
             theirs.every(({ comp }) => lanesOf(role).every((r) => !comp.has(r)));
         return {
-            level: blind ? exposureWord()?.(championKey, role) : undefined,
+            // With the bans: once its counters are out, a pick is less exposed
+            level: blind
+                ? exposureWord()?.(championKey, role, exposure)
+                : undefined,
             feared: exposure?.feared ?? [],
             answers: sure
                 ? laneAnswers(month, championKey, role, sure.comp, settings)

@@ -108,7 +108,67 @@ console.table(
 console.log(`${Math.round(performance.now() - start)} ms en tout`);
 const timed = performance.now();
 for (let i = 0; i < 50; i++)
-    pickExposure(newer, Object.keys(newer.championData)[i], 3, [], [], newConfig);
+    pickExposure(
+        newer,
+        Object.keys(newer.championData)[i],
+        3,
+        [],
+        [],
+        newConfig,
+    );
 console.log(
     `${((performance.now() - timed) / 50).toFixed(2)} ms par pick en botlane`,
+);
+
+console.log("\nLe mot après les bans");
+const word = words[1];
+console.table(
+    ROLES.map((role) => {
+        const share = rolePickrates(newer);
+        const keys = Object.keys(newer.championData).filter(
+            (k) => share(k, role) >= PLAUSIBLE_PICKRATE,
+        );
+        const popular = [...Object.keys(newer.championData)]
+            .sort(
+                (a, b) =>
+                    Math.max(...ROLES.map((r) => share(b, r))) -
+                    Math.max(...ROLES.map((r) => share(a, r))),
+            )
+            .slice(0, 10);
+        const after = (bans: (key: string) => string[]) => {
+            let lower = 0;
+            let higher = 0;
+            for (const key of keys) {
+                const now = pickExposure(
+                    newer,
+                    key,
+                    role,
+                    [],
+                    [],
+                    newConfig,
+                    bans(key),
+                )!;
+                const order = ["low", "medium", "high"];
+                const step =
+                    order.indexOf(word(key, role, now)!) -
+                    order.indexOf(word(key, role)!);
+                if (step < 0) lower++;
+                if (step > 0) higher++;
+            }
+            const pct = (x: number) => Math.round((100 * x) / keys.length);
+            return `${pct(lower)} % baisse, ${pct(higher)} % monte`;
+        };
+        const feared = (key: string) =>
+            pickExposure(newer, key, role, [], [], newConfig)!.feared.map(
+                (f) => f.championKey,
+            );
+        return {
+            rôle: displayNameByRole[role],
+            "pire contre banni": after((k) => feared(k).slice(0, 1)),
+            "trois contres bannis": after(feared),
+            "dix plus joués bannis": after((k) =>
+                popular.filter((p) => p !== k),
+            ),
+        };
+    }),
 );

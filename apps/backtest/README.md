@@ -149,4 +149,24 @@ défavorable) tient d'une fenêtre à l'autre.
 parties. À refaire avec deux fenêtres séparées, possible à partir du 10 janvier
 2027. Un seul champion de jungle passe de « peu » à « très » exposé, aucun ailleurs.
 
+### Rôles incertains et bans
+
+Un contre pèse sa probabilité **et** celle que son rôle soit encore ouvert : 30 %
+sur un rôle ouvert à 10 % compte 3 %. Un champion jouable tireur et support n'est
+nommé qu'une fois, avec ses deux chances additionnées.
+
+Le mot (peu, moyennement, très exposé) suit les bans. L'échelle reste celle d'une
+draft sans ban ; c'est l'exposition du moment que l'on place dessus. Part des
+champions dont le mot change, fenêtre du 23 décembre :
+
+| Rôle | Pire contre banni | Trois contres bannis | Dix plus joués bannis |
+|---|---|---|---|
+| Top | 27 % baissent | 57 % baissent | 2 % baissent, 5 % montent |
+| Jungle | 35 % baissent, 2 % montent | 56 % baissent | 2 % baissent, 19 % montent |
+| Milieu | 31 % baissent, 3 % montent | 49 % baissent | 3 % baissent, 10 % montent |
+| Tireur | 24 % baissent | 41 % baissent | 7 % baissent, 24 % montent |
+| Support | 28 % baissent | 47 % baissent | 19 % baissent, 14 % montent |
+
+Un ban peut aussi faire monter le mot : il laisse plus de place aux autres contres.
+
 L'exposition ne touche ni au score ni au classement.

@@ -39,11 +39,12 @@ function world(
                             };
                             for (const other of keys)
                                 if (other !== key)
-                                    stats.matchup[role][other] = {
-                                        championKey: other,
-                                        games: 50_000,
-                                        wins: 50_000 * winrate(key, other),
-                                    };
+                                    for (const enemy of ROLES)
+                                        stats.matchup[enemy][other] = {
+                                            championKey: other,
+                                            games: 50_000,
+                                            wins: 50_000 * winrate(key, other),
+                                        };
                             return [role, stats];
                         }),
                     ),
@@ -93,6 +94,65 @@ describe("exposition d'un pick", () => {
             uneven, "risky", TOP, [], against([2, "z"]), config,
         )!;
         expect(half.points).toBeCloseTo(full.points / 2);
+    });
+    test("un rôle à peine ouvert pèse peu dans les contres à craindre", () => {
+        // Jungle presque sûrement prise : ses contres passent après ceux du mid.
+        const [MID, SUPPORT, ADC] = [2, 4, 3] as Role[];
+        const data = world({ risky: { x: 0.4, y: 0.45 } });
+        const only = (key: string, roles: Role[]) => {
+            for (const role of ROLES)
+                if (!roles.includes(role))
+                    data.championData[key].statsByRole[role].games = 0;
+        };
+        only("x", [SUPPORT]);
+        only("y", [ADC]);
+        const comps = [
+            { comp: new Map([[SUPPORT, "z"]]), probability: 0.9 },
+            { comp: new Map([[MID, "z"]]), probability: 0.1 },
+        ];
+        const { feared } = pickExposure(data, "risky", ADC, [], comps, config)!;
+        const sure = pickExposure(data, "risky", ADC, [], [], config)!;
+        const chance = (list: typeof feared) =>
+            list.find((f) => f.championKey === "x")!.probability;
+        expect(sure.feared[0].championKey).toBe("x");
+        expect(feared[0].championKey).toBe("y");
+        const alone = pickExposure(
+            data, "risky", ADC, [], [{ ...comps[1], probability: 1 }], config,
+        )!;
+        expect(chance(feared)).toBeCloseTo(0.1 * chance(alone.feared));
+    });
+    test("un champion jouable ADC et support n'est nommé qu'une fois", () => {
+        const data = world({ risky: { x: 0.4 } });
+        const { feared } = pickExposure(data, "risky", 3, [], [], config)!;
+        expect(feared.map((f) => f.championKey)).toEqual(["x"]);
+        // Ses deux chances s'ajoutent.
+        const [adc] = pickExposure(
+            data, "risky", 3, [], against([4, "z"]), config,
+        )!.feared;
+        expect(feared[0].probability).toBeGreaterThan(1.3 * adc.probability);
+        expect(feared[0].probability).toBeLessThanOrEqual(1);
+    });
+    test("chaque ban retire un contre et laisse passer le suivant", () => {
+        const data = world({ risky: { x: 0.4, y: 0.42, z: 0.44, rare: 0.46 } });
+        const names = (...bans: string[]) =>
+            pickExposure(data, "risky", TOP, [], [], config, bans)!.feared.map(
+                (f) => f.championKey,
+            );
+        expect(names()).toEqual(["x", "y", "z"]);
+        expect(names("x")).toEqual(["y", "z", "rare"]);
+        expect(names("x", "y")).toEqual(["z", "rare"]);
+    });
+    test("bannir ses contres fait baisser le mot d'exposition", () => {
+        const data = world({ risky: { x: 0.4 } });
+        const say = exposureScale(data, config);
+        const now = (bans: string[]) =>
+            say(
+                "risky",
+                TOP,
+                pickExposure(data, "risky", TOP, [], [], config, bans),
+            );
+        expect(now([])).toBe("high");
+        expect(now(["x"])).not.toBe("high");
     });
     test("un contre très rare passe après un contre moins dur mais courant", () => {
         const data = world(
