@@ -1,0 +1,138 @@
+[
+ {
+  "champion": "kaisa",
+  "level": 13,
+  "items": [
+   "zerk",
+   "kraken",
+   "guinsoo",
+   "terminus"
+  ],
+  "hp": 3000,
+  "armor": 100,
+  "mr": 60,
+  "rotation": "Q",
+  "kill": 4.527,
+  "dealt": 3000,
+  "attacks": 10
+ },
+ {
+  "champion": "kaisa",
+  "level": 13,
+  "items": [
+   "zerk",
+   "guinsoo",
+   "nashor",
+   "rabadon"
+  ],
+  "hp": 4000,
+  "armor": 80,
+  "mr": 80,
+  "rotation": "Q",
+  "kill": 6.429,
+  "dealt": 4000,
+  "attacks": 13
+ },
+ {
+  "champion": "kaisa",
+  "level": 13,
+  "items": [
+   "zerk",
+   "ie",
+   "pd",
+   "kraken"
+  ],
+  "hp": 3000,
+  "armor": 60,
+  "mr": 40,
+  "rotation": "Q",
+  "kill": 4.283,
+  "dealt": 3000,
+  "attacks": 9
+ },
+ {
+  "champion": "kogmaw",
+  "level": 13,
+  "items": [
+   "zerk",
+   "guinsoo",
+   "botrk",
+   "terminus"
+  ],
+  "hp": 4500,
+  "armor": 180,
+  "mr": 100,
+  "rotation": "W",
+  "kill": 4.557,
+  "dealt": 4500,
+  "attacks": 11
+ },
+ {
+  "champion": "kogmaw",
+  "level": 13,
+  "items": [
+   "zerk",
+   "guinsoo",
+   "wits",
+   "nashor"
+  ],
+  "hp": 4500,
+  "armor": 180,
+  "mr": 100,
+  "rotation": "WQ",
+  "kill": 4.323,
+  "dealt": 4500,
+  "attacks": 11
+ },
+ {
+  "champion": "kogmaw",
+  "level": 13,
+  "items": [
+   "zerk",
+   "ie",
+   "pd",
+   "botrk"
+  ],
+  "hp": 3000,
+  "armor": 100,
+  "mr": 60,
+  "rotation": "WQ",
+  "kill": 3.222,
+  "dealt": 3000,
+  "attacks": 7
+ },
+ {
+  "champion": "kogmaw",
+  "level": 13,
+  "items": [
+   "sorc",
+   "dusk",
+   "nashor",
+   "void"
+  ],
+  "hp": 4500,
+  "armor": 180,
+  "mr": 100,
+  "rotation": "WQ",
+  "kill": 4.88,
+  "dealt": 4500,
+  "attacks": 9
+ },
+ {
+  "champion": "kogmaw",
+  "level": 13,
+  "items": [
+   "sorc",
+   "dusk",
+   "nashor",
+   "void"
+  ],
+  "hp": 4500,
+  "armor": 180,
+  "mr": 100,
+  "rotation": "WQR",
+  "kill": 3.488,
+  "dealt": 4500,
+  "attacks": 6
+ }
+]
