@@ -2,7 +2,14 @@
  * Garde, pour un patch, les seuls nombres dont le moteur a besoin.
  * Usage : bun run extract 16.24 [dossier de fichiers déjà téléchargés]
  */
-export const CHAMPIONS = ["kaisa", "kogmaw"];
+export const CHAMPIONS = [
+    "kaisa",
+    "kogmaw",
+    "jinx",
+    "xayah",
+    "vayne",
+    "ezreal",
+];
 const CDRAGON = "https://raw.communitydragon.org";
 const DDRAGON = "https://ddragon.leagueoflegends.com/cdn";
 const STATS = [
@@ -22,7 +29,11 @@ const STATS = [
     "mPercentLifeStealMod",
     "PercentOmnivampMod",
     "PhysicalLethality",
+    "mFlatMovementSpeedMod",
+    "mPercentMovementSpeedMod",
 ];
+/** Objets de départ des tireurs. */
+const STARTERS = ["1055", "1086", "1083", "1056"];
 type Json = Record<string, any>;
 
 const [patch, folder] = process.argv.slice(2);
@@ -71,6 +82,38 @@ if (import.meta.main) {
             nameFr: shopFr.data[id]?.name ?? entry.name,
             gold: entry.gold.total,
             boots,
+            stats: Object.fromEntries(
+                STATS.filter((s) => bin[s]).map((s) => [s, bin[s]]),
+            ),
+            groups: (bin.mItemGroups ?? []).filter(
+                (g: string) => bins[g]?.mMaxGroupOwnable === 1,
+            ),
+            values: values(bin.mDataValues),
+            calcs: bin.mItemCalculations ?? {},
+        };
+    }
+    // Composants : tout ce qui entre dans la recette d'un objet gardé.
+    const parts = new Set(STARTERS);
+    const collect = (id: string) => {
+        for (const part of shop.data[id]?.from ?? []) {
+            if (!items[part]) parts.add(part);
+            collect(part);
+        }
+    };
+    Object.keys(items).forEach(collect);
+    for (const [id, item] of Object.entries<Json>(items))
+        item.from = shop.data[id].from ?? [];
+    for (const id of parts) {
+        const entry = shop.data[id];
+        const bin = bins[`Items/${id}`];
+        if (!bin || !entry) continue;
+        items[id] = {
+            name: entry.name,
+            nameFr: shopFr.data[id]?.name ?? entry.name,
+            gold: entry.gold.total,
+            boots: id === "1001",
+            part: STARTERS.includes(id) ? "départ" : "composant",
+            from: entry.from ?? [],
             stats: Object.fromEntries(
                 STATS.filter((s) => bin[s]).map((s) => [s, bin[s]]),
             ),
@@ -144,6 +187,7 @@ if (import.meta.main) {
             attackSpeedRatio: base("attackSpeedRatioModifiable"),
             attackSpeedGrowth: base("attackSpeedPerLevelModifiable"),
             range: base("attackRangeModifiable"),
+            moveSpeed: base("baseMoveSpeedModifiable") ?? base("baseMoveSpeed"),
             windup: attack.mAttackTotalTime
                 ? attack.mAttackCastTime / attack.mAttackTotalTime
                 : 0.3 + attack.mAttackDelayCastOffsetPercent,

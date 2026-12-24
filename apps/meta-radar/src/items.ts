@@ -77,7 +77,10 @@ const OFFENSIVE = [
 export const offensiveItems = (patch: Patch) =>
     Object.entries(patch.items)
         .filter(
-            ([, item]) => !item.boots && OFFENSIVE.some((s) => item.stats[s]),
+            ([, item]) =>
+                !item.boots &&
+                !item.part &&
+                OFFENSIVE.some((s) => item.stats[s]),
         )
         .map(([id]) => id);
 

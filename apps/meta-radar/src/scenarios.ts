@@ -68,6 +68,8 @@ export type Condition = {
     stacked: number;
     /** Part du bonus de distance de l'Hexoptique. */
     distance: number;
+    /** Immobilisations par seconde, utilisées seulement avec le hasard. */
+    stuns?: number;
 };
 export const CONDITIONS: Condition[] = [
     {
@@ -99,11 +101,16 @@ export const CONDITIONS: Condition[] = [
     },
 ];
 
-/** Paliers à budget égal : niveau, objets finis hors bottes, or total. */
+/**
+ * Paliers à budget égal : niveau, objets finis hors bottes, or total sans
+ * l'objet de départ. 7400 et non 7300 : Yun Tal, Dominik et jambières doivent
+ * entrer dans le palier à deux objets. Niveaux proches de la médiane mesurée
+ * pour cet or (data/economie.json).
+ */
 export const STAGES = [
-    { name: "2 objets", level: 11, items: 2, gold: 7300 },
+    { name: "2 objets", level: 11, items: 2, gold: 7400 },
     { name: "3 objets", level: 13, items: 3, gold: 10400 },
-    { name: "5 objets", level: 17, items: 5, gold: 16600 },
+    { name: "5 objets", level: 16, items: 5, gold: 16600 },
 ];
 
 export type Runes = {
@@ -120,7 +127,9 @@ export type Setup = {
     patch: Patch;
     champion: string;
     level: number;
+    /** Objets finis, composants et objet de départ. */
     items: string[];
+    /** Vide si les bottes sont déjà dans la liste, ou pas encore achetées. */
     boots: string;
     runes: Runes;
 };

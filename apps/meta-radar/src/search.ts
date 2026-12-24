@@ -37,6 +37,7 @@ export function evaluate(
     runes = DEFAULT_RUNES,
     conditions = CONDITIONS,
     options: Options = {},
+    foeItems = stage.items,
 ): Candidate {
     const build = prepare({
         patch,
@@ -46,7 +47,7 @@ export function evaluate(
         boots,
         runes,
     });
-    const foes = targets(stage.level, stage.items);
+    const foes = targets(stage.level, foeItems);
     return {
         items,
         boots,
@@ -94,6 +95,72 @@ export function exhaustive(
         }
         for (let i = from; i < pool.length; i++)
             walk(i + 1, [...items, pool[i]]);
+    };
+    walk(0, []);
+    return found;
+}
+
+export const STARTERS = ["1086", "1055"];
+export type Full = {
+    items: string[];
+    boots: string;
+    /** Meilleur temps réaliste par objet de départ et par choix de runes. */
+    paces: number[][];
+};
+export const everyBest = (f: Full) => Math.min(...f.paces.flat());
+/** Un build avec toutes les runes et chaque objet de départ. */
+export function withEveryRune(
+    patch: Patch,
+    champion: string,
+    stage: Pick<Stage, "level" | "items">,
+    items: string[],
+    boots: string,
+): Full {
+    const foes = targets(stage.level, stage.items);
+    const paces = STARTERS.map((starter) => {
+        const build = prepare({
+            patch,
+            champion,
+            level: stage.level,
+            items: [...items, starter],
+            boots,
+            runes: RUNES[0],
+        });
+        return RUNES.map((runes) =>
+            mean(
+                foes.map(
+                    (f) => best({ ...build, runes }, f, CONDITIONS[1]).pace,
+                ),
+            ),
+        );
+    });
+    return { items, boots, paces };
+}
+/**
+ * Tous les builds avec toutes les runes et chaque objet de départ, conditions
+ * réalistes seulement. Aucune présélection.
+ */
+export function everyRune(
+    patch: Patch,
+    champion: string,
+    stage: Stage,
+    part = 0,
+    parts = 1,
+) {
+    const pool = offensiveItems(patch);
+    const found: Full[] = [];
+    let index = 0;
+    const walk = (from: number, items: string[]) => {
+        if (items.length < stage.items) {
+            for (let i = from; i < pool.length; i++)
+                walk(i + 1, [...items, pool[i]]);
+            return;
+        }
+        for (const boots of BOOTS) {
+            if (index++ % parts !== part) continue;
+            if (!allowed(patch, items, boots, stage.gold)) continue;
+            found.push(withEveryRune(patch, champion, stage, items, boots));
+        }
     };
     walk(0, []);
     return found;

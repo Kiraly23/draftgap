@@ -1,13 +1,13 @@
-import { atLevel, growth, type Item, type Spell } from "./data";
+import { atLevel, growth, type Item } from "./data";
 import { compile, STAT, type Linear } from "./formulas";
+import { KITS, MAGIC, PHYSICAL, TRUE } from "./kits";
 import type { Condition, Setup, Target } from "./scenarios";
 
 export const ATTACK_SPEED_CAP = 3.003;
 export const FIGHT = 15;
-const ORDER: Record<string, string> = { kaisa: "QEW", kogmaw: "WQE" };
 
 export function ranks(champion: string, level: number) {
-    const [first, second, third] = ORDER[champion];
+    const [first, second, third] = KITS[champion].order;
     const r = [6, 11, 16].filter((l) => level >= l).length;
     const rank: Record<string, number> = { R: r, Q: 0, W: 0, E: 0 };
     // Un point dans chaque compétence d'abord, puis dans l'ordre.
@@ -24,19 +24,14 @@ export function ranks(champion: string, level: number) {
 
 const interpolate = (from: number, to: number, level: number) =>
     from + ((to - from) * Math.min(17, level - 1)) / 17;
-const at = (spell: Spell, name: string, rank: number) => {
-    const value = spell.values[name];
-    if (value === undefined) throw new Error(`Valeur absente : ${name}`);
-    return Array.isArray(value) ? value[rank] : value;
-};
-
 /** Statistiques fixes d'un build, calculées une fois pour tous les combats. */
 export function prepare(setup: Setup) {
     const { patch, level, runes } = setup;
     const champion = patch.champions[setup.champion];
-    const equipped: [string, Item][] = [...setup.items, setup.boots].map(
-        (id) => [id, patch.items[id]],
-    );
+    const equipped: [string, Item][] = [
+        ...setup.items,
+        ...(setup.boots ? [setup.boots] : []),
+    ].map((id) => [id, patch.items[id]]);
     const sum = (stat: string) =>
         equipped.reduce(
             (total, [, item]) => total + (item.stats[stat] ?? 0),
@@ -51,6 +46,7 @@ export function prepare(setup: Setup) {
     const formula = (id: string, name: string): Linear | null =>
         has(id) ? compile(patch.items[id], name, level) : null;
     const rank = ranks(setup.champion, level);
+    const isKaisa = setup.champion === "kaisa";
 
     const baseAd = atLevel(champion.ad, level);
     const bonusHp = sum("mFlatHPPoolMod");
@@ -82,14 +78,14 @@ export function prepare(setup: Setup) {
         ap: itemAp + (adaptiveAd ? 0 : 9 * apAmp),
         apAmp,
         adaptiveAd,
-        // Légende : alacrité pleine (18 %) et éclat de vitesse d'attaque (10 %).
+        // Éclat de vitesse d'attaque (10 %) et Légende : alacrité, de 3 à 18 %.
+        // Supposée pleine au niveau 10 : son vrai rythme dépend de la partie.
         bonusAs:
             itemAs +
             levelAs +
-            0.28 +
-            (setup.champion === "kogmaw"
-                ? at(champion.spells.KogMawQ, "AttackSpeed", rank.Q)
-                : 0),
+            0.13 +
+            0.15 * Math.min(1, (level - 1) / 9) +
+            (KITS[setup.champion].passiveSpeed?.(champion, rank) ?? 0),
         crit: Math.min(1, sum("mFlatCritChanceMod")),
         critDamage: 1 + sum("mFlatCritDamageMod"),
         lethality: sum("PhysicalLethality"),
@@ -112,9 +108,9 @@ export function prepare(setup: Setup) {
         hp: atLevel(champion.hp, level) + bonusHp + 65,
         lifesteal: sum("mPercentLifeStealMod") + sum("PercentOmnivampMod"),
         evolved: {
-            Q: itemAd + growth(champion.ad[1], level) >= 100,
-            W: itemAp >= 100,
-            E: itemAs + levelAs >= 1,
+            Q: isKaisa && itemAd + growth(champion.ad[1], level) >= 100,
+            W: isKaisa && itemAp >= 100,
+            E: isKaisa && itemAs + levelAs >= 1,
         },
         blade: has("3153") ? value("3153", "RangedValue") : 0,
         rageblade: has("3124")
@@ -128,6 +124,10 @@ export function prepare(setup: Setup) {
         terminusPen: has("3302") ? value("3302", "PenPerHit") : 0,
         nashor: formula("3115", "TotalOnHitDamage"),
         witsEnd: formula("3091", "OnHitDamage"),
+        recurve: equipped.filter(([id]) => id === "1043").length * 15,
+        slingshot: has("3144"),
+        alternator: has("3145"),
+        guise: has("3147"),
         muramanaHit: formula("3004", "OnHitDamage"),
         muramanaSpell: formula("3004", "RangedItemCalcValue"),
         kraken: formula("6672", "DamageAmount"),
@@ -148,7 +148,8 @@ export function prepare(setup: Setup) {
             formula("3078", "SpellbladeDamage") ??
             formula("3508", "SpellbladeDamage") ??
             formula("3100", "SpellbladeDamage") ??
-            formula("2510", "SpellbladeDamage"),
+            formula("2510", "SpellbladeDamage") ??
+            formula("3057", "SpellbladeDamage"),
         spellbladeMagic: has("3100") || has("2510"),
         lichBane: has("3100"),
         dusk: has("2510"),
@@ -176,26 +177,7 @@ export function prepare(setup: Setup) {
             : 0,
         bastion: formula("2520", "AbilityDamageCalc"),
         gunblade: formula("3146", "ActiveDamage"),
-        passive:
-            setup.champion === "kaisa"
-                ? {
-                      base: compile(
-                          champion.spells.KaisaPassive,
-                          "PBaseDamage",
-                          level,
-                      ),
-                      stack: compile(
-                          champion.spells.KaisaPassive,
-                          "PCurrentPerStackDamage",
-                          level,
-                      ),
-                      execute: compile(
-                          champion.spells.KaisaPassive,
-                          "PExecutePercentage",
-                          level,
-                      ),
-                  }
-                : null,
+        lines: KITS[setup.champion].lines?.(champion, level, rank) ?? {},
     };
 }
 export type Build = ReturnType<typeof prepare>;
@@ -227,14 +209,11 @@ export type Options = {
     stacked?: number;
     /** Seule la compétence principale est utilisée. */
     simple?: boolean;
+    /** Tirage au sort entre 0 et 1 : critiques, visée, déplacements, contrôles. */
+    random?: () => number;
 };
 /** Compétences utilisées ; le reste du temps, le champion attaque. */
 export type Rotation = string;
-export const ROTATIONS: Record<string, Rotation[]> = {
-    kaisa: ["Q", "QW", "QE", "QWE"],
-    kogmaw: ["W", "WQ", "WR", "WQR", "WQER"],
-};
-
 export function simulate(
     b: Build,
     target: Target,
@@ -242,8 +221,8 @@ export function simulate(
     rotation: Rotation,
     options: Options = {},
 ): Outcome {
-    const kaisa = b.id === "kaisa";
     const stacked = options.stacked ?? c.stacked;
+    const { random } = options;
     const { spells } = b.champion;
     let t = 0;
     let hp = target.hp;
@@ -267,8 +246,6 @@ export function simulate(
     let phantom = 0;
     let light = true;
     let dark = 0;
-    let plasma = 0;
-    let plasmaShare = 0;
     let energy = c.charged ? 100 : 0;
     let cycloUntil = -1;
     let krakenCount = 0;
@@ -285,17 +262,19 @@ export function simulate(
     let ludenReady = 0;
     let bastionReady = 0;
     let burnUntil = 0;
-    let shredUntil = -1;
-    let speedUntil = -1;
-    let bileUntil = -1;
-    let casts = 0;
+    let slingshotReady = 0;
+    let alternatorReady = 0;
+    let stunAt =
+        random && c.stuns ? -Math.log(1 - random()) / c.stuns : Infinity;
+    let scale = 1;
     const ready: Record<string, number> = { Q: 0, W: 0, E: 0, R: 0 };
-    const shred = kaisa ? 0 : at(spells.KogMawQ, "ShredAmount", b.rank.Q) / 100;
     const crit = Math.min(1, b.crit + (b.yunTal ? 0.25 * stacked : 0));
     const perConqueror = interpolate(1.8, 4, b.level);
 
     const bonusAd = () =>
-        b.bonusAd + (b.adaptiveAd ? conqueror * perConqueror * 0.6 : 0);
+        b.bonusAd +
+        (kit.bonusAd?.() ?? 0) +
+        (b.adaptiveAd ? conqueror * perConqueror * 0.6 : 0);
     const ap = () =>
         (b.ap + (b.adaptiveAd ? 0 : conqueror * perConqueror * b.apAmp)) *
         (b.blackfire && t < burnUntil ? 1.04 : 1);
@@ -321,23 +300,22 @@ export function simulate(
             (blades > 0 ? 0.6 : 0) +
             (b.rageblade ? rage * b.rageblade.speed : 0) +
             (t < yunUntil ? 0.3 : 0) +
-            (t < speedUntil ? spells.KaisaE.effects[4][b.rank.E] : 0) +
+            (kit.speed?.() ?? 0) +
             (armed && b.lichBane ? 0.5 : 0);
         const speed =
-            b.champion.attackSpeed + bonus * b.champion.attackSpeedRatio;
+            b.champion.attackSpeed +
+            bonus * (kit.speedShare?.() ?? 1) * b.champion.attackSpeedRatio;
         return {
             bonus,
             speed: blades > 0 ? speed : Math.min(ATTACK_SPEED_CAP, speed),
         };
     };
 
-    const PHYSICAL = 0;
-    const MAGIC = 1;
-    const TRUE = 2;
     function hit(type: number, raw: number, ability = false) {
+        raw *= scale;
         if (raw <= 0) return;
         let mult = 1;
-        const shredded = t < shredUntil ? 1 - shred : 1;
+        const shredded = kit.resist?.() ?? 1;
         const darkPen = 1 - dark * b.terminusPen;
         if (type === PHYSICAL) {
             const armor =
@@ -373,7 +351,7 @@ export function simulate(
                 ? b.dominik.bonus * Math.min(1, target.bonusHp / b.dominik.hp)
                 : 0,
             b.riftmaker ? Math.min(0.08, 0.02 * Math.floor(t)) : 0,
-            b.liandry ? Math.min(0.06, 0.02 * Math.floor(t)) : 0,
+            b.liandry || b.guise ? Math.min(0.06, 0.02 * Math.floor(t)) : 0,
             ability ? shojin * b.shojin : 0,
             type !== PHYSICAL && health < 0.4 ? b.shadowflame : 0,
         ];
@@ -425,16 +403,6 @@ export function simulate(
             if (stop === 8 && d8 < 0) d8 = dealt;
         }
     }
-    function addPlasma(count: number) {
-        for (let i = 0; i < count; i++) {
-            if (plasma < 4) {
-                plasma++;
-                continue;
-            }
-            plasma = 0;
-            hit(MAGIC, evaluate(b.passive!.execute) * (target.hp - hp), true);
-        }
-    }
     function eclipse() {
         if (!b.eclipse) return;
         if (t - eclipseLast <= 2 && t >= eclipseReady) {
@@ -445,34 +413,30 @@ export function simulate(
     }
     /** Effets à l'impact, appliqués une seconde fois par l'effet fantôme. */
     function onHit() {
-        if (b.passive) {
-            hit(
-                MAGIC,
-                evaluate(b.passive.base) + plasma * evaluate(b.passive.stack),
-                true,
-            );
-            addPlasma(1);
-        } else if (t < bileUntil) {
-            const share =
-                (at(
-                    spells.KogMawBioArcaneBarrage,
-                    "MaxHealthDamage",
-                    b.rank.W,
-                ) +
-                    at(spells.KogMawBioArcaneBarrage, "APRatio", b.rank.W) *
-                        ap()) /
-                100;
-            hit(MAGIC, share * target.hp, true);
-        }
+        kit.onHit?.();
         if (b.blade) hit(PHYSICAL, b.blade * hp);
         if (b.rageblade) hit(MAGIC, b.rageblade.damage);
         if (b.terminus) hit(MAGIC, evaluate(b.terminus));
         if (b.nashor) hit(MAGIC, evaluate(b.nashor));
         if (b.witsEnd) hit(MAGIC, evaluate(b.witsEnd));
         if (b.muramanaHit) hit(PHYSICAL, evaluate(b.muramanaHit) * stacked);
+        if (b.recurve) hit(PHYSICAL, b.recurve);
+    }
+    /** Composants qui se déclenchent sur les premiers dégâts, puis rechargent. */
+    function firstBlood() {
+        if (b.slingshot && t >= slingshotReady) {
+            slingshotReady = t + 40;
+            hit(MAGIC, 40);
+        }
+        if (b.alternator && t >= alternatorReady) {
+            alternatorReady = t + 40;
+            hit(MAGIC, 65);
+        }
     }
     /** Effets communs à toute compétence qui touche. */
     function abilityHit(share: number) {
+        if (share <= 0) return;
+        firstBlood();
         if (b.runes.keystone === "conquérant")
             conqueror = Math.min(12, conqueror + 2 * share);
         if (b.muramanaSpell)
@@ -491,82 +455,57 @@ export function simulate(
         eclipse();
     }
     const recharge = (base: number) => (base * 100) / (100 + b.haste);
-    const castTime = (key: string) => {
-        if (kaisa) {
-            if (key === "W") return 0.4 + (options.castDelay ?? 0);
-            if (key === "E")
-                return Math.max(0.6, 1.2 - 0.4 * attackSpeed().bonus);
-            return 0;
-        }
-        return key === "W" ? 0 : 0.25 + (options.castDelay ?? 0);
+    const spellOf = (key: string) => spells[KITS[b.id].spells[key]];
+    const cost = (key: string) => {
+        const base = spellOf(key).mana?.[b.rank[key] - 1] ?? 0;
+        return kit.cost?.(key, base) ?? base;
     };
-    const spellOf = (key: string) =>
-        kaisa
-            ? { Q: spells.KaisaQ, W: spells.KaisaW, E: spells.KaisaE }[key]!
-            : {
-                  Q: spells.KogMawQ,
-                  W: spells.KogMawBioArcaneBarrage,
-                  E: spells.KogMawVoidOoze,
-                  R: spells.KogMawLivingArtillery,
-              }[key]!;
-    const cost = (key: string) =>
-        (spellOf(key).mana?.[b.rank[key] - 1] ?? 0) *
-        (key === "R" ? Math.min(10, casts + 1) : 1);
+    function strikeWithBlade() {
+        if (!armed || !b.spellblade) return;
+        armed = false;
+        spellbladeReady = t + 1.5;
+        hit(b.spellbladeMagic ? MAGIC : PHYSICAL, evaluate(b.spellblade));
+        if (b.dusk && !options.noRepeat) onHit();
+    }
+    let nextAttack = 0;
+    /** Fin du déplacement qui suit une attaque : la relancer ne l'efface pas. */
+    let pauseEnd = 0;
+    const kit = KITS[b.id].create({
+        b,
+        c,
+        target,
+        options,
+        rotation,
+        crit,
+        ready,
+        now: () => t,
+        health: () => hp,
+        bonusAd,
+        ap,
+        speedBonus: () => attackSpeed().bonus,
+        evaluate,
+        hit,
+        scaled(share, run) {
+            scale = share;
+            run();
+            scale = 1;
+        },
+        onHit,
+        spellblade: strikeWithBlade,
+        abilityHit,
+    });
 
     function cast(key: string) {
+        const accuracy = random ? (random() < c.accuracy ? 1 : 0) : c.accuracy;
         const spell = spellOf(key);
         const rank = b.rank[key];
         mana -= cost(key);
-        ready[key] = t + recharge(spell.cooldown![rank]);
-        advance(t + castTime(key));
+        ready[key] =
+            t + recharge(spell.cooldown![rank]) * (kit.recharge?.(key) ?? 1);
+        advance(t + kit.castTime(key));
         if (b.spellblade && t >= spellbladeReady) armed = true;
-        if (kaisa && key === "Q") {
-            const missiles = (b.evolved.Q ? 12 : 6) * c.isolation;
-            const each =
-                at(spell, "BaseDamage", rank) +
-                at(spell, "BonusADRatio", rank) * bonusAd() +
-                at(spell, "APRatio", rank) * ap();
-            hit(
-                PHYSICAL,
-                each *
-                    (1 + (missiles - 1) * at(spell, "ExtraHitReduction", rank)),
-                true,
-            );
-            abilityHit(1);
-        } else if (kaisa && key === "W") {
-            hit(MAGIC, evaluate(compileW(b)) * c.accuracy, true);
-            plasmaShare += (b.evolved.W ? 3 : 2) * c.accuracy;
-            const whole = Math.floor(plasmaShare + 1e-9);
-            plasmaShare -= whole;
-            addPlasma(whole);
-            if (b.evolved.W) ready.W -= (ready.W - t) * 0.75 * c.accuracy;
-            abilityHit(c.accuracy);
-        } else if (kaisa) {
-            speedUntil = t + 4;
-        } else if (key === "W") {
-            bileUntil = t + 8;
-        } else if (key === "R") {
-            casts++;
-            const missing = 1 - hp / target.hp;
-            const raw =
-                at(spell, "Damage", rank) +
-                at(spell, "APRatio", rank) * ap() +
-                0.75 * bonusAd();
-            hit(
-                MAGIC,
-                raw * (missing > 0.6 ? 2 : 1 + 0.8333 * missing) * c.accuracy,
-                true,
-            );
-            abilityHit(c.accuracy);
-        } else {
-            const raw =
-                at(spell, "BaseDamage", rank) +
-                at(spell, "APRatio", rank) * ap();
-            hit(MAGIC, raw * c.accuracy, true);
-            // Un projectile manqué ne réduit rien : durée moyenne raccourcie.
-            if (key === "Q") shredUntil = t + 4 * c.accuracy;
-            abilityHit(c.accuracy);
-        }
+        kit.cast(key, accuracy);
+        if (kit.resets?.(key)) nextAttack = Math.max(t, pauseEnd);
     }
 
     function attackLands() {
@@ -582,8 +521,11 @@ export function simulate(
                 );
             else tempo++;
         }
+        const isCrit = random ? (random() < crit ? 1 : 0) : crit;
         const damage =
-            total * (1 + crit * b.critDamage) * (1 + b.hexoptics * c.distance);
+            total *
+            (1 + isCrit * b.critDamage) *
+            (1 + b.hexoptics * c.distance);
         if (b.energized && energy >= 100) {
             energy = 0;
             if (b.shiv) hit(MAGIC, b.shiv);
@@ -596,13 +538,8 @@ export function simulate(
         }
         // Le passif de Kai'Sa se lit avant les dégâts de l'attaque.
         onHit();
-        hit(PHYSICAL, damage);
-        if (armed && b.spellblade) {
-            armed = false;
-            spellbladeReady = t + 1.5;
-            hit(b.spellbladeMagic ? MAGIC : PHYSICAL, evaluate(b.spellblade));
-            if (b.dusk && !options.noRepeat) onHit();
-        }
+        hit(PHYSICAL, kit.attack?.(damage) ?? damage);
+        strikeWithBlade();
         if (b.kraken && ++krakenCount === 3) {
             krakenCount = 0;
             const missing = 1 - hp / target.hp;
@@ -646,28 +583,37 @@ export function simulate(
         if (b.runes.keystone === "conquérant")
             conqueror = Math.min(12, conqueror + 1);
         eclipse();
+        firstBlood();
+        slingshotReady--;
         if (b.energized) energy = Math.min(100, energy + 6 + b.shivStacks);
         if (b.yunTal) {
             if (t >= yunReady) {
                 yunUntil = t + 6;
                 yunReady = t + 30;
-            } else yunReady -= 1 + crit;
+            } else yunReady -= 1 + isCrit;
         }
         if (b.navori)
             for (const key of ["Q", "W", "E"])
                 if (ready[key] > t) ready[key] -= (ready[key] - t) * b.navori;
-        if (kaisa) ready.E -= 0.5;
+        kit.afterAttack?.();
         heal += (first - hp) * b.lifesteal;
     }
 
     if (b.gunblade) event(() => hit(MAGIC, evaluate(b.gunblade!)));
-    let nextAttack = 0;
     while (hp > 0 && t < FIGHT) {
         const start = Math.max(t, nextAttack);
+        if (start >= stunAt) {
+            // Immobilisé : ni attaque ni compétence.
+            advance(Math.min(FIGHT, Math.max(t, stunAt) + 0.5 + random!()));
+            nextAttack = Math.max(nextAttack, t);
+            stunAt = t - Math.log(1 - random!()) / c.stuns!;
+            continue;
+        }
         let chosen = "";
         let when = Infinity;
         for (const key of rotation) {
-            if (!b.rank[key] || mana < cost(key)) continue;
+            if (!b.rank[key] || !(key in KITS[b.id].spells)) continue;
+            if (mana < cost(key) || kit.wants?.(key) === false) continue;
             const from = Math.max(t, ready[key]);
             if (from <= start && from < when && from < FIGHT) {
                 when = from;
@@ -676,9 +622,14 @@ export function simulate(
         }
         if (chosen) {
             advance(when);
-            if (hp > 0) event(() => cast(chosen));
+            // Entre la décision et le lancer, une plume a pu disparaître.
+            if (hp > 0 && kit.wants?.(chosen) !== false)
+                event(() => cast(chosen));
             continue;
         }
+        // La vitesse se lit au départ du coup : un bonus a pu finir entre-temps.
+        advance(Math.min(start, FIGHT));
+        if (hp <= 0) break;
         const period = 1 / attackSpeed().speed;
         const land = start + period * b.champion.windup;
         if (land > FIGHT) {
@@ -688,7 +639,13 @@ export function simulate(
         advance(land);
         if (hp <= 0) break;
         event(attackLands);
-        nextAttack = start + period / c.uptime;
+        // Au hasard : même temps perdu en moyenne, mais par à-coups.
+        const pause =
+            period *
+            (1 / c.uptime - 1) *
+            (random ? -Math.log(1 - random()) : 1);
+        nextAttack = start + period + pause;
+        pauseEnd = land + pause;
     }
     const kill = hp <= 0 ? t : (FIGHT * target.hp) / Math.max(1, dealt);
     return {
@@ -701,21 +658,6 @@ export function simulate(
         split,
     };
 }
-const wCache = new WeakMap<Build, Linear>();
-function compileW(b: Build) {
-    let line = wCache.get(b);
-    if (!line) {
-        line = compile(
-            b.champion.spells.KaisaW,
-            "TotalDamage",
-            b.level,
-            b.rank.W,
-        );
-        wCache.set(b, line);
-    }
-    return line;
-}
-
 /** Le meilleur enchaînement de compétences pour ce combat. */
 export function best(
     b: Build,
@@ -724,7 +666,10 @@ export function best(
     options: Options = {},
 ) {
     let result: (Outcome & { rotation: string }) | undefined;
-    const rotations = ROTATIONS[b.id].slice(0, options.simple ? 1 : undefined);
+    const rotations = KITS[b.id].rotations.slice(
+        0,
+        options.simple ? 1 : undefined,
+    );
     for (const rotation of rotations) {
         const outcome = simulate(b, target, c, rotation, options);
         if (!result || outcome.pace < result.pace)

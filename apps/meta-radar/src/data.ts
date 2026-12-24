@@ -18,6 +18,7 @@ export type Champion = {
     attackSpeedRatio: number;
     attackSpeedGrowth: number;
     range: number;
+    moveSpeed: number;
     windup: number;
     spells: Record<string, Spell>;
 };
@@ -26,6 +27,9 @@ export type Item = {
     nameFr: string;
     gold: number;
     boots: boolean;
+    /** Absent pour un objet fini. */
+    part?: "départ" | "composant";
+    from: string[];
     stats: Record<string, number>;
     groups: string[];
     values: Record<string, number>;
