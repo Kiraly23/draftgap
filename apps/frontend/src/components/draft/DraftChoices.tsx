@@ -5,10 +5,51 @@ import type { Advice } from "@draftgap/core/src/draft/recommendation";
 import type { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { displayNameByRole } from "@draftgap/core/src/models/Role";
 import { useDataset } from "../../contexts/DatasetContext";
+import { useDraftSuggestions } from "../../contexts/DraftSuggestionsContext";
 import { useUser } from "../../contexts/UserContext";
 import { championName } from "../../utils/i18n";
 import { Button } from "../common/Button";
 import { ChampionIcon } from "../icons/ChampionIcon";
+
+const exposureText = {
+    low: "En blind : peu exposé.",
+    medium: "En blind : moyennement exposé.",
+    high: "En blind : très exposé.",
+};
+
+/** Who can answer a pick, and whom it answers. Never part of its score. */
+function PickAnswers(props: {
+    suggestion: Suggestion;
+    /** The reason shown above: who it names is not told twice. */
+    reason: string;
+}) {
+    const { pickAnswers } = useDraftSuggestions();
+    const { name } = useChoiceText();
+    const list = (keys: string[]) =>
+        new Intl.ListFormat("fr", { type: "conjunction" }).format(keys.map(name));
+    const lines = createMemo(() => {
+        const { championKey, role } = props.suggestion;
+        const found = pickAnswers(championKey, role);
+        if (!found) return [];
+        const clear = found.answers.filter(
+            (a) => a.clear && !props.reason.includes(name(a.championKey)),
+        );
+        const good = clear.filter((a) => a.rating > 0).map((a) => a.championKey);
+        const bad = clear.filter((a) => a.rating < 0).map((a) => a.championKey);
+        return [
+            good.length && `Répond bien à ${list(good)}.`,
+            bad.length && `En difficulté contre ${list(bad)}.`,
+            found.level && exposureText[found.level],
+            found.feared.length &&
+                `Réponses à craindre : ${list(found.feared.map((f) => f.championKey))}.`,
+        ].filter((line) => !!line);
+    });
+    return (
+        <Show when={lines().length}>
+            <p class="text-xs text-ink-2">{lines().join(" ")}</p>
+        </Show>
+    );
+}
 
 type Options = {
     choices: Suggestion[];
@@ -97,9 +138,15 @@ export function ExpressChoices(
                             </span>
                         </div>
                         <div class="mt-3 flex flex-wrap items-center gap-2">
-                            <p class="flex-1 min-w-36 text-ink-2">
-                                {reason(s, index() === 0 ? props.reason : undefined)}
-                            </p>
+                            <div class="flex-1 min-w-36 space-y-1">
+                                <p class="text-ink-2">
+                                    {reason(s, index() === 0 ? props.reason : undefined)}
+                                </p>
+                                <PickAnswers
+                                    suggestion={s}
+                                    reason={reason(s, index() === 0 ? props.reason : undefined)}
+                                />
+                            </div>
                             <Show when={index() > 0}>
                                 <Button
                                     variant="transparent"
@@ -217,7 +264,13 @@ export function ChoiceComparison(
                                                 </div>
                                             </div>
                                         </div>
-                                        <p class="flex-1 text-ink-2">{reason(current())}</p>
+                                        <p class="text-ink-2">{reason(current())}</p>
+                                        <div class="flex-1">
+                                            <PickAnswers
+                                                suggestion={current()}
+                                                reason={reason(current())}
+                                            />
+                                        </div>
                                         <Show when={current().anticipatedWinrate !== undefined}>
                                             <span class="text-xs text-ink-2">
                                                 Après réponse ·{" "}

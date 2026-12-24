@@ -5,6 +5,12 @@ import {
     Suggestion,
 } from "@draftgap/core/src/draft/suggestions";
 import { anticipateEnemyResponse } from "@draftgap/core/src/draft/anticipation";
+import {
+    exposureScale,
+    laneAnswers,
+    lanesOf,
+    pickExposure,
+} from "@draftgap/core/src/draft/robustness";
 import { WeightedTeamComp } from "@draftgap/core/src/draft/team-comp";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDataset } from "./DatasetContext";
@@ -14,14 +20,18 @@ import { useOwnDuo } from "../hooks/useOwnDuo";
 import { useDraft } from "./DraftContext";
 import { usePersonal } from "./PersonalContext";
 import { personalInputs } from "@draftgap/core/src/draft/advice";
+import type { Role } from "@draftgap/core/src/models/Role";
 import type { AdviceMode } from "@draftgap/core/src/models/user/Config";
 import { step } from "../utils/timings";
+
+/** How likely an assignment of the enemy roles must be to name your opponent. */
+const SURE_ROLES = 0.8;
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
     const { config } = useUser();
     const { roleFilter, myRole } = useDraftFilters();
-    const { bans, ownedChampions } = useDraft();
+    const { bans, ownedChampions, selection } = useDraft();
     const duo = useOwnDuo();
     const playerRole = () => myRole(duo.setup()?.myRole);
     const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
@@ -118,7 +128,50 @@ export function createDraftSuggestionsContext() {
         );
     });
 
+    const exposureWord = createMemo(() => {
+        const month = dataset30Days();
+        return month && exposureScale(month, draftAnalysisConfig());
+    });
+    /**
+     * How a pick of the selected team can be answered, and how it answers
+     * those already there. Told next to its score, never part of it.
+     */
+    function pickAnswers(championKey: string, role: Role) {
+        const month = dataset30Days();
+        if (!month) return;
+        const mine = selection.team !== "opponent";
+        const comps = [allyWeightedComps(), opponentWeightedComps()];
+        const [ours, theirs] = mine ? comps : comps.reverse();
+        const settings = draftAnalysisConfig();
+        const exposure = pickExposure(
+            month,
+            championKey,
+            role,
+            ours,
+            theirs,
+            settings,
+            bans,
+        );
+        // A doubtful role is no reason to say who you face
+        const sure = theirs.find((c) => c.probability >= SURE_ROLES);
+        const blind =
+            !!exposure?.from.length &&
+            exposure.from.length === lanesOf(role).length &&
+            theirs.every(({ comp }) => lanesOf(role).every((r) => !comp.has(r)));
+        return {
+            // With the bans: once its counters are out, a pick is less exposed
+            level: blind
+                ? exposureWord()?.(championKey, role, exposure)
+                : undefined,
+            feared: exposure?.feared ?? [],
+            answers: sure
+                ? laneAnswers(month, championKey, role, sure.comp, settings)
+                : [],
+        };
+    }
+
     return {
+        pickAnswers,
         allySuggestions,
         suggestionsIn,
         theorySuggestions,
