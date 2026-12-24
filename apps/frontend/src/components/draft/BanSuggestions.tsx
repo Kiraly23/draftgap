@@ -16,8 +16,10 @@ import {
     roleFromPosition,
     useLolClient,
 } from "../../contexts/LolClientContext";
+import { usePersonal } from "../../contexts/PersonalContext";
 import { useOwnDuo } from "../../hooks/useOwnDuo";
 import { useUser } from "../../contexts/UserContext";
+import { banPool, keptFromBans } from "../../utils/banPool";
 import { championName } from "../../utils/i18n";
 import { ChampionIcon } from "../icons/ChampionIcon";
 import { LolChampSelectChampSelectPlayerSelection } from "../../types/Lcu";
@@ -51,6 +53,7 @@ export function BanSuggestions(props: {
     const { myRole: roleInDraft } = useDraftFilters();
     const { clientState, champSelectSession } = useLolClient();
     const { config, favouritePicks } = useUser();
+    const personal = usePersonal();
     const duo = useOwnDuo();
     /** The role you play in this draft: your position, the duo's, else yours. */
     const myRole = () => roleInDraft(duo.setup()?.myRole);
@@ -123,43 +126,30 @@ export function BanSuggestions(props: {
         { equals: samePick },
     );
 
-    /**
-     * What you may play in your role: your stated pick when there is one,
-     * else the champions played in duo, focused and marked as favourites.
-     */
-    const pool = createMemo((): PoolPick[] => {
-        const own = ownPick();
-        if (own) return [own];
-
-        const role = myRole();
-        const weights = new Map<string, number>();
-        const add = (championKey: string, pickRole: Role | undefined) => {
-            if (pickRole !== role) return;
-            if (!dataset()?.championData[championKey]) return;
-            weights.set(championKey, (weights.get(championKey) ?? 0) + 1);
-        };
-        for (const game of duo.allGames()) {
-            add(
-                game.me.championKey,
-                duo.analyses()[game.gameId]?.me.role ?? duo.setup()?.myRole,
-            );
-        }
-        for (const focus of [
-            ...Object.values(config.focusHistory ?? {}),
-            ...(config.focus ? [config.focus] : []),
-        ]) {
-            add(focus.championKey, focus.role);
-        }
-        for (const favourite of favouritePicks()) {
-            const [championKey, pickRole] = favourite.split(":");
-            add(championKey, Number(pickRole) as Role);
-        }
-        return [...weights].map(([championKey, weight]) => ({
-            championKey,
-            role,
-            weight,
-        }));
-    });
+    /** The pool you use in your role, whatever you have stated. */
+    const chosen = () => personal.poolIn(myRole())?.champions ?? [];
+    const pool = createMemo((): PoolPick[] =>
+        banPool({
+            role: myRole(),
+            stated: ownPick(),
+            chosen: chosen(),
+            seen: [
+                ...duo.allGames().map((game) => ({
+                    championKey: game.me.championKey,
+                    role:
+                        duo.analyses()[game.gameId]?.me.role ??
+                        duo.setup()?.myRole,
+                })),
+                ...Object.values(config.focusHistory ?? {}),
+                ...(config.focus ? [config.focus] : []),
+                ...[...favouritePicks()].map((favourite) => {
+                    const [championKey, role] = favourite.split(":");
+                    return { championKey, role: Number(role) as Role };
+                }),
+            ],
+            known: (key) => !!dataset()?.championData[key],
+        }),
+    );
 
     /**
      * What your duo partner may play in their role: their stated pick, else
@@ -189,6 +179,15 @@ export function BanSuggestions(props: {
         }));
     });
 
+    /** Champions of your side, never proposed as a ban. */
+    const kept = createMemo(() =>
+        keptFromBans({
+            pools: [pool(), partnerPool()],
+            chosen: chosen(),
+            wanted: [props.planned, ...allyTeam.map((p) => p.hoverKey)],
+        }),
+    );
+
     const suggestions = createMemo(() => {
         if (!isLoaded() || !banPhase()) return [];
         const unavailable = [
@@ -196,8 +195,6 @@ export function BanSuggestions(props: {
             ...[...allyTeam, ...opponentTeam].flatMap((p) =>
                 p.hoverKey ? [p.hoverKey] : [],
             ),
-            // Never the pick advised right above
-            ...(props.planned ? [props.planned] : []),
         ];
         const held = [ownPick()?.role ?? myRole()];
         const partner = partnerRole();
@@ -211,6 +208,7 @@ export function BanSuggestions(props: {
             {
                 pool: [...pool(), ...partnerPool()],
                 unavailable,
+                keep: kept(),
                 heldRoles: held,
             },
         ).slice(0, SHOWN);
@@ -230,13 +228,7 @@ export function BanSuggestions(props: {
             opponentWeightedComps(),
             draftAnalysisConfig(),
             bans,
-            new Set(
-                [...pool(), ...partnerPool()]
-                    .map((p) => p.championKey)
-                    .concat(
-                        allyTeam.flatMap((p) => (p.hoverKey ? [p.hoverKey] : [])),
-                    ),
-            ),
+            kept(),
         );
         return found.length ? { championKey, bans: found } : undefined;
     });

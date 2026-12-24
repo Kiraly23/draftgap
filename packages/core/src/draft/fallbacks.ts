@@ -60,7 +60,12 @@ export function facing(
         });
 }
 
-export type Outcome = { pick?: Advice; tied: ReadonlySet<string>; outside: boolean };
+export type Outcome = {
+    pick?: Advice;
+    /** What `recommend` allows to stay on: ties, within the mastery cap. */
+    keepable: ReadonlySet<string>;
+    outside: boolean;
+};
 export type Fallback = {
     /** Taken or banned: your plan. Shown by the enemy: its counter. */
     when: "gone" | "countered";
@@ -76,12 +81,11 @@ export type Fallback = {
  * What to play when the plan falls through: if it is taken or banned, and if
  * one of its counters shows up. Each case is the advice itself, asked again.
  *
- * `before` is what was told last time: it stays while it is as good as the
- * new best, so that the plan does not change for no reason.
+ * `before` is what was told last time: it stays while the rules of the advice
+ * allow it, mastery cap included, so that the plan does not change for no reason.
  */
 export function fallbacks(options: {
     planned: string;
-    role: Role;
     counters: string[];
     /** The advice without your plan. */
     gone: () => Outcome;
@@ -89,21 +93,21 @@ export function fallbacks(options: {
     countered: (championKey: string) => Outcome | undefined;
     before?: Fallback[];
 }): Fallback[] {
-    const { planned, role, counters, gone, countered, before = [] } = options;
+    const { planned, counters, gone, countered, before = [] } = options;
     const settle = (
         when: Fallback["when"],
         championKey: string,
         outcome?: Outcome,
     ): Fallback[] => {
         if (!outcome?.pick) return [];
-        const { tied, outside } = outcome;
+        const { keepable, outside } = outcome;
         const best = outcome.pick.suggestion.championKey;
         const last = before.find(
             (f) => f.when === when && f.championKey === championKey,
         )?.instead;
         const good = (key?: string): key is string =>
-            key !== undefined && (key === best || tied.has(`${key}:${role}`));
-        // The plan first: no reason to leave it for a pick no better
+            key !== undefined && (key === best || keepable.has(key));
+        // The plan first: no reason to leave it while it is allowed
         const instead =
             when === "countered" && good(planned)
                 ? planned

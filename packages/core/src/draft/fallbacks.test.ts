@@ -5,6 +5,10 @@ import { ROLES } from "../models/Role";
 import type { AnalyzeDraftConfig } from "./analysis";
 import { facing, fallbacks, type Outcome } from "./fallbacks";
 import { protectiveBans } from "./protect";
+import { ratingToWinrate, winrateToRating } from "../rating/ratings";
+import { adviseMe, MASTERY_CAP } from "./advice";
+import { suggestBans } from "./bans";
+import { recommend } from "./recommendation";
 import type { Suggestion } from "./suggestions";
 
 const config: AnalyzeDraftConfig = {
@@ -98,7 +102,7 @@ const outcome = (key: string, tied: string[] = []): Outcome => ({
         reason: "best",
         contenderCount: 1 + tied.length,
     },
-    tied: new Set([key, ...tied].map((k) => `${k}:0`)),
+    keepable: new Set([key, ...tied]),
     outside: false,
 });
 
@@ -120,7 +124,6 @@ describe("plans B", () => {
     });
     const base = {
         planned: "plan",
-        role: 0 as const,
         counters: ["hard"],
         gone: () => outcome("other"),
         countered: () => outcome("other"),
@@ -150,11 +153,120 @@ describe("plans B", () => {
         expect(worse[0].instead).toBe("other");
     });
     test("rien à dire quand rien n'est jouable ou que le rôle est inconnu", () => {
-        const empty: Outcome = { tied: new Set(), outside: false };
+        const empty: Outcome = { keepable: new Set(), outside: false };
         expect(
             fallbacks({
                 ...base, gone: () => empty, countered: () => undefined,
             }),
         ).toEqual([]);
+    });
+});
+
+describe("plans B et plafond de la maîtrise", () => {
+    /** Same uncertainty for all: three points apart is still a tie. */
+    const scored = (championKey: string, winrate: number) => {
+        const rating = winrateToRating(winrate);
+        return {
+            ...row(championKey, ratingToWinrate(rating)),
+            draftResult: {
+                totalRating: rating,
+                ratingStdError: 20,
+                winrate: ratingToWinrate(rating),
+            },
+            effects: [{ scenario: 0, weight: 1, rating, variance: 400 }],
+        } as unknown as Suggestion;
+    };
+    const ask = (
+        rows: Suggestion[],
+        mode: "personal" | "pool" = "personal",
+        favourites: string[] = [],
+    ) =>
+        adviseMe({
+            mode,
+            rows,
+            theory: rows,
+            pool: { champions: rows.map((r) => r.championKey), priority: favourites },
+            known: true,
+            stats: { edges: {}, practice: { "old:0": 900, "near:0": 10 } },
+            rules: {
+                bans: new Set(),
+                playerRole: 0,
+                favourite: () => false,
+                objective: "familiar",
+            },
+        });
+    const before = [
+        {
+            when: "gone" as const,
+            championKey: "plan",
+            instead: "old",
+            holds: false,
+            outside: false,
+        },
+    ];
+    const told = (advice: ReturnType<typeof ask>, last = before) =>
+        fallbacks({
+            planned: "plan",
+            counters: [],
+            gone: () => advice,
+            countered: () => undefined,
+            before: last,
+        })[0].instead;
+
+    test("un ancien plan B au-delà du plafond n'est pas gardé", () => {
+        expect(MASTERY_CAP).toBe(1.5);
+        const advice = ask([scored("best", 0.52), scored("old", 0.5)]);
+        expect(advice.tied.has("old:0")).toBe(true);
+        expect(told(advice)).toBe("best");
+    });
+    test("sous le plafond, il est gardé", () => {
+        const advice = ask([scored("best", 0.512), scored("old", 0.5)]);
+        expect(told(advice)).toBe("old");
+    });
+    test("le plan contré ne tient pas non plus au-delà du plafond", () => {
+        const rows = [scored("best", 0.52), scored("old", 0.5)];
+        const [met] = fallbacks({
+            planned: "old",
+            counters: ["hard"],
+            gone: () => ({ keepable: new Set(), outside: false }),
+            countered: () => ask(rows),
+        });
+        expect(met).toMatchObject({ instead: "best", holds: false });
+    });
+    test("sans plafond en mode Mon pool, une égalité suffit", () => {
+        const rows = [scored("best", 0.52), scored("old", 0.5)];
+        expect(told(ask(rows, "pool"))).toBe("old");
+    });
+    test("un favori à égalité passe avant l'ancien plan B", () => {
+        const rows = [scored("best", 0.51), scored("old", 0.505), scored("fav", 0.5)];
+        expect(told(ask(rows, "personal", ["fav"]))).toBe("fav");
+    });
+    test("en mode Optimal, l'égalité seule décide", () => {
+        const advice = recommend([scored("best", 0.52), scored("old", 0.5)], {
+            bans: new Set(),
+            playerRole: 0,
+            favourite: () => false,
+            objective: "solid",
+            mastery: () => 0,
+        });
+        expect(advice.keepable.has("old")).toBe(true);
+    });
+});
+
+describe("champions gardés", () => {
+    test("jamais proposés au ban, mais toujours défendus", () => {
+        const pool = [{ championKey: "plan", role: 0 as const, weight: 1 }];
+        const ask = (options: object) =>
+            suggestBans(data, data, new Map(), new Map(), config, {
+                pool,
+                ...options,
+            });
+        const value = (bans: ReturnType<typeof ask>) =>
+            bans.find((b) => b.championKey === "hard")?.value;
+        const usual = ask({});
+        expect(value(usual)).toBeGreaterThan(0);
+        // Garder le pick prévu ne le retire pas du calcul
+        expect(value(ask({ keep: new Set(["plan"]) }))).toBe(value(usual)!);
+        expect(value(ask({ keep: new Set(["hard"]) }))).toBeUndefined();
     });
 });

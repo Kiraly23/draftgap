@@ -35,7 +35,6 @@ export function Fallbacks(props: { planned: Suggestion; rows: Suggestion[] }) {
         const mode = config.adviceMode;
         return fallbacks({
             planned: championKey,
-            role,
             counters: feared.map((f) => f.championKey),
             gone: () => adviseIn(mode, props.rows, { without: [championKey] }),
             countered: (key) => {

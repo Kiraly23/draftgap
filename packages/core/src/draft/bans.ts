@@ -24,6 +24,8 @@ export type BanOptions = {
     pool?: PoolPick[];
     /** Banned already, or picked or hovered by anyone: never proposed. */
     unavailable?: Iterable<string>;
+    /** Never proposed either, but still weighed when in the pool. */
+    keep?: ReadonlySet<string>;
     /**
      * Roles your side holds whoever ends up playing them, known pool or not:
      * yours, and your duo partner's. A strong champion counts there, as
@@ -196,7 +198,7 @@ export function suggestBans(
             harms.reduce((s, h, i) => s + h.harm * shares[i], 0) / total;
 
         candidates.forEach((championKey, i) => {
-            if (yours.has(championKey)) return;
+            if (yours.has(championKey) || options.keep?.has(championKey)) return;
             const pickShare = shares[i] / total;
             const roles = byChampion.get(championKey) ?? [];
             roles.push({

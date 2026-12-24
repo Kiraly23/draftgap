@@ -76,7 +76,15 @@ export type Advice = {
 export function recommend(rows: Suggestion[], rules: PickRules) {
     const legal = rows.filter((s) => playable(s, rules));
     const tied = new Set<string>();
-    const result = (pick?: Advice) => ({ pick, tied, legal });
+    /**
+     * Picks an earlier advice may be left on without breaking a rule: those
+     * tied, among your favourites when there are some, and within the cap.
+     */
+    const keepable = new Set<string>();
+    const result = (pick?: Advice) => {
+        if (pick) keepable.add(pick.suggestion.championKey);
+        return { pick, tied, keepable, legal };
+    };
     if (!legal.length) return result();
 
     const best = legal.reduce((a, b) =>
@@ -97,6 +105,7 @@ export function recommend(rows: Suggestion[], rules: PickRules) {
     const favourites = contenders.filter((s) =>
         rules.favourite(s.championKey, s.role),
     );
+    for (const s of favourites) keepable.add(s.championKey);
     if (favourites.length)
         return result({
             suggestion: strongest(favourites), reason: "favourite", contenderCount,
@@ -112,6 +121,7 @@ export function recommend(rows: Suggestion[], rules: PickRules) {
     const close = contenders.filter(
         (s) => best.draftResult.winrate - s.draftResult.winrate <= cap + 1e-9,
     );
+    for (const s of close) keepable.add(s.championKey);
     if (rules.objective !== "solid" && close.some((s) => points(s) > 0)) {
         const choose = rules.objective === "learn" ? Math.min : Math.max;
         const target = choose(...close.map(points));
