@@ -187,3 +187,51 @@ describe("draft advice", () => {
         expect(from(["B"], rows.map((s) => s.championKey))).toEqual([undefined, false]);
     });
 });
+
+describe("what mastery may give up", () => {
+    const row = (championKey: string, winrate: number) => {
+        const totalRating = winrateToRating(winrate);
+        return {
+            championKey,
+            role: Role.Top,
+            draftResult: { totalRating, winrate, ratingStdError: 10 },
+            effects: [
+                { scenario: 0, weight: 1, rating: totalRating, variance: 100 },
+            ],
+        } as unknown as Suggestion;
+    };
+    const familiar = (gap: number, masteryCap?: number, extra = 0) =>
+        recommend([row("best", 0.53), row("known", 0.53 - gap / 100 + extra)], {
+            ...rules,
+            objective: "familiar",
+            mastery: (key) => (key === "known" ? 200_000 : 0),
+            masteryCap,
+        }).pick!.suggestion.championKey;
+
+    it("stops at the cap", () => {
+        expect(familiar(2.5)).toBe("known");
+        expect(familiar(2.5, 1.5)).toBe("best");
+        expect(familiar(1.5, 1.5)).toBe("known");
+        expect(familiar(0.5, 0)).toBe("best");
+    });
+
+    it("leaves an edge your games have shown in the score", () => {
+        // 2.5 points behind from the draft alone, 2 of them made up by results
+        expect(familiar(2.5, 1.5, 0.02)).toBe("known");
+        expect(familiar(2.5, 0, 0.03)).toBe("known");
+    });
+
+    it("does not bear on favourites, nor on learning", () => {
+        const rows = [row("best", 0.53), row("other", 0.505)];
+        const at = (opts: Partial<PickRules>) =>
+            recommend(rows, { ...rules, masteryCap: 1, ...opts }).pick!
+                .suggestion.championKey;
+        expect(at({ favourite: (key) => key === "other" })).toBe("other");
+        expect(
+            at({
+                objective: "learn",
+                mastery: (key) => (key === "best" ? 9_000 : 0),
+            }),
+        ).toBe("other");
+    });
+});
