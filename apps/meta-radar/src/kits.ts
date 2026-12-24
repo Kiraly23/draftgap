@@ -33,6 +33,12 @@ export type World = {
     onHit: () => void;
     spellblade: () => void;
     abilityHit: (share: number) => void;
+    /** Effets « à l'attaque » d'une compétence qui compte comme une attaque. */
+    proc: (count: number) => void;
+    /** Dégâts bruts sur chaque autre cible proche. */
+    splash: (type: number, raw: number) => void;
+    /** Autres cibles proches encore en vie. */
+    nearby: () => number;
 };
 export type Kit = {
     castTime: (key: string) => number;
@@ -52,6 +58,8 @@ export type Kit = {
     /** Attend un moment utile pour lancer. */
     wants?: (key: string) => boolean;
     resets?: (key: string) => boolean;
+    /** Changement de cible : les marques restent sur l'ancienne. */
+    swap?: () => void;
 };
 export type Definition = {
     /** Compétences montées en premier, d'après les plus jouées. */
@@ -89,9 +97,15 @@ const kaisa: Definition = {
         const { b, c, target, ready } = w;
         const { KaisaQ, KaisaE } = b.champion.spells;
         let plasma = 0;
+        let marked = 0;
         let share = 0;
         let speedUntil = -1;
+        const fade = () => {
+            if (w.now() - marked > 4) plasma = 0;
+            marked = w.now();
+        };
         const mark = (count: number) => {
+            fade();
             for (let i = 0; i < count; i++) {
                 if (plasma < 4) {
                     plasma++;
@@ -114,7 +128,9 @@ const kaisa: Definition = {
                       : 0,
             speed: () =>
                 w.now() < speedUntil ? KaisaE.effects[4][b.rank.E] : 0,
+            swap: () => (plasma = 0),
             onHit() {
+                fade();
                 w.hit(
                     MAGIC,
                     w.evaluate(b.lines.base) +
@@ -128,14 +144,19 @@ const kaisa: Definition = {
             },
             cast(key, accuracy) {
                 if (key === "Q") {
-                    const missiles = (b.evolved.Q ? 12 : 6) * c.isolation;
+                    const near = w.nearby();
+                    const missiles =
+                        (b.evolved.Q ? 12 : 6) *
+                        (near ? 1 / (1 + near) : c.isolation);
                     const rank = b.rank.Q;
                     const each =
                         at(KaisaQ, "BaseDamage", rank) +
                         at(KaisaQ, "BonusADRatio", rank) * w.bonusAd() +
                         at(KaisaQ, "APRatio", rank) * w.ap();
                     const extra = at(KaisaQ, "ExtraHitReduction", rank);
-                    w.hit(PHYSICAL, each * (1 + (missiles - 1) * extra), true);
+                    const total = each * (1 + (missiles - 1) * extra);
+                    w.hit(PHYSICAL, total, true);
+                    w.splash(PHYSICAL, total);
                     w.abilityHit(1);
                 } else if (key === "W") {
                     w.hit(MAGIC, w.evaluate(b.lines.W) * accuracy, true);
@@ -207,6 +228,7 @@ const kogmaw: Definition = {
                             accuracy,
                         true,
                     );
+                    w.splash(MAGIC, raw * accuracy);
                 } else {
                     const spell =
                         key === "Q" ? spells.KogMawQ : spells.KogMawVoidOoze;
@@ -214,6 +236,7 @@ const kogmaw: Definition = {
                         at(spell, "BaseDamage", rank) +
                         at(spell, "APRatio", rank) * w.ap();
                     w.hit(MAGIC, raw * accuracy, true);
+                    if (key === "E") w.splash(MAGIC, raw * accuracy);
                     // Un tir manqué ne réduit rien : durée moyenne raccourcie.
                     if (key === "Q") shredUntil = w.now() + 4 * accuracy;
                 }
@@ -242,16 +265,24 @@ const jinx: Definition = {
         const rockets = w.rotation.startsWith("F");
         const most = at(JinxQ, "MinigunAttackSpeedMax", b.rank.Q) / 100;
         let stacks = 0;
+        let last = 0;
+        // Un cumul tombe toutes les 2,5 s sans attaquer.
+        const left = () =>
+            Math.max(0, stacks - Math.floor((w.now() - last) / 2.5));
         return {
             castTime: (key) =>
                 (key === "W"
                     ? Math.max(0.4, 0.6 - 0.08 * w.speedBonus())
                     : 0.6) + (w.options.castDelay ?? 0),
-            speed: () => (rockets ? 0 : (most * stacks) / 3),
+            speed: () => (rockets ? 0 : (most * left()) / 3),
             speedShare: () => (rockets ? 0.9 : 1),
-            attack: (damage) => damage * (rockets ? 1.1 : 1),
+            attack(damage) {
+                if (rockets) w.splash(PHYSICAL, damage * 1.1);
+                return damage * (rockets ? 1.1 : 1);
+            },
             afterAttack() {
-                stacks = Math.min(3, stacks + 1);
+                stacks = Math.min(3, left() + 1);
+                last = w.now();
             },
             wants: (key) => key !== "R" || w.health() < target.hp / 2,
             cast(key, accuracy) {
@@ -332,13 +363,12 @@ const xayah: Definition = {
                     feathers = [];
                     w.hit(PHYSICAL, total * accuracy, true);
                 } else {
-                    w.hit(
-                        PHYSICAL,
+                    const raw =
                         w.evaluate(b.lines[key]) *
-                            (key === "Q" ? 2 : 1) *
-                            accuracy,
-                        true,
-                    );
+                        (key === "Q" ? 2 : 1) *
+                        accuracy;
+                    w.hit(PHYSICAL, raw, true);
+                    w.splash(PHYSICAL, raw);
                     drop(key === "Q" ? 2 : 5);
                 }
                 w.abilityHit(accuracy);
@@ -359,17 +389,21 @@ const vayne: Definition = {
     create(w) {
         const { b, target } = w;
         const { VayneSilveredBolts, VayneInquisition } = b.champion.spells;
-        const bolts = Math.max(
-            at(VayneSilveredBolts, "DamageFloor", b.rank.W),
-            at(VayneSilveredBolts, "MaxHealthRatio", b.rank.W) * target.hp,
-        );
+        const bolts = () =>
+            Math.max(
+                at(VayneSilveredBolts, "DamageFloor", b.rank.W),
+                at(VayneSilveredBolts, "MaxHealthRatio", b.rank.W) * target.hp,
+            );
         let marks = 0;
+        let marked = 0;
         let hourUntil = -1;
         let tumbled = false;
         const mark = () => {
+            if (w.now() - marked > 3.5) marks = 0;
+            marked = w.now();
             if (!b.rank.W || ++marks < 3) return;
             marks = 0;
-            w.hit(TRUE, bolts, true);
+            w.hit(TRUE, bolts(), true);
         };
         return {
             castTime: (key) => (key === "R" ? 0.4 : 0.25),
@@ -383,6 +417,7 @@ const vayne: Definition = {
                       at(VayneInquisition, "TumbleCDReduction", b.rank.R) / 100
                     : 1,
             resets: (key) => key === "Q",
+            swap: () => (marks = 0),
             onHit: mark,
             attack(damage) {
                 if (tumbled) {
@@ -420,6 +455,7 @@ const ezreal: Definition = {
     create(w) {
         const { b, ready } = w;
         let stacks = 0;
+        let last = 0;
         let orb = 0;
         const detonate = (share: number) => {
             if (!orb) return;
@@ -430,28 +466,31 @@ const ezreal: Definition = {
         return {
             castTime: (key) =>
                 (key === "R" ? 1 : 0.25) + (w.options.castDelay ?? 0),
-            speed: () => 0.1 * stacks,
+            speed: () => (w.now() - last > 6 ? 0 : 0.1 * stacks),
+            swap: () => (orb = 0),
             attack(damage) {
                 detonate(1);
                 return damage;
             },
             cast(key, accuracy) {
+                if (w.now() - last > 6) stacks = 0;
                 stacks = Math.min(5, stacks + accuracy);
+                last = w.now();
                 if (key === "W") {
                     orb = accuracy;
                     return;
                 }
                 if (!accuracy) return;
-                w.hit(
-                    key === "Q" ? PHYSICAL : MAGIC,
-                    w.evaluate(b.lines[key]) * accuracy,
-                    true,
-                );
+                const raw = w.evaluate(b.lines[key]) * accuracy;
+                w.hit(key === "Q" ? PHYSICAL : MAGIC, raw, true);
+                if (key === "R") w.splash(MAGIC, raw);
                 if (key === "Q") {
                     w.scaled(accuracy, () => {
                         w.onHit();
                         w.spellblade();
                     });
+                    // Le Q compte comme une attaque pour Kraken, Guinsoo, Yun Tal.
+                    w.proc(accuracy);
                     for (const k of ["Q", "W", "E", "R"])
                         ready[k] -= 1.5 * accuracy;
                 }

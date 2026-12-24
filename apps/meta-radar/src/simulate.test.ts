@@ -4,8 +4,18 @@ import { compile, hashName } from "./formulas";
 import { MODELLED, OMITTED, offensiveItems } from "./items";
 import { INDICATORS, pareto, type Indicators } from "./indicators";
 import { fights, scenes, seeded } from "./montecarlo";
-import { curve, thresholds } from "./progress";
-import { CONDITIONS, STAGES, targets, type Runes } from "./scenarios";
+import {
+    baskets,
+    bounder,
+    leftover,
+    margin,
+    ranked,
+    optimum,
+    price,
+} from "./budget";
+import { goldAt, muramanaAt, QUEST, slotsAt, START, yunTalAt } from "./economy";
+import { cheapestEvolution, curve, thresholds } from "./progress";
+import { CONDITIONS, RUNES, STAGES, targets, type Runes } from "./scenarios";
 import { best, prepare, simulate } from "./simulate";
 import expected from "../verification/expected.json";
 
@@ -33,6 +43,7 @@ const IDS: Record<string, string> = {
     trinity: "3078",
     hexo: "2523",
     axiom: "6696",
+    cyclo: "6699",
 };
 const build = (champion: string, items: string[], level = 13, boots = "3006") =>
     prepare({ patch, champion, level, items, boots, runes });
@@ -114,6 +125,21 @@ describe("simulateur", () => {
                 expect(Math.abs(r.kill - e.kill)).toBeLessThan(0.03);
             else expect(r.damage[2] / e.dealt).toBeCloseTo(1, 2);
         });
+    test("la létalité du Cyclosabre compte pour ses propres dégâts", () => {
+        const b = build("vayne", ["6699"]);
+        const hp = 1000;
+        const first = (armor: number) => {
+            const cyclosword = { ...b.cyclosword!, share: 0 };
+            const foe = { name: "", hp, bonusHp: 0, armor, mr: 0 };
+            const damage = (x: typeof b) =>
+                simulate(x, foe, { ...CONDITIONS[0], uptime: 0.01 }, "", {
+                    length: 1,
+                }).damage[0];
+            return damage(b) - damage({ ...b, cyclosword });
+        };
+        // 10 + 12 de létalité annulent 22 d'armure : 6 % des PV en entier.
+        expect(first(22)).toBeCloseTo(0.06 * hp, 5);
+    });
     test("relancer l'attaque n'efface pas le déplacement", () => {
         const b = prepare({
             patch,
@@ -121,12 +147,160 @@ describe("simulateur", () => {
             level: 13,
             items: ["3036", "3179", "6696", "1086"],
             boots: "3006",
-            runes: { keystone: "lames", slot: "fin" },
+            runes: { keystone: "tempo", slot: "fin" },
         });
         const time = (uptime: number) =>
-            simulate(b, targets(13, 3)[1], { ...CONDITIONS[0], uptime }, "Q")
+            simulate(b, targets(13, 3)[1], { ...CONDITIONS[0], uptime }, "RQ")
                 .pace;
-        expect(time(0.5) / time(1)).toBeGreaterThan(1.8);
+        expect(time(0.3) / time(0.5)).toBeGreaterThan(1.5);
+    });
+    test("plus d'accélération ne ralentit pas Vayne", () => {
+        // Le Q partait juste avant un tir et faisait perdre ce tir : 10 points
+        // d'accélération allongeaient alors le combat de 37 %.
+        const hybrid = [
+            "Pistolame Hextech",
+            "Brise-coques",
+            "Cœur de l'aube",
+        ].map(
+            (name) =>
+                Object.entries(patch.items).find(
+                    ([, item]) => item.nameFr === name,
+                )![0],
+        );
+        const time = (haste: number) => {
+            const items = {
+                ...patch.items,
+                x: {
+                    ...patch.items["1036"],
+                    groups: [],
+                    stats: {
+                        mFlatPhysicalDamageMod: 30,
+                        mPercentAttackSpeedMod: 0.45,
+                        mFlatCritChanceMod: 0.15,
+                        mFlatMagicDamageMod: 45,
+                        mAbilityHasteMod: haste,
+                    },
+                },
+            };
+            const b = prepare({
+                patch: { ...patch, items },
+                champion: "vayne",
+                level: 13,
+                items: [...hybrid, "x"],
+                boots: "3006",
+                runes: { keystone: "conquérant", slot: "début" },
+            });
+            return best(b, targets(13, 3)[2], CONDITIONS[1]).pace;
+        };
+        for (const haste of [5, 10, 20, 30, 40])
+            expect(time(haste) / time(0)).toBeLessThan(1.05);
+    });
+    test("Yun Tal et la Muramana se chargent séparément", () => {
+        const make = (charge: { yunTal: number; muramana: number }) =>
+            prepare({
+                patch,
+                champion: "ezreal",
+                level: 13,
+                items: ["3032", "3004"],
+                boots: "3006",
+                runes,
+                charge,
+            });
+        const [none, sharp, full] = [
+            { yunTal: 0, muramana: 1 },
+            { yunTal: 1, muramana: 0 },
+            { yunTal: 1, muramana: 1 },
+        ].map(make);
+        const plain = CONDITIONS[0];
+        const deal = (b: typeof none) =>
+            simulate(b, targets(13, 3)[2], plain, "Q").damage[0];
+        // Sans cumul de Yun Tal, la Muramana ajoute toujours ses dégâts.
+        expect(none.yunTalCrit).toBe(0);
+        expect(sharp.yunTalCrit).toBeCloseTo(0.25);
+        expect(none.muramana).toBe(1);
+        expect(full.mana - sharp.mana).toBe(500);
+        expect(deal(full)).toBeGreaterThan(deal(sharp) * 1.03);
+        expect(deal(full)).toBeGreaterThan(deal(none) * 1.03);
+    });
+    test("Déluge de lames profite à l'attaque qui le déclenche", () => {
+        const b = (keystone: Runes["keystone"]) =>
+            prepare({
+                patch,
+                champion: "jinx",
+                level: 13,
+                items: ["3031"],
+                boots: "3006",
+                runes: { keystone, slot: "début" },
+            });
+        const wall = { ...targets(13, 3)[2], hp: 1e6, bonusHp: 0 };
+        const hits = (keystone: Runes["keystone"], length: number) =>
+            simulate(b(keystone), wall, CONDITIONS[0], "", { length });
+        // Dégâts bruts dès le premier coup.
+        expect(hits("lames", 1).split[2]).toBeGreaterThan(0);
+        expect(hits("lames", 3).attacks).toBeGreaterThan(
+            hits("conquérant", 3).attacks,
+        );
+        // Trois lames, puis dix secondes d'attente.
+        const raw = hits("lames", 9).split[2];
+        expect(raw).toBeCloseTo(hits("lames", 5).split[2]);
+    });
+    test("les cumuls de combat se perdent sans attaquer", () => {
+        const b = {
+            ...build("jinx", ["3124"]),
+            runes: { keystone: "conquérant", slot: "fin" } as Runes,
+        };
+        const wall = { ...targets(13, 3)[2], hp: 1e6, bonusHp: 0 };
+        const run = (pause: number) =>
+            simulate(b, wall, CONDITIONS[0], "", {
+                length: 8 + pause,
+                breaks: [[4, 4 + pause]],
+            });
+        // Même temps d'attaque ; la Lame enragée retombe après 4 s sans coup.
+        expect(run(4.5).damage[2] / run(3).damage[2]).toBeLessThan(0.985);
+    });
+    test("le Q d'Ezreal fait avancer le Tueur de krakens et la Lame enragée", () => {
+        const wall = { ...targets(13, 3)[2], hp: 1e6, bonusHp: 0 };
+        const gain = (id: string) => {
+            const deal = (items: string[], rotation: string) =>
+                simulate(
+                    build("ezreal", items),
+                    wall,
+                    CONDITIONS[0],
+                    rotation,
+                    {
+                        length: 15,
+                    },
+                ).damage[2];
+            return (
+                deal([id], "Q") -
+                deal([], "Q") -
+                (deal([id], "") - deal([], ""))
+            );
+        };
+        expect(gain("6672")).toBeGreaterThan(0);
+        expect(gain("3124")).toBeGreaterThan(0);
+    });
+    test("le bonus de Dominik suit les PV supplémentaires, sur tous les dégâts", () => {
+        const wall = { ...targets(13, 3)[2], hp: 1e6, armor: 0, mr: 0 };
+        const deal = (bonusHp: number) =>
+            simulate(
+                prepare({
+                    patch,
+                    champion: "vayne",
+                    level: 13,
+                    items: ["3036"],
+                    boots: "",
+                    runes,
+                }),
+                { ...wall, bonusHp },
+                CONDITIONS[0],
+                "",
+            );
+        const [none, much] = [deal(0), deal(5000)];
+        const ratio = much.damage[2] / none.damage[2];
+        expect(ratio).toBeGreaterThan(1.1);
+        for (const kind of [0, 2])
+            expect(much.split[kind] / none.split[kind]).toBeCloseTo(ratio, 2);
     });
     test("un nerf plus petit qu'une attaque reste visible", async () => {
         const before = await loadPatch("16.23");
@@ -250,8 +424,7 @@ describe("économie", () => {
         runes,
     };
     const golds = Array.from({ length: 200 }, (_, i) => 500 + 60 * i);
-    test("ne dépense jamais plus que l'or gagné, ni plus de six cases", () => {
-        let last = 0;
+    test("ne dépense jamais plus que l'or gagné, ni plus que l'inventaire", () => {
         for (const p of curve(patch, "kaisa", path, golds)) {
             const price = p.items.reduce(
                 (s, id) => s + patch.items[id].gold,
@@ -259,9 +432,10 @@ describe("économie", () => {
             );
             expect(price).toBeLessThanOrEqual(p.gold);
             expect(p.left).toBeGreaterThanOrEqual(0);
-            expect(p.items.length).toBeLessThanOrEqual(6);
-            expect(price).toBeGreaterThanOrEqual(last);
-            last = price;
+            const boots = p.items.some((id) => patch.items[id].boots);
+            expect(p.items.length).toBeLessThanOrEqual(
+                slotsAt(p.minute, boots),
+            );
         }
     });
     test("le palier à deux objets laisse entrer Yun Tal, Dominik et jambières", () => {
@@ -279,6 +453,141 @@ describe("économie", () => {
         const reached = thresholds(patch, "kaisa", path);
         expect(reached.Q!.gold).toBeLessThan(reached.E!.gold);
     });
+    test("la quête libère la case des bottes, pas avant", () => {
+        expect(slotsAt(QUEST - 1, true)).toBe(6);
+        expect(slotsAt(QUEST, true)).toBe(7);
+        expect(slotsAt(QUEST, false)).toBe(6);
+    });
+    test("Yun Tal se charge avec le temps, selon le rythme", () => {
+        const at = (minute: number) =>
+            curve(patch, "jinx", { ...path, order: ["3032", "3036"] }, [
+                goldAt(minute),
+            ])[0].charge.yunTal;
+        const points = curve(
+            patch,
+            "jinx",
+            { ...path, order: ["3032", "3036"] },
+            [9, 12, 15, 18, 24].map(goldAt),
+        ).map((p) => p.charge.yunTal);
+        expect(at(9)).toBeLessThan(0.3);
+        expect(points).toEqual([...points].sort((a, b) => a - b));
+        expect(points.at(-1)).toBe(1);
+        expect(yunTalAt(12, 15, "lent")).toBeLessThan(
+            yunTalAt(12, 15, "rapide"),
+        );
+        expect(yunTalAt(12, 12)).toBe(0);
+        expect(muramanaAt(12, 12)).toBeLessThan(muramanaAt(12, 15));
+    });
+    test("deux objets de départ donnent le même or à dépenser", () => {
+        for (const starter of ["1086", "1055"]) {
+            const [p] = curve(
+                patch,
+                "jinx",
+                { starter, order: ["3031"], runes },
+                [START + patch.items["3031"].gold],
+            );
+            expect(p.items).toContain("3031");
+        }
+        // Le build populaire d'Ezreal entre sans or offert.
+        expect(leftover(patch, ["3078", "3004", "3161"], "3006")).toBe(17);
+    });
+    test("Percepteur, Yun Tal, Jambières, Lame et Dague font évoluer le E", () => {
+        const make = (items: string[]) =>
+            prepare({
+                patch,
+                champion: "kaisa",
+                level: 11,
+                items,
+                boots: "3006",
+                runes,
+            }).evolved.E;
+        expect(make(["6676", "3032", "1055", "1042"])).toBe(true);
+        expect(make(["6676", "3032", "1055"])).toBe(false);
+        // L'arc de Doran suffit, sans la dague.
+        expect(make(["6676", "3032", "1086"])).toBe(true);
+        // Revendre la dague fait perdre l'évolution.
+        expect(price(patch, ["6676", "3032", "3006", "1042"])).toBe(7350);
+    });
+    test("un détour sert dans l'objet suivant ou se revend à perte", () => {
+        const order = ["6676", "3032", "3006", "3036"];
+        const run = (items: string[], at: number) =>
+            curve(
+                patch,
+                "kaisa",
+                { starter: "1055", order, runes, detour: { at, items } },
+                golds,
+            );
+        for (const points of [run(["1042"], 2), run(["1037"], 3)])
+            for (const p of points) {
+                const worth = price(patch, p.items);
+                expect(worth + p.left + p.lost).toBeLessThanOrEqual(
+                    p.gold + 1e-6,
+                );
+                expect(p.left).toBeGreaterThanOrEqual(-1e-6);
+            }
+        // La dague entre dans les jambières : rien n'est perdu.
+        expect(run(["1042"], 2).at(-1)!.lost).toBe(0);
+        expect(run(["1042", "1042"], 3).at(-1)!.lost).toBeGreaterThan(0);
+    });
+    test("l'évolution la moins chère est vraiment acquise", () => {
+        const goal = { ad: false, speed: true };
+        const found = cheapestEvolution(patch, goal, "1086")!;
+        const b = prepare({
+            patch,
+            champion: "kaisa",
+            level: found.level,
+            items: found.items,
+            boots: "",
+            runes,
+        });
+        expect(b.evolved.E).toBe(true);
+        expect(found.items.length).toBeLessThanOrEqual(6);
+        const path = {
+            starter: "1086",
+            order: ["3032", "3006", "3036"],
+            runes,
+        };
+        expect(found.gold).toBeLessThanOrEqual(
+            thresholds(patch, "kaisa", path).E!.gold,
+        );
+    });
+});
+
+describe("recherche conjointe", () => {
+    test("la borne et les achats écartés ne cachent pas de meilleur build", () => {
+        const bound = bounder(patch, "jinx");
+        const items = ["3032", "3036", "6676"];
+        const all = optimum(
+            patch,
+            "jinx",
+            items,
+            "3006",
+            undefined,
+            0,
+            baskets,
+        )!;
+        const quick = optimum(patch, "jinx", items, "3006")!;
+        expect(quick[0].pace).toBeCloseTo(all[0].pace, 6);
+        const bounds = bound(items, "3006");
+        for (const f of all)
+            expect(bounds[RUNES.indexOf(f.runes)] / f.pace).toBeLessThan(
+                margin("jinx"),
+            );
+    });
+});
+
+test("la liste générale garde aussi tous ceux à 10 % du meilleur", () => {
+    const list = Array.from({ length: 300 }, (_, i) => ({
+        pace: 1 + i / 1000,
+    }));
+    expect(ranked("tous", list)).toHaveLength(112);
+    expect(
+        ranked(
+            "tous",
+            list.map((x, i) => ({ pace: x.pace + i })),
+        ),
+    ).toHaveLength(100);
+    expect(ranked("sans Yun Tal", list)).toHaveLength(5);
 });
 
 test("la frontière ne garde que des builds jamais battus partout", () => {

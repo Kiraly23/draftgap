@@ -155,7 +155,7 @@
   "acc": 1,
   "iso": 1,
   "level": 13,
-  "kill": 1.846,
+  "kill": 1.8960000000000001,
   "dealt": 1910,
   "attacks": 4
  },
@@ -179,7 +179,7 @@
   "acc": 0.65,
   "iso": 0.75,
   "level": 13,
-  "kill": 2.237,
+  "kill": 2.287,
   "dealt": 1910,
   "attacks": 4
  },
@@ -203,7 +203,7 @@
   "acc": 1,
   "iso": 1,
   "level": 13,
-  "kill": 3.634,
+  "kill": 3.684,
   "dealt": 3001,
   "attacks": 8
  },
@@ -227,7 +227,7 @@
   "acc": 0.65,
   "iso": 0.75,
   "level": 13,
-  "kill": 4.621,
+  "kill": 4.671,
   "dealt": 3001,
   "attacks": 8
  },
@@ -251,7 +251,7 @@
   "acc": 1,
   "iso": 1,
   "level": 13,
-  "kill": 4.5280000000000005,
+  "kill": 4.578,
   "dealt": 3203,
   "attacks": 10
  },
@@ -659,7 +659,7 @@
   "acc": 0.65,
   "iso": 0.75,
   "level": 13,
-  "kill": 6.171,
+  "kill": 5.571,
   "dealt": 3001,
   "attacks": 10
  },
@@ -683,7 +683,7 @@
   "acc": 1,
   "iso": 1,
   "level": 13,
-  "kill": 6.0,
+  "kill": 5.946,
   "dealt": 3203,
   "attacks": 13
  },
@@ -1790,7 +1790,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 2.774,
+  "kill": 2.622,
   "dealt": 1910,
   "attacks": 6
  },
@@ -1811,7 +1811,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 3.54,
+  "kill": 3.2560000000000002,
   "dealt": 1910,
   "attacks": 6
  },
@@ -1832,7 +1832,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.327,
+  "kill": 3.934,
   "dealt": 3001,
   "attacks": 9
  },
@@ -1853,7 +1853,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 5.489,
+  "kill": 4.751,
   "dealt": 3001,
   "attacks": 9
  },
@@ -1874,7 +1874,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.763,
+  "kill": 4.37,
   "dealt": 3203,
   "attacks": 10
  },
@@ -1895,7 +1895,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 6.07,
+  "kill": 5.332,
   "dealt": 3203,
   "attacks": 10
  },
@@ -1916,7 +1916,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 2.873,
+  "kill": 2.798,
   "dealt": 1910,
   "attacks": 5
  },
@@ -1937,7 +1937,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 3.211,
+  "kill": 3.269,
   "dealt": 1910,
   "attacks": 5
  },
@@ -1958,7 +1958,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.641,
+  "kill": 3.5700000000000003,
   "dealt": 3001,
   "attacks": 7
  },
@@ -1979,7 +1979,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 4.409,
+  "kill": 4.184,
   "dealt": 3001,
   "attacks": 7
  },
@@ -2000,9 +2000,9 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.404,
+  "kill": 4.878,
   "dealt": 3203,
-  "attacks": 9
+  "attacks": 10
  },
  {
   "champ": "vayne",
@@ -2021,7 +2021,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 5.609,
+  "kill": 5.0920000000000005,
   "dealt": 3203,
   "attacks": 9
  },
@@ -2042,7 +2042,28 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 1.942,
+  "kill": 2.47,
+  "dealt": 1910,
+  "attacks": 4
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "yuntal",
+   "ie",
+   "dominik"
+  ],
+  "hp0": 1910,
+  "armor": 73,
+  "mr": 45,
+  "spells": "RQE",
+  "bonus_hp": 120,
+  "uptime": 0.75,
+  "acc": 0.65,
+  "level": 13,
+  "kill": 2.1430000000000002,
   "dealt": 1910,
   "attacks": 3
  },
@@ -2055,27 +2076,6 @@
    "ie",
    "dominik"
   ],
-  "hp0": 1910,
-  "armor": 73,
-  "mr": 45,
-  "spells": "RQE",
-  "bonus_hp": 120,
-  "uptime": 0.75,
-  "acc": 0.65,
-  "level": 13,
-  "kill": 2.6510000000000002,
-  "dealt": 1910,
-  "attacks": 3
- },
- {
-  "champ": "vayne",
-  "items": [
-   "zerk",
-   "bow",
-   "yuntal",
-   "ie",
-   "dominik"
-  ],
   "hp0": 3001,
   "armor": 131,
   "mr": 85,
@@ -2084,7 +2084,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.14,
+  "kill": 2.986,
   "dealt": 3001,
   "attacks": 5
  },
@@ -2105,7 +2105,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 3.829,
+  "kill": 3.529,
   "dealt": 3001,
   "attacks": 5
  },
@@ -2126,7 +2126,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.338,
+  "kill": 3.833,
   "dealt": 3203,
   "attacks": 7
  },
@@ -2147,9 +2147,9 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 4.339,
+  "kill": 4.538,
   "dealt": 3203,
-  "attacks": 6
+  "attacks": 7
  },
  {
   "champ": "ezreal",
@@ -2548,7 +2548,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 2.15,
+  "kill": 2.198,
   "dealt": 1910,
   "attacks": 4
  },
@@ -2571,7 +2571,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 2.466,
+  "kill": 2.5140000000000002,
   "dealt": 1910,
   "attacks": 4
  },
@@ -2617,7 +2617,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.822,
+  "kill": 3.87,
   "dealt": 3001,
   "attacks": 8
  },
@@ -2709,7 +2709,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 6.7490000000000006,
+  "kill": 6.797,
   "dealt": 3203,
   "attacks": 11
  },
@@ -2755,7 +2755,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 1.752,
+  "kill": 1.8,
   "dealt": 1910,
   "attacks": 3
  },
@@ -2778,7 +2778,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 2.466,
+  "kill": 2.5140000000000002,
   "dealt": 1910,
   "attacks": 4
  },
@@ -2824,7 +2824,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.822,
+  "kill": 3.87,
   "dealt": 3001,
   "attacks": 8
  },
@@ -2916,7 +2916,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 6.7490000000000006,
+  "kill": 6.797,
   "dealt": 3203,
   "attacks": 11
  },
@@ -2962,7 +2962,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 1.674,
+  "kill": 1.712,
   "dealt": 1910,
   "attacks": 1
  },
@@ -2985,7 +2985,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 2.209,
+  "kill": 2.247,
   "dealt": 1910,
   "attacks": 2
  },
@@ -3008,7 +3008,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 3.229,
+  "kill": 3.267,
   "dealt": 1910,
   "attacks": 3
  },
@@ -3031,7 +3031,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.275,
+  "kill": 3.313,
   "dealt": 3001,
   "attacks": 5
  },
@@ -3054,7 +3054,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 4.394,
+  "kill": 4.432,
   "dealt": 3001,
   "attacks": 6
  },
@@ -3077,7 +3077,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 6.811,
+  "kill": 6.849,
   "dealt": 3001,
   "attacks": 7
  },
@@ -3100,7 +3100,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.155,
+  "kill": 4.1930000000000005,
   "dealt": 3203,
   "attacks": 7
  },
@@ -3123,7 +3123,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 6.17,
+  "kill": 6.208,
   "dealt": 3203,
   "attacks": 9
  },
@@ -3146,7 +3146,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 11.366,
+  "kill": 11.404,
   "dealt": 3203,
   "attacks": 11
  },
@@ -3169,7 +3169,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 2.029,
+  "kill": 2.039,
   "dealt": 1910,
   "attacks": 2
  },
@@ -3192,7 +3192,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 2.606,
+  "kill": 2.616,
   "dealt": 1910,
   "attacks": 3
  },
@@ -3215,7 +3215,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 3.7680000000000002,
+  "kill": 3.778,
   "dealt": 1910,
   "attacks": 4
  },
@@ -3238,7 +3238,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.3,
+  "kill": 4.3100000000000005,
   "dealt": 3001,
   "attacks": 8
  },
@@ -3261,7 +3261,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 5.38,
+  "kill": 5.39,
   "dealt": 3001,
   "attacks": 8
  },
@@ -3284,7 +3284,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 8.836,
+  "kill": 8.846,
   "dealt": 3001,
   "attacks": 10
  },
@@ -3307,7 +3307,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 5.513,
+  "kill": 5.521,
   "dealt": 3203,
   "attacks": 11
  },
@@ -3330,7 +3330,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 7.984,
+  "kill": 7.994,
   "dealt": 3203,
   "attacks": 13
  },
@@ -3353,7 +3353,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 11.401,
+  "kill": 11.411,
   "dealt": 3203,
   "attacks": 13
  },
@@ -3399,7 +3399,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 2.319,
+  "kill": 1.955,
   "dealt": 1910,
   "attacks": 3
  },
@@ -3422,7 +3422,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 2.728,
+  "kill": 2.472,
   "dealt": 1910,
   "attacks": 3
  },
@@ -3445,9 +3445,9 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 2.81,
+  "kill": 3.043,
   "dealt": 3001,
-  "attacks": 5
+  "attacks": 6
  },
  {
   "champ": "vayne",
@@ -3468,9 +3468,9 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 3.464,
+  "kill": 3.499,
   "dealt": 3001,
-  "attacks": 5
+  "attacks": 6
  },
  {
   "champ": "vayne",
@@ -3491,7 +3491,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 4.745,
+  "kill": 3.8970000000000002,
   "dealt": 3001,
   "attacks": 5
  },
@@ -3514,9 +3514,9 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.81,
+  "kill": 4.123,
   "dealt": 3203,
-  "attacks": 7
+  "attacks": 8
  },
  {
   "champ": "vayne",
@@ -3537,9 +3537,9 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 4.5280000000000005,
+  "kill": 4.563,
   "dealt": 3203,
-  "attacks": 7
+  "attacks": 8
  },
  {
   "champ": "vayne",
@@ -3560,9 +3560,9 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 5.745,
+  "kill": 5.783,
   "dealt": 3203,
-  "attacks": 6
+  "attacks": 7
  },
  {
   "champ": "vayne",
@@ -3583,7 +3583,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 1.928,
+  "kill": 1.909,
   "dealt": 1910,
   "attacks": 3
  },
@@ -3629,7 +3629,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 2.815,
+  "kill": 2.472,
   "dealt": 1910,
   "attacks": 3
  },
@@ -3652,7 +3652,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.145,
+  "kill": 2.794,
   "dealt": 3001,
   "attacks": 5
  },
@@ -3675,7 +3675,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 3.172,
+  "kill": 3.154,
   "dealt": 3001,
   "attacks": 5
  },
@@ -3698,7 +3698,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 4.36,
+  "kill": 3.8970000000000002,
   "dealt": 3001,
   "attacks": 5
  },
@@ -3721,7 +3721,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.345,
+  "kill": 3.6790000000000003,
   "dealt": 3203,
   "attacks": 7
  },
@@ -3744,9 +3744,9 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 4.372,
+  "kill": 3.499,
   "dealt": 3203,
-  "attacks": 7
+  "attacks": 6
  },
  {
   "champ": "vayne",
@@ -3767,7 +3767,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 5.5600000000000005,
+  "kill": 4.976,
   "dealt": 3203,
   "attacks": 6
  },
@@ -3790,7 +3790,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 2.826,
+  "kill": 2.6390000000000002,
   "dealt": 1910,
   "attacks": 5
  },
@@ -3813,7 +3813,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 3.133,
+  "kill": 3.082,
   "dealt": 1910,
   "attacks": 5
  },
@@ -3836,9 +3836,9 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 3.261,
+  "kill": 3.636,
   "dealt": 1910,
-  "attacks": 4
+  "attacks": 5
  },
  {
   "champ": "vayne",
@@ -3859,7 +3859,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 3.628,
+  "kill": 3.4410000000000003,
   "dealt": 3001,
   "attacks": 7
  },
@@ -3882,7 +3882,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 4.333,
+  "kill": 4.04,
   "dealt": 3001,
   "attacks": 7
  },
@@ -3905,7 +3905,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 5.821,
+  "kill": 5.124,
   "dealt": 3001,
   "attacks": 7
  },
@@ -3928,9 +3928,9 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 4.43,
+  "kill": 4.712,
   "dealt": 3203,
-  "attacks": 9
+  "attacks": 10
  },
  {
   "champ": "vayne",
@@ -3951,9 +3951,9 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 5.533,
+  "kill": 5.623,
   "dealt": 3203,
-  "attacks": 9
+  "attacks": 10
  },
  {
   "champ": "vayne",
@@ -3974,9 +3974,9 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 6.803,
+  "kill": 6.612,
   "dealt": 3203,
-  "attacks": 8
+  "attacks": 9
  },
  {
   "champ": "ezreal",
@@ -3997,7 +3997,7 @@
   "uptime": 1,
   "acc": 1,
   "level": 13,
-  "kill": 2.061,
+  "kill": 2.021,
   "dealt": 1910,
   "attacks": 2
  },
@@ -4020,7 +4020,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 3.464,
+  "kill": 3.4090000000000003,
   "dealt": 1910,
   "attacks": 4
  },
@@ -4089,7 +4089,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 5.602,
+  "kill": 5.547,
   "dealt": 3001,
   "attacks": 7
  },
@@ -4112,7 +4112,7 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 9.015,
+  "kill": 9.141,
   "dealt": 3001,
   "attacks": 8
  },
@@ -4158,7 +4158,7 @@
   "uptime": 0.75,
   "acc": 0.65,
   "level": 13,
-  "kill": 7.792,
+  "kill": 7.867,
   "dealt": 3203,
   "attacks": 10
  },
@@ -4181,7 +4181,421 @@
   "uptime": 0.5,
   "acc": 0.4,
   "level": 13,
-  "kill": 12.578,
+  "kill": 12.704,
+  "dealt": 3203,
+  "attacks": 11
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 1910,
+  "armor": 73,
+  "mr": 45,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 120,
+  "uptime": 1,
+  "acc": 1,
+  "level": 13,
+  "kill": 1.92,
+  "dealt": 1910,
+  "attacks": 3
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 1910,
+  "armor": 73,
+  "mr": 45,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 120,
+  "uptime": 0.75,
+  "acc": 0.65,
+  "level": 13,
+  "kill": 2.11,
+  "dealt": 1910,
+  "attacks": 3
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 1910,
+  "armor": 73,
+  "mr": 45,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 120,
+  "uptime": 0.5,
+  "acc": 0.4,
+  "level": 13,
+  "kill": 1.841,
+  "dealt": 1910,
+  "attacks": 2
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 3001,
+  "armor": 131,
+  "mr": 85,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 990,
+  "uptime": 1,
+  "acc": 1,
+  "level": 13,
+  "kill": 3.09,
+  "dealt": 3001,
+  "attacks": 5
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 3001,
+  "armor": 131,
+  "mr": 85,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 990,
+  "uptime": 0.75,
+  "acc": 0.65,
+  "level": 13,
+  "kill": 3.25,
+  "dealt": 3001,
+  "attacks": 5
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 3001,
+  "armor": 131,
+  "mr": 85,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 990,
+  "uptime": 0.5,
+  "acc": 0.4,
+  "level": 13,
+  "kill": 4.422,
+  "dealt": 3001,
+  "attacks": 5
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 3203,
+  "armor": 205,
+  "mr": 130,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 1140,
+  "uptime": 1,
+  "acc": 1,
+  "level": 13,
+  "kill": 3.47,
+  "dealt": 3203,
+  "attacks": 6
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 3203,
+  "armor": 205,
+  "mr": 130,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 1140,
+  "uptime": 0.75,
+  "acc": 0.65,
+  "level": 13,
+  "kill": 4.236,
+  "dealt": 3203,
+  "attacks": 6
+ },
+ {
+  "champ": "vayne",
+  "items": [
+   "zerk",
+   "bow",
+   "dominik",
+   "collector",
+   "cyclo"
+  ],
+  "hp0": 3203,
+  "armor": 205,
+  "mr": 130,
+  "spells": "RQE",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 1140,
+  "uptime": 0.5,
+  "acc": 0.4,
+  "level": 13,
+  "kill": 4.422,
+  "dealt": 3203,
+  "attacks": 5
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 1910,
+  "armor": 73,
+  "mr": 45,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 120,
+  "uptime": 1,
+  "acc": 1,
+  "level": 13,
+  "kill": 2.459,
+  "dealt": 1910,
+  "attacks": 3
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 1910,
+  "armor": 73,
+  "mr": 45,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 120,
+  "uptime": 0.75,
+  "acc": 0.65,
+  "level": 13,
+  "kill": 3.4090000000000003,
+  "dealt": 1910,
+  "attacks": 4
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 1910,
+  "armor": 73,
+  "mr": 45,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 120,
+  "uptime": 0.5,
+  "acc": 0.4,
+  "level": 13,
+  "kill": 4.5040000000000004,
+  "dealt": 1910,
+  "attacks": 4
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 3001,
+  "armor": 131,
+  "mr": 85,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 990,
+  "uptime": 1,
+  "acc": 1,
+  "level": 13,
+  "kill": 4.104,
+  "dealt": 3001,
+  "attacks": 6
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 3001,
+  "armor": 131,
+  "mr": 85,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 990,
+  "uptime": 0.75,
+  "acc": 0.65,
+  "level": 13,
+  "kill": 6.398000000000001,
+  "dealt": 3001,
+  "attacks": 8
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 3001,
+  "armor": 131,
+  "mr": 85,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 990,
+  "uptime": 0.5,
+  "acc": 0.4,
+  "level": 13,
+  "kill": 9.141,
+  "dealt": 3001,
+  "attacks": 8
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 3203,
+  "armor": 205,
+  "mr": 130,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 1140,
+  "uptime": 1,
+  "acc": 1,
+  "level": 13,
+  "kill": 5.835,
+  "dealt": 3203,
+  "attacks": 9
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 3203,
+  "armor": 205,
+  "mr": 130,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 1140,
+  "uptime": 0.75,
+  "acc": 0.65,
+  "level": 13,
+  "kill": 7.867,
+  "dealt": 3203,
+  "attacks": 10
+ },
+ {
+  "champ": "ezreal",
+  "items": [
+   "zerk",
+   "bow",
+   "hexo",
+   "yuntal",
+   "dominik"
+  ],
+  "hp0": 3203,
+  "armor": 205,
+  "mr": 130,
+  "spells": "WQR",
+  "rune": "lames",
+  "slot": "début",
+  "bonus_hp": 1140,
+  "uptime": 0.5,
+  "acc": 0.4,
+  "level": 13,
+  "kill": 12.704,
   "dealt": 3203,
   "attacks": 11
  }

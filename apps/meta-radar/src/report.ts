@@ -2,45 +2,48 @@
  * Écrit out/rapport-<champion>.md à partir de la recherche déjà faite par
  * run.ts. Sans champion : les lance tous et assemble RAPPORT.md.
  */
+import before from "../data/avant.json";
+import { FACTORS, factorial, lead as advance } from "./biases";
 import {
-    BUDGET,
-    equalBudget,
     holdings,
     LEVEL,
-    price,
+    LISTS,
+    margin,
+    optimum,
+    setupOf,
     type Final,
+    type Search,
 } from "./budget";
 import { loadPatch } from "./data";
+import {
+    BUDGET,
+    goldAt,
+    levelAt,
+    minuteAt,
+    RHYTHMS,
+    START,
+    type Rhythm,
+} from "./economy";
 import { indicators, INDICATORS, pareto, UTILITY } from "./indicators";
 import { compatible, offensiveItems, OMITTED } from "./items";
 import { fights, scenes } from "./montecarlo";
 import {
     bestPath,
+    cheapestEvolution,
+    cumulated,
     curve,
-    goldAt,
-    levelAt,
-    minuteAt,
+    evolutionPaths,
     MINUTES,
     thresholds,
 } from "./progress";
 import { CONDITIONS, targets } from "./scenarios";
-import {
-    BOOTS,
-    evaluate,
-    everyBest,
-    mean,
-    speed,
-    STARTERS,
-    withEveryRune,
-    type Full,
-} from "./search";
+import { BOOTS, evaluate, mean, speed } from "./search";
 import { prepare, type Options } from "./simulate";
+import { buildOf, score, SITUATIONS, trials } from "./situations";
 
 const NOW = "16.24";
 const patch = await loadPatch(NOW);
-const before = await loadPatch("16.23");
-const PARTS = 6;
-const KEEP = 400;
+const previous = await loadPatch("16.23");
 /** Repères : les plus joués sur OP.GG le 24 décembre 2026, et les builds à comparer. */
 const STUDY: Record<
     string,
@@ -108,85 +111,84 @@ const table = (head: string[], rows: string[][]) =>
 for (const [champion, study] of Object.entries(STUDY).filter(
     ([id]) => id === process.argv[2],
 )) {
-    const all: Full[] = (
-        await Promise.all(
-            Array.from({ length: PARTS }, (_, i) =>
-                Bun.file(
-                    `${import.meta.dir}/../out/runes-${NOW}-${champion}-3-${i}.json`,
-                ).json(),
-            ),
-        )
-    ).flat();
-    const ranked = [...all].sort((a, b) => everyBest(a) - everyBest(b));
+    const read = (name: string) =>
+        Bun.file(
+            `${import.meta.dir}/../out/${name}-${NOW}-${champion}.json`,
+        ).json();
+    const all: Search = await read("recherche");
     const same = (a: string[], b: string[]) =>
         [...a].sort().join() === [...b].sort().join();
-    const find = (items: string[]) =>
-        BOOTS.map(
-            (boots) =>
-                all.find((b) => b.boots === boots && same(b.items, items)) ??
-                withEveryRune(
-                    patch,
-                    champion,
-                    { level: LEVEL, items: 3 },
-                    items,
-                    boots,
-                ),
-        ).reduce((a, b) => (everyBest(b) < everyBest(a) ? b : a));
-    const finals = equalBudget(patch, champion, ranked.slice(0, KEEP));
-    const played = find(study.popular);
-    // Un repère trop cher de quelques pièces reçoit ce qui lui manque.
-    const cost =
-        price(patch, [...played.items, played.boots]) +
-        Math.max(...STARTERS.map((id) => patch.items[id].gold));
-    const popular = equalBudget(
-        patch,
-        champion,
-        [played],
-        Math.max(BUDGET, cost),
-    )[0];
+    /** Le meilleur départ, les meilleurs composants et runes pour ces objets. */
+    const complete3 = (items: string[]): Final =>
+        BOOTS.flatMap((boots) =>
+            (optimum(patch, champion, items, boots) ?? []).slice(0, 1),
+        ).reduce((a, b) => (b.pace < a.pace ? b : a));
+    const finals = all.lists.tous;
+    const popular = complete3(study.popular);
     const lead = finals[0].pace;
-    const cut = lead / everyBest(ranked[KEEP - 1]);
-    const gain = Math.max(...finals.map((f) => f.bare / f.pace - 1));
-    const rank =
-        ranked.filter((b) => everyBest(b) < everyBest(played)).length + 1;
+    const old = before[champion as "kaisa"];
+    const oldWinner = complete3(old.items);
 
     say(
         `# ${study.name}`,
         "",
-        `## Au même or : ${BUDGET}, niveau ${LEVEL}`,
+        `## Au même or : ${BUDGET - START} après l'objet de départ, niveau ${LEVEL}`,
         "",
-        `${all.length.toLocaleString("fr-FR")} builds essayés, chacun avec 8 choix de runes et 2 objets de départ. L'or restant achète le composant le plus utile. Le build le plus joué est ${rank}e.`,
+        `${all.builds.toLocaleString("fr-FR")} builds possibles. Objets, bottes, départ, composants et runes sont choisis ensemble.`,
         "",
     );
-    const row = (f: Final) => [
+    const row = (label: string, f: Final) => [
+        label,
         names(f.items),
         n(f.boots),
         n(f.starter),
-        f.extra ? n(f.extra) : "—",
+        f.extras.length ? names(f.extras) : "—",
         f.runes.keystone,
         pct(lead / f.pace),
     ];
     table(
-        ["Build", "Bottes", "Départ", "En plus", "Rune", "Vitesse"],
-        [...finals.slice(0, 10), popular].map(row),
+        ["", "Build", "Bottes", "Départ", "En plus", "Rune", "Vitesse"],
+        [
+            ...finals.slice(0, 5).map((f, i) => row(`${i + 1}`, f)),
+            ...(finals.slice(0, 5).some((f) => same(f.items, old.items))
+                ? []
+                : [row("Gagnant avant l'audit", oldWinner)]),
+            row("Le plus joué", popular),
+        ],
     );
     say(
-        `Dernière ligne : le plus joué. Contrôle : le ${KEEP}e build est à ${pct(cut)} et l'or restant n'apporte jamais plus de ${pct(gain)}, donc aucun build écarté n'atteint ${pct(cut * (1 + gain))}.${cost > BUDGET ? ` Le plus joué coûte ${cost - BUDGET} or de trop : on les lui offre.` : ""}`,
+        `Avance du premier sur le plus joué : ${signed(popular.pace / lead - 1)} (avant l'audit : ${signed(old.avance)}).`,
         "",
+        `Contrôle : ${all.solved.toLocaleString("fr-FR")} builds calculés avec tous leurs achats, les autres éliminés par une borne. Sur ${all.checked} builds tirés au hasard et refaits sans raccourci, la borne se trompe de ${pct(Math.max(0, all.worst - 1))} au pire, pour ${pct(margin(champion) - 1)} de marge. Contrôle constaté, pas une preuve.`,
+        "",
+        "Le meilleur build quand on retire un favori :",
+        "",
+    );
+    table(
+        ["Sans", "Build", "Rune", "Vitesse"],
+        Object.keys(LISTS)
+            .slice(1)
+            .map((name) => {
+                const f = all.lists[name][0];
+                return [
+                    name.replace("sans ", ""),
+                    names(f.items),
+                    f.runes.keystone,
+                    pct(lead / f.pace),
+                ];
+            }),
     );
 
     // Montée en puissance : ordre, place des bottes et objet de départ.
-    const wanted: Final[] = [
-        ...study.compare.map(
-            (items) => equalBudget(patch, champion, [find(items)])[0],
-        ),
-        popular,
-    ];
+    const wanted: Final[] = [...study.compare.map(complete3), popular];
     const pool = [
         ...finals
-            .slice(0, 25)
+            .slice(0, 15)
             .filter((f) => !wanted.some((w) => same(w.items, f.items))),
         ...wanted,
+        ...Object.values(all.lists)
+            .slice(1)
+            .flatMap((l) => l.slice(0, 2)),
     ];
     const paths = pool
         .map((f) => ({ f, ...bestPath(patch, champion, f)[0] }))
@@ -254,6 +256,32 @@ for (const [champion, study] of Object.entries(STUDY).filter(
         ],
     );
 
+    const rhythms = [...Object.keys(RHYTHMS), "déjà faits"] as Rhythm[];
+    if (
+        shown.some((p) =>
+            p.path.order.some((id) => id === "3032" || id === "3004"),
+        )
+    ) {
+        say(
+            "Avance cumulée selon le rythme d'acquisition des cumuls (Yun Tal : 1, 1,5 ou 2 attaques par sbire tué, hypothèse) :",
+            "",
+        );
+        const all = MINUTES.map(goldAt);
+        const total = (p: (typeof paths)[number], rhythm: Rhythm) =>
+            cumulated(curve(patch, champion, p.path, all, rhythm));
+        table(
+            ["Ordre d'achat", ...rhythms],
+            shown
+                .filter((p) => p !== reference)
+                .map((p) => [
+                    names(p.path.order, " → "),
+                    ...rhythms.map((r) =>
+                        signed(total(reference, r) / total(p, r) - 1),
+                    ),
+                ]),
+        );
+    }
+
     if (champion === "kaisa") {
         say(
             "## Évolutions de Kai'Sa",
@@ -282,20 +310,163 @@ for (const [champion, study] of Object.entries(STUDY).filter(
                 }),
             ),
         );
+        say(
+            "Le strict minimum, tous achats permis, sans penser à la suite :",
+            "",
+        );
+        const goals = [
+            ["Q", { ad: true, speed: false }],
+            ["E", { ad: false, speed: true }],
+            ["Q et E", { ad: true, speed: true }],
+        ] as const;
+        table(
+            ["Évolution", "Départ", "Or", "Achats"],
+            goals.flatMap(([label, goal]) =>
+                ["1086", "1055"].map((starter) => {
+                    const found = cheapestEvolution(patch, goal, starter)!;
+                    return [label, n(starter), cell(found), names(found.items)];
+                }),
+            ),
+        );
+        const tried = [
+            ...new Map(
+                pool.map((f) => [[...f.items].sort().join(), f]),
+            ).values(),
+        ]
+            .slice(0, 12)
+            .flatMap((f) => evolutionPaths(patch, f));
+        const least = (value: (p: (typeof tried)[number]) => number) =>
+            tried.reduce((a, b) =>
+                value(b) < value(a) ||
+                (value(b) === value(a) && b.score < a.score)
+                    ? b
+                    : a,
+            );
+        const strongest = least((p) => p.score);
+        const close = tried.filter((p) => p.score <= strongest.score * 1.03);
+        const balanced = close.reduce((a, b) =>
+            Math.max(b.Q, b.E) < Math.max(a.Q, a.E) ||
+            (Math.max(b.Q, b.E) === Math.max(a.Q, a.E) && b.score < a.score)
+                ? b
+                : a,
+        );
+        say(
+            `Chemins vers un vrai build, détours compris : ${tried.length.toLocaleString("fr-FR")} essayés. Un détour est un composant acheté pour l'évolution, réutilisé ou revendu à 70 %.`,
+            "",
+        );
+        const when = (gold: number) =>
+            gold === Infinity
+                ? "jamais avant 13 500"
+                : `${gold} or, ${Math.round(minuteAt(gold))}e min`;
+        table(
+            [
+                "Objectif",
+                "Départ et ordre",
+                "Détour",
+                "Q",
+                "E",
+                "Perdu à la revente",
+                "Puissance cumulée",
+            ],
+            (
+                [
+                    ["Q le plus tôt", least((p) => p.Q)],
+                    ["E le plus tôt", least((p) => p.E)],
+                    ["Q et E le plus tôt", least((p) => Math.max(p.Q, p.E))],
+                    ["Puissance cumulée", strongest],
+                    ["Compromis", balanced],
+                ] as const
+            ).map(([label, p]) => [
+                label,
+                `${n(p.path.starter)} : ${names(p.path.order, " → ")}`,
+                p.path.detour
+                    ? `${names(p.path.detour.items)} avant ${n(p.path.order[p.path.detour.at])}`
+                    : "—",
+                when(p.Q),
+                when(p.E),
+                `${Math.round(p.lost)} or`,
+                signed(strongest.score / p.score - 1),
+            ]),
+        );
+        say(
+            "Compromis : les deux évolutions au plus tôt, en gardant 97 % de la meilleure puissance cumulée. L'or est compté par pas de 250.",
+            "",
+        );
     }
+
+    // Situations.
+    type Top = { situation: number; final: Final; value: number };
+    const top: Top[] = await read("situations");
+    const winners = SITUATIONS.map((_, i) =>
+        top.find((x) => x.situation === i)!,
+    );
+    say(
+        "## Selon la situation",
+        "",
+        "Pour chaque situation, le meilleur build, choisi pour elle. « Tout tuer » : probabilité sur 400 combats tirés au sort.",
+        "",
+    );
+    table(
+        [
+            "Situation",
+            "Meilleur build",
+            "Rune",
+            "Face au plus joué",
+            "Face au premier du classement général",
+        ],
+        winners.map(({ final, value }, i) => {
+            const s = SITUATIONS[i];
+            const than = (f: Final) =>
+                score(buildOf(patch, champion, f), s) / value - 1;
+            return [
+                `**${s.name}** (${s.about})`,
+                names(final.items),
+                final.runes.keystone,
+                signed(than(popular)),
+                signed(than(finals[0])),
+            ];
+        }),
+    );
+    const small = (x: number) => String(Math.round(x));
+    table(
+        [
+            "Situation",
+            "Build",
+            "Tue la 1re cible",
+            "Tout tuer",
+            "Survie",
+            "Dégâts",
+            "Dont zone",
+            "Temps à attaquer",
+        ],
+        SITUATIONS.flatMap((s, i) =>
+            (
+                [
+                    ["meilleur", winners[i].final],
+                    ["plus joué", popular],
+                ] as const
+            ).map(([label, f]) => {
+                const t = trials(buildOf(patch, champion, f), s);
+                return [
+                    s.name,
+                    label,
+                    pct(t.first),
+                    pct(t.all),
+                    s.options.threat
+                        ? `${pct(t.alive)}, fini en ${sec(t.end)}`
+                        : "sans menace",
+                    small(t.damage),
+                    s.options.clumped ? small(t.area) : "—",
+                    pct(t.attacking),
+                ];
+            }),
+        ),
+    );
 
     // Combats au hasard.
     const list = scenes(4000);
     const foes = targets(LEVEL, 3);
-    const build = (f: Final) =>
-        prepare({
-            patch,
-            champion,
-            level: LEVEL,
-            items: holdings(f),
-            boots: f.boots,
-            runes: f.runes,
-        });
+    const build = (f: Final) => prepare(setupOf(patch, champion, f));
     const duel = [
         ...new Map(
             [finals[0], ...wanted].map((f) => [[...f.items].sort().join(), f]),
@@ -349,17 +520,11 @@ for (const [champion, study] of Object.entries(STUDY).filter(
     // Compromis.
     const scored = finals.map((f) => ({
         f,
-        ...indicators(patch, {
-            champion,
-            level: LEVEL,
-            items: holdings(f),
-            boots: f.boots,
-            runes: f.runes,
-        }),
+        ...indicators(patch, setupOf(patch, champion, f)),
     }));
     const near = scored.filter((s) => s.f.pace <= lead / 0.9);
     const front = pareto(near);
-    const top = scored[0];
+    const fastest = scored[0];
     say(
         "## Meilleurs compromis",
         "",
@@ -396,49 +561,118 @@ for (const [champion, study] of Object.entries(STUDY).filter(
                     `${names(winner.f.items)}, ${n(winner.f.boots)}${tags.length ? ` (${tags.join(", ")})` : ""}`,
                     pct(lead / winner.f.pace),
                     speedy
-                        ? signed(winner.value[k] / top.value[k] - 1)
+                        ? signed(winner.value[k] / fastest.value[k] - 1)
                         : count(k, winner.value[k]),
-                    speedy ? "—" : count(k, top.value[k]),
+                    speedy ? "—" : count(k, fastest.value[k]),
                 ];
             }),
     );
 
-    // Une hypothèse retirée à la fois.
-    const rivalRun = popular;
-    const compare = (f: Final, options: Options) => {
-        const time = (x: Final) =>
-            speed(
-                evaluate(
-                    patch,
-                    champion,
-                    { level: LEVEL, items: 3 },
-                    holdings(x),
-                    x.boots,
-                    x.runes,
-                    CONDITIONS,
-                    options,
-                    3,
-                ),
-                1,
-            );
-        return time(rivalRun) / time(f) - 1;
-    };
+    // Pourquoi le premier gagne.
+    const without = all.lists["sans aucun des trois"][0];
+    say(
+        "## Pourquoi il gagne",
+        "",
+        "Avance du premier du classement en temps pour tuer, une hypothèse changée à la fois :",
+        "",
+    );
     const tests: [string, Options][] = [
-        ["Réglage normal", {}],
         ["Bonus en % additionnés", { additive: true }],
         ["0,35 s perdue par compétence à viser", { castDelay: 0.35 }],
-        ["Yun Tal sans aucun cumul", { stacked: 0 }],
-        ["Aube et crépuscule ne répète rien", { noRepeat: true }],
+        ["Même pause après chaque attaque", { fixedPause: true }],
         [SIMPLE[champion], { simple: true }],
     ];
-    const judged = duel.filter((f) => !same(f.items, study.popular));
-    say("## Avance sur le plus joué, une hypothèse retirée à la fois", "");
+    const rivals = [popular, without];
+    const against = rivals.map((r) => factorial(patch, champion, finals[0], r));
+    const gap = (x: number) => signed(Math.exp(x) - 1);
     table(
-        ["Hypothèse", ...judged.map((f) => names(f.items))],
-        tests.map(([label, options]) => [
-            label,
-            ...judged.map((f) => signed(compare(f, options))),
-        ]),
+        [
+            "Hypothèse",
+            "Face au plus joué",
+            `Face au meilleur sans les trois (${names(without.items)})`,
+        ],
+        [
+            ["Réglage normal", ...against.map((a) => gap(a.base))],
+            [
+                "Cumuls pleins dès l'achat (avant l'audit)",
+                ...rivals.map((r) =>
+                    gap(
+                        advance(patch, champion, finals[0], r, [
+                            { name: "", charge: "pleine" },
+                        ]),
+                    ),
+                ),
+            ],
+            ...FACTORS.map((f, i) => [
+                f.name,
+                ...against.map((a) => gap(a.leads[1 << i])),
+            ]),
+            ...tests.map(([name, options]) => [
+                name,
+                ...rivals.map((r) =>
+                    gap(
+                        advance(patch, champion, finals[0], r, [
+                            { name, options },
+                        ]),
+                    ),
+                ),
+            ]),
+        ],
+    );
+    const best3 = (name: string) => Math.log(all.lists[name][0].pace / lead);
+    const [yunTal, dominik, both, blades, none] = [
+        "sans Yun Tal",
+        "sans Dominik",
+        "sans Yun Tal ni Dominik",
+        "sans Déluge de lames",
+        "sans aucun des trois",
+    ].map(best3);
+    const loss = (x: number) => pct(Math.exp(x) - 1);
+    const extra = (x: number) =>
+        Math.abs(x) < 0.01
+            ? "à peu près autant que séparément"
+            : x > 0
+              ? `${pct(x)} de plus que séparément, donc ils se remplacent l'un l'autre`
+              : `${pct(-x)} de moins que séparément, donc ils se renforcent`;
+    say(
+        `Ce que chacun apporte au meilleur build possible, une fois remplacé au mieux : Yun Tal ${loss(yunTal)}, Dominik ${loss(dominik)}, Déluge de lames ${loss(blades)}.`,
+        "",
+        `Retirer Yun Tal et Dominik ensemble coûte ${loss(both)}, ${extra(both - yunTal - dominik)}. Retirer les trois coûte ${loss(none)}, ${extra(none - both - blades)}.`,
+        "",
+    );
+    const pair = [...against[0].pairs].sort(
+        (a, b) => Math.abs(b.value) - Math.abs(a.value),
+    )[0];
+    const flip = against.map((a) => a.flips[0]);
+    say(
+        `Toutes les combinaisons des cinq hypothèses ont été essayées. La plus forte interaction face au plus joué : « ${FACTORS[pair.i].name} » et « ${FACTORS[pair.j].name} » (${gap(pair.value)}).`,
+        "",
+        ...["au plus joué", "au meilleur sans les trois"].map((who, i) =>
+            flip[i]
+                ? `- Face ${who}, le classement s'inverse avec : ${flip[i].names.join(" + ") || "le réglage normal"} (${gap(flip[i].x)}). ${against[i].flips.length} cas sur 32.`
+                : `- Face ${who}, aucune des 32 combinaisons n'inverse le classement.`,
+        ),
+        "",
+    );
+    await Bun.write(
+        `${import.meta.dir}/../out/resume-${champion}.json`,
+        JSON.stringify({
+            name: study.name,
+            before: { items: old.items, lead: old.avance },
+            after: {
+                items: finals[0].items,
+                rune: finals[0].runes.keystone,
+                lead: popular.pace / lead - 1,
+            },
+            oldNow: popular.pace / oldWinner.pace - 1,
+            without: {
+                items: without.items,
+                lead: popular.pace / without.pace - 1,
+            },
+            cost: [yunTal, dominik, blades].map((x) => Math.exp(x) - 1),
+            flips: against[0].flips.length,
+            situations: winners.map((w) => w.final.items),
+        }),
     );
     const change = (f: Final) => {
         const time = (p: typeof patch) =>
@@ -455,7 +689,7 @@ for (const [champion, study] of Object.entries(STUDY).filter(
                     3,
                 ).kills,
             );
-        return time(before) / time(patch) - 1;
+        return time(previous) / time(patch) - 1;
     };
     say(
         `Effet du patch ${NOW} sur la vitesse : ${signed(change(finals[0]), 1)} pour le plus rapide, ${signed(change(popular), 1)} pour le plus joué.`,
@@ -512,10 +746,64 @@ else {
         "| | |",
         "|---|---|",
         "| **Simulé** | Toutes les vitesses, dégâts et probabilités ci-dessous |",
-        "| **Mesuré** | Or par minute et niveau par or : médianes et moyennes de 21 984 parties d'ADC, surtout Maître et plus, patchs 16.13 à 16.18 |",
-        "| **Supposé** | Objets des cibles, temps passé à attaquer, précision, contrôles subis, cumuls de Yun Tal déjà faits |",
+        "| **Mesuré** | Or par minute et niveau par or : médianes et moyennes de 21 984 parties d'ADC, surtout Maître et plus, patchs 16.13 à 16.18 ; sbires tués, transformation de la Manamune et minute de la quête |",
+        "| **Supposé** | Objets des cibles, temps passé à attaquer, précision, contrôles subis, attaques par sbire (cumuls de Yun Tal), menaces et boucliers |",
         "",
         "Ce n'est ni un winrate ni une prédiction de winrate. Un * marque un objet dont un effet de dégâts n'est pas calculé.",
+        "",
+    );
+
+    const all = await Promise.all(
+        Object.keys(STUDY).map((id) =>
+            Bun.file(`${root}/out/resume-${id}.json`).json(),
+        ),
+    );
+    say("## Avant et après l'audit", "");
+    table(
+        [
+            "",
+            "Gagnant avant",
+            "Avance avant",
+            "Le même, recalculé",
+            "Gagnant après",
+            "Avance après",
+            "Meilleur sans Yun Tal, Dominik ni Déluge",
+        ],
+        all.map((x) => [
+            `**${x.name}**`,
+            names(x.before.items),
+            signed(x.before.lead),
+            signed(x.oldNow),
+            `${names(x.after.items)} (${x.after.rune})`,
+            signed(x.after.lead),
+            `${names(x.without.items)}, ${signed(x.without.lead)}`,
+        ]),
+    );
+    say(
+        "Avance : vitesse pour tuer face au build le plus joué, au même or et avec ses meilleures runes. Une avance négative dans la dernière colonne : sans les trois favoris, rien ne bat le plus joué équipé de Déluge de lames.",
+        "",
+        "Ce que perd le meilleur build quand on retire un favori et qu'on le remplace au mieux :",
+        "",
+    );
+    table(
+        [
+            "",
+            "Yun Tal",
+            "Dominik",
+            "Déluge de lames",
+            "Combinaisons d'hypothèses qui rendent le plus joué meilleur",
+        ],
+        all.map((x) => [
+            `**${x.name}**`,
+            ...x.cost.map((c: number) => pct(1 - 1 / (1 + c))),
+            `${x.flips} sur 32`,
+        ]),
+    );
+    const winners = all.flatMap((x) => x.situations as string[][]);
+    const count = (id: string) =>
+        winners.filter((items) => items.includes(id)).length;
+    say(
+        `Dans les ${winners.length} couples champion et situation, Yun Tal est dans le meilleur build ${count("3032")} fois et Dominik ${count("3036")} fois.`,
         "",
     );
 

@@ -27,6 +27,7 @@ const interpolate = (from: number, to: number, level: number) =>
 /** Statistiques fixes d'un build, calculées une fois pour tous les combats. */
 export function prepare(setup: Setup) {
     const { patch, level, runes } = setup;
+    const charge = setup.charge ?? { yunTal: 1, muramana: 1 };
     const champion = patch.champions[setup.champion];
     const equipped: [string, Item][] = [
         ...setup.items,
@@ -50,7 +51,11 @@ export function prepare(setup: Setup) {
 
     const baseAd = atLevel(champion.ad, level);
     const bonusHp = sum("mFlatHPPoolMod");
-    const mana = atLevel(champion.mana, level) + sum("flatMPPoolMod");
+    // Une Manamune pas encore transformée a la moitié du mana de la Muramana.
+    const mana =
+        atLevel(champion.mana, level) +
+        sum("flatMPPoolMod") -
+        (has("3004") ? 500 * (1 - charge.muramana) : 0);
     const itemAd =
         sum("mFlatPhysicalDamageMod") +
         (has("3004") ? 0.02 * mana : 0) +
@@ -64,7 +69,9 @@ export function prepare(setup: Setup) {
     const levelAs = growth(champion.attackSpeedGrowth, level) / 100;
     const itemAs = sum("mPercentAttackSpeedMod");
     // Éclat d'adaptabilité : 9 d'AP ou 5,4 d'AD.
-    const adaptiveAd = itemAd >= itemAp;
+    const adaptiveAd = setup.adaptive
+        ? setup.adaptive === "ad"
+        : itemAd >= itemAp;
     const apAmp = has("3089") ? 1 + value("3089", "APAmp") : 1;
     return {
         id: setup.champion,
@@ -86,7 +93,10 @@ export function prepare(setup: Setup) {
             0.13 +
             0.15 * Math.min(1, (level - 1) / 9) +
             (KITS[setup.champion].passiveSpeed?.(champion, rank) ?? 0),
-        crit: Math.min(1, sum("mFlatCritChanceMod")),
+        crit: sum("mFlatCritChanceMod"),
+        /** Critique gagné en attaquant, et part de Muramana déjà acquise. */
+        yunTalCrit: has("3032") ? 0.25 * charge.yunTal : 0,
+        muramana: charge.muramana,
         critDamage: 1 + sum("mFlatCritDamageMod"),
         lethality: sum("PhysicalLethality"),
         armorPen: equipped.reduce(
@@ -106,6 +116,8 @@ export function prepare(setup: Setup) {
         mana,
         bonusHp,
         hp: atLevel(champion.hp, level) + bonusHp + 65,
+        armor: atLevel(champion.armor, level) + sum("mFlatArmorMod"),
+        mr: atLevel(champion.mr, level) + sum("mFlatSpellBlockMod"),
         lifesteal: sum("mPercentLifeStealMod") + sum("PercentOmnivampMod"),
         evolved: {
             Q: isKaisa && itemAd + growth(champion.ad[1], level) >= 100,
@@ -125,6 +137,7 @@ export function prepare(setup: Setup) {
         nashor: formula("3115", "TotalOnHitDamage"),
         witsEnd: formula("3091", "OnHitDamage"),
         recurve: equipped.filter(([id]) => id === "1043").length * 15,
+        hurricane: has("3085"),
         slingshot: has("3144"),
         alternator: has("3145"),
         guise: has("3147"),
@@ -196,6 +209,14 @@ export type Outcome = {
     heal: number;
     /** Part physique, magique et brute. */
     split: [number, number, number];
+    /** Cibles tuées, dégâts sur les autres cibles proches. */
+    kills: number;
+    area: number;
+    /** Fin du combat pour le tireur : sa mort, sinon la dernière action. */
+    end: number;
+    alive: boolean;
+    /** Part du temps passée à attaquer. */
+    attacking: number;
 };
 /** Hypothèses que l'on peut changer pour voir si un résultat en dépend. */
 export type Options = {
@@ -205,8 +226,26 @@ export type Options = {
     castDelay?: number;
     /** Crépuscule et aube ne répète pas les effets à l'impact. */
     noRepeat?: boolean;
-    /** Remplace la part de cumuls de Yun Tal et Muramana. */
-    stacked?: number;
+    /** Perd le même temps après chaque attaque, quelle que soit la vitesse. */
+    fixedPause?: boolean;
+    /** Secondes avant que Déluge de lames et Yun Tal soient disponibles. */
+    readyAt?: number;
+    /** Dominik sans son bonus contre les PV supplémentaires. */
+    noGiant?: boolean;
+    /** Durée du combat ; 15 s sinon. */
+    length?: number;
+    /** Cibles suivantes, prises une fois la première morte. */
+    next?: Target[];
+    /** Les cibles suivantes sont collées à la première : dégâts de zone. */
+    clumped?: boolean;
+    /** Secondes pour changer de cible. */
+    swap?: number;
+    /** Moments où le tireur ne peut rien faire. */
+    breaks?: [number, number][];
+    /** Dégâts reçus par seconde, avant résistances. */
+    threat?: { physical: number; magic: number; from: number; to: number };
+    /** Points de vie prêtés par un allié. */
+    shield?: number;
     /** Seule la compétence principale est utilisée. */
     simple?: boolean;
     /** Tirage au sort entre 0 et 1 : critiques, visée, déplacements, contrôles. */
@@ -216,16 +255,25 @@ export type Options = {
 export type Rotation = string;
 export function simulate(
     b: Build,
-    target: Target,
+    first: Target,
     c: Condition,
     rotation: Rotation,
     options: Options = {},
 ): Outcome {
-    const stacked = options.stacked ?? c.stacked;
     const { random } = options;
+    const limit = options.length ?? FIGHT;
+    const foes = [first, ...(options.next ?? [])];
+    const lives = foes.map((f) => f.hp);
+    let current = 0;
+    // Cible en cours : le même objet, mis à jour quand on en change.
+    const target = { ...first };
     const { spells } = b.champion;
     let t = 0;
     let hp = target.hp;
+    let life = b.hp + (options.shield ?? 0);
+    let alive = true;
+    let area = 0;
+    let busy = 0;
     let dealt = 0;
     let d3 = -1;
     let d8 = -1;
@@ -240,8 +288,12 @@ export function simulate(
     let conqueror = 0;
     let tempo = 0;
     let press = 0;
-    let blades = b.runes.keystone === "lames" ? 3 : 0;
-    let bladesReady = 10;
+    let blades = 0;
+    let bladesReady = options.readyAt ?? 0;
+    let bladesAdded = 0;
+    let lastAttack = -1;
+    let lastProc = -1;
+    let lastHit = 0;
     let rage = 0;
     let phantom = 0;
     let light = true;
@@ -256,7 +308,7 @@ export function simulate(
     let armed = false;
     let spellbladeReady = 0;
     let yunUntil = -1;
-    let yunReady = 0;
+    let yunReady = options.readyAt ?? 0;
     let eclipseLast = -9;
     let eclipseReady = 0;
     let ludenReady = 0;
@@ -268,7 +320,7 @@ export function simulate(
         random && c.stuns ? -Math.log(1 - random()) / c.stuns : Infinity;
     let scale = 1;
     const ready: Record<string, number> = { Q: 0, W: 0, E: 0, R: 0 };
-    const crit = Math.min(1, b.crit + (b.yunTal ? 0.25 * stacked : 0));
+    const crit = Math.min(1, b.crit + b.yunTalCrit);
     const perConqueror = interpolate(1.8, 4, b.level);
 
     const bonusAd = () =>
@@ -347,7 +399,7 @@ export function simulate(
                 : health < 0.4
                   ? 0.08
                   : 0,
-            b.dominik
+            b.dominik && !options.noGiant
                 ? b.dominik.bonus * Math.min(1, target.bonusHp / b.dominik.hp)
                 : 0,
             b.riftmaker ? Math.min(0.08, 0.02 * Math.floor(t)) : 0,
@@ -360,6 +412,7 @@ export function simulate(
         const full = raw * mult * amp;
         eventDamage += full;
         if (hp <= 0) return;
+        lastHit = t;
         const amount = Math.min(hp, full);
         hp -= amount;
         dealt += amount;
@@ -379,7 +432,7 @@ export function simulate(
         const life = hp;
         eventDamage = 0;
         run();
-        if (hp <= 0 && pace < 0) {
+        if (hp <= 0) {
             const needed = Math.max(0, life - b.collector * target.hp);
             pace =
                 lastEvent +
@@ -388,12 +441,24 @@ export function simulate(
         }
         lastEvent = t;
     }
-    /** Avance le temps, avec les brûlures. */
+    function suffer(from: number, to: number) {
+        const { threat } = options;
+        if (!threat || !alive) return;
+        const time = Math.min(to, threat.to) - Math.max(from, threat.from);
+        if (time <= 0) return;
+        const rate =
+            (threat.physical * 100) / (100 + b.armor) +
+            (threat.magic * 100) / (100 + b.mr);
+        life -= rate * time;
+        if (life <= 0) alive = false;
+    }
+    /** Avance le temps, avec les brûlures et les dégâts reçus. */
     function advance(to: number) {
         if (to <= t) return;
         for (const stop of [3, 8, to]) {
             if (stop <= t || stop > to) continue;
             const burning = Math.min(stop, burnUntil) - t;
+            suffer(t, stop);
             if (burning > 0) {
                 if (b.liandry) hit(MAGIC, 0.02 * target.hp * burning);
                 if (b.blackfire) hit(MAGIC, evaluate(b.blackfire) * burning);
@@ -419,7 +484,7 @@ export function simulate(
         if (b.terminus) hit(MAGIC, evaluate(b.terminus));
         if (b.nashor) hit(MAGIC, evaluate(b.nashor));
         if (b.witsEnd) hit(MAGIC, evaluate(b.witsEnd));
-        if (b.muramanaHit) hit(PHYSICAL, evaluate(b.muramanaHit) * stacked);
+        if (b.muramanaHit) hit(PHYSICAL, evaluate(b.muramanaHit) * b.muramana);
         if (b.recurve) hit(PHYSICAL, b.recurve);
     }
     /** Composants qui se déclenchent sur les premiers dégâts, puis rechargent. */
@@ -440,7 +505,7 @@ export function simulate(
         if (b.runes.keystone === "conquérant")
             conqueror = Math.min(12, conqueror + 2 * share);
         if (b.muramanaSpell)
-            hit(PHYSICAL, evaluate(b.muramanaSpell) * share * stacked);
+            hit(PHYSICAL, evaluate(b.muramanaSpell) * share * b.muramana);
         if (b.shojin) shojin = Math.min(4, shojin + share);
         if (b.liandry || b.blackfire)
             burnUntil = Math.max(burnUntil, t + 3 * share);
@@ -493,7 +558,109 @@ export function simulate(
         onHit,
         spellblade: strikeWithBlade,
         abilityHit,
+        proc: onAttack,
+        splash,
+        nearby: () =>
+            options.clumped
+                ? lives.filter((x, i) => i > current && x > 0).length
+                : 0,
     });
+    /** Dégâts sur les autres cibles proches, sans les effets du premier coup. */
+    function splash(type: number, raw: number | ((foe: Target) => number)) {
+        if (!options.clumped) return;
+        for (let i = current + 1; i < foes.length; i++) {
+            if (lives[i] <= 0) continue;
+            const foe = foes[i];
+            const pen = 1 - dark * b.terminusPen;
+            const resist =
+                type === PHYSICAL
+                    ? foe.armor * b.armorPen * pen - b.lethality
+                    : foe.mr * b.magicPen * pen - b.flatMagicPen;
+            const amp =
+                (press >= 3 ? 1.08 : 1) *
+                (b.dominik && !options.noGiant
+                    ? 1 +
+                      b.dominik.bonus * Math.min(1, foe.bonusHp / b.dominik.hp)
+                    : 1);
+            const amount = Math.min(
+                lives[i],
+                ((typeof raw === "number" ? raw : raw(foe)) *
+                    amp *
+                    scale *
+                    100) /
+                    (type === TRUE ? 100 : 100 + Math.max(0, resist)),
+            );
+            lives[i] -= amount;
+            dealt += amount;
+            area += amount;
+        }
+    }
+    function krakenTick(count: number) {
+        if (!b.kraken) return;
+        krakenCount += count;
+        if (krakenCount < 3 - 1e-9) return;
+        krakenCount -= 3;
+        const missing = 1 - hp / target.hp;
+        hit(PHYSICAL, evaluate(b.kraken) * (1 + (b.krakenMax - 1) * missing));
+    }
+    /**
+     * Effets lancés par une attaque, ou par une compétence qui compte comme
+     * telle. `count` : part de cette attaque qui touche.
+     */
+    function onAttack(count: number, isCrit = 0) {
+        // Une compétence à l'impact charge aussi l'énergie.
+        if (b.energized)
+            energy = Math.min(100, energy + count * (6 + b.shivStacks));
+        krakenTick(count);
+        if (b.rageblade) {
+            if (rage < b.rageblade.stacks)
+                rage = Math.min(b.rageblade.stacks, rage + count);
+            else {
+                phantom += count;
+                if (phantom >= 3 - 1e-9) {
+                    phantom -= 3;
+                    onHit();
+                    // Le second impact charge aussi le Tueur de krakens.
+                    krakenTick(1);
+                }
+            }
+        }
+        if (b.yunTal && count) {
+            if (t >= yunReady) {
+                yunUntil = t + 6;
+                yunReady = t + 30;
+            } else yunReady -= count * (1 + isCrit);
+        }
+        lastProc = t;
+    }
+    /** Cumuls perdus quand on n'attaque plus depuis trop longtemps. */
+    function expire(now: number) {
+        const idle = now - lastAttack;
+        if (tempo && idle > 6)
+            tempo = Math.max(0, tempo - 1 - Math.floor((idle - 6) / 0.3));
+        if (press < 3 && idle > 4) press = 0;
+        if (dark && idle > 5) dark = 0;
+        if (blades && lastAttack >= 0 && idle > 3) {
+            blades = 0;
+            bladesReady = lastAttack + 13;
+        }
+        if (now - lastProc > 4) rage = phantom = krakenCount = 0;
+        if (now - lastHit > 5) conqueror = 0;
+    }
+    /** Cible suivante, sans les marques posées sur la précédente. */
+    function nextFoe() {
+        lives[current] = 0;
+        while (current < foes.length && lives[current] <= 0) current++;
+        if (current >= foes.length) return false;
+        Object.assign(target, foes[current]);
+        hp = lives[current];
+        pace = -1;
+        if (press < 3) press = 0;
+        cleaver = curse = burnUntil = 0;
+        kit.swap?.();
+        nextAttack = Math.max(nextAttack, t + (options.swap ?? 0.5));
+        return true;
+    }
 
     function cast(key: string) {
         const accuracy = random ? (random() < c.accuracy ? 1 : 0) : c.accuracy;
@@ -505,14 +672,21 @@ export function simulate(
         advance(t + kit.castTime(key));
         if (b.spellblade && t >= spellbladeReady) armed = true;
         kit.cast(key, accuracy);
-        if (kit.resets?.(key)) nextAttack = Math.max(t, pauseEnd);
+        if (kit.resets?.(key)) {
+            nextAttack = Math.max(t, pauseEnd);
+            // Chaque relance d'attaque ajoute une lame, deux au plus.
+            if (blades > 0 && bladesAdded < 2) {
+                blades++;
+                bladesAdded++;
+            }
+        }
     }
 
     function attackLands() {
         attacks++;
         const { bonus } = attackSpeed();
         const total = b.baseAd + bonusAd();
-        const first = hp;
+        const before = hp;
         if (b.runes.keystone === "tempo") {
             if (tempo === 6)
                 hit(
@@ -532,33 +706,21 @@ export function simulate(
             if (b.stormrazor) hit(MAGIC, evaluate(b.stormrazor));
             if (b.firecannon) hit(MAGIC, b.firecannon);
             if (b.cyclosword) {
-                hit(PHYSICAL, b.cyclosword.share * hp);
+                // Sa létalité compte déjà pour ses propres dégâts.
                 cycloUntil = t + 4;
+                hit(PHYSICAL, b.cyclosword.share * hp);
             }
         }
+        if (b.hurricane) bolts(damage);
         // Le passif de Kai'Sa se lit avant les dégâts de l'attaque.
         onHit();
         hit(PHYSICAL, kit.attack?.(damage) ?? damage);
         strikeWithBlade();
-        if (b.kraken && ++krakenCount === 3) {
-            krakenCount = 0;
-            const missing = 1 - hp / target.hp;
-            hit(
-                PHYSICAL,
-                evaluate(b.kraken) * (1 + (b.krakenMax - 1) * missing),
-            );
-        }
         if (b.hullbreaker && ++hullCount === 5) {
             hullCount = 0;
             hit(PHYSICAL, evaluate(b.hullbreaker));
         }
-        if (b.rageblade) {
-            if (rage < b.rageblade.stacks) rage++;
-            else if (phantom === 2) {
-                phantom = 0;
-                onHit();
-            } else phantom++;
-        }
+        onAttack(1, isCrit);
         if (b.terminus) {
             if (!light) dark = Math.min(3, dark + 1);
             light = !light;
@@ -568,9 +730,8 @@ export function simulate(
                 TRUE,
                 interpolate(2, 20, b.level) + 0.12 * bonusAd() + 0.1 * ap(),
             );
-            blades--;
-            if (!blades) bladesReady = t + 10;
-        } else if (b.runes.keystone === "lames" && t >= bladesReady) blades = 3;
+            if (!--blades) bladesReady = t + 10;
+        }
         if (
             b.runes.keystone === "attaque soutenue" &&
             press < 3 &&
@@ -585,26 +746,43 @@ export function simulate(
         eclipse();
         firstBlood();
         slingshotReady--;
-        if (b.energized) energy = Math.min(100, energy + 6 + b.shivStacks);
-        if (b.yunTal) {
-            if (t >= yunReady) {
-                yunUntil = t + 6;
-                yunReady = t + 30;
-            } else yunReady -= 1 + isCrit;
-        }
         if (b.navori)
             for (const key of ["Q", "W", "E"])
                 if (ready[key] > t) ready[key] -= (ready[key] - t) * b.navori;
         kit.afterAttack?.();
-        heal += (first - hp) * b.lifesteal;
+        lastAttack = t;
+        heal += (before - hp) * b.lifesteal;
+    }
+    /** Ouragan de Runaan : deux carreaux au plus, à 60 % des dégâts. */
+    function bolts(damage: number) {
+        const share = Math.min(1, 2 / Math.max(1, foes.length - current - 1));
+        splash(PHYSICAL, (foe) => share * (0.6 * damage + b.blade * foe.hp));
+        const magic =
+            (b.rageblade?.damage ?? 0) +
+            (b.terminus ? evaluate(b.terminus) : 0) +
+            (b.nashor ? evaluate(b.nashor) : 0) +
+            (b.witsEnd ? evaluate(b.witsEnd) : 0);
+        if (magic) splash(MAGIC, share * magic);
     }
 
     if (b.gunblade) event(() => hit(MAGIC, evaluate(b.gunblade!)));
-    while (hp > 0 && t < FIGHT) {
+    const breaks = [...(options.breaks ?? [])];
+    let healed = 0;
+    while (alive && t < limit) {
+        if (hp <= 0 && !nextFoe()) break;
+        life = Math.min(b.hp + (options.shield ?? 0), life + heal - healed);
+        healed = heal;
         const start = Math.max(t, nextAttack);
+        if (breaks.length && start >= breaks[0][0]) {
+            // Hors de portée ou protégé : ni attaque ni compétence.
+            const [, end] = breaks.shift()!;
+            advance(Math.min(limit, Math.max(t, end)));
+            nextAttack = Math.max(nextAttack, t);
+            continue;
+        }
         if (start >= stunAt) {
             // Immobilisé : ni attaque ni compétence.
-            advance(Math.min(FIGHT, Math.max(t, stunAt) + 0.5 + random!()));
+            advance(Math.min(limit, Math.max(t, stunAt) + 0.5 + random!()));
             nextAttack = Math.max(nextAttack, t);
             stunAt = t - Math.log(1 - random!()) / c.stuns!;
             continue;
@@ -615,47 +793,72 @@ export function simulate(
             if (!b.rank[key] || !(key in KITS[b.id].spells)) continue;
             if (mana < cost(key) || kit.wants?.(key) === false) continue;
             const from = Math.max(t, ready[key]);
-            if (from <= start && from < when && from < FIGHT) {
+            // Une relance prête juste avant un tir attend ce tir : elle doit
+            // gagner au moins le temps que son lancement coûte.
+            if (
+                kit.resets?.(key) &&
+                from > t &&
+                start - from < 2 * kit.castTime(key)
+            )
+                continue;
+            if (from <= start && from < when && from < limit) {
                 when = from;
                 chosen = key;
             }
         }
         if (chosen) {
             advance(when);
+            expire(t);
             // Entre la décision et le lancer, une plume a pu disparaître.
-            if (hp > 0 && kit.wants?.(chosen) !== false)
+            if (alive && hp > 0 && kit.wants?.(chosen) !== false)
                 event(() => cast(chosen));
             continue;
         }
         // La vitesse se lit au départ du coup : un bonus a pu finir entre-temps.
-        advance(Math.min(start, FIGHT));
-        if (hp <= 0) break;
+        advance(Math.min(start, limit));
+        if (hp <= 0 || !alive) continue;
+        expire(t);
+        // L'attaque qui déclenche Déluge de lames en profite déjà.
+        if (b.runes.keystone === "lames" && !blades && start >= bladesReady) {
+            blades = 3;
+            bladesAdded = 0;
+        }
         const period = 1 / attackSpeed().speed;
         const land = start + period * b.champion.windup;
-        if (land > FIGHT) {
-            advance(FIGHT);
+        if (land > limit) {
+            advance(limit);
             break;
         }
         advance(land);
-        if (hp <= 0) break;
+        if (hp <= 0 || !alive) continue;
         event(attackLands);
+        busy += period;
         // Au hasard : même temps perdu en moyenne, mais par à-coups.
         const pause =
-            period *
+            (options.fixedPause ? 1 : period) *
             (1 / c.uptime - 1) *
             (random ? -Math.log(1 - random()) : 1);
         nextAttack = start + period + pause;
         pauseEnd = land + pause;
     }
-    const kill = hp <= 0 ? t : (FIGHT * target.hp) / Math.max(1, dealt);
+    if (hp <= 0) lives[current] = 0;
+    const killed = lives.every((x, i) => (i === current ? hp <= 0 : x <= 0));
+    const all = foes.reduce((sum, f) => sum + f.hp, 0);
+    const kill = killed ? t : (limit * all) / Math.max(1, dealt);
     return {
         damage: [d3 < 0 ? dealt : d3, d8 < 0 ? dealt : d8, dealt],
         kill,
-        pace: Math.max(0.05, pace < 0 ? kill : pace),
-        killed: hp <= 0,
+        pace: Math.max(0.05, killed && pace >= 0 ? pace : kill),
+        killed,
         attacks,
         heal,
         split,
+        kills: lives.filter((x, i) => (i === current ? hp <= 0 : x <= 0))
+            .length,
+        area,
+        end: t,
+        alive,
+        attacking: Math.min(1, busy / Math.max(0.1, t)),
     };
 }
 /** Le meilleur enchaînement de compétences pour ce combat. */
@@ -664,6 +867,7 @@ export function best(
     target: Target,
     c: Condition,
     options: Options = {},
+    by: "pace" | "kill" = "pace",
 ) {
     let result: (Outcome & { rotation: string }) | undefined;
     const rotations = KITS[b.id].rotations.slice(
@@ -672,7 +876,7 @@ export function best(
     );
     for (const rotation of rotations) {
         const outcome = simulate(b, target, c, rotation, options);
-        if (!result || outcome.pace < result.pace)
+        if (!result || outcome[by] < result[by])
             result = { ...outcome, rotation };
     }
     return result!;

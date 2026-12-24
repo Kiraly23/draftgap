@@ -1,28 +1,18 @@
-import economy from "../data/economie.json";
 import type { Patch } from "./data";
+import {
+    foeItems,
+    goldAt,
+    levelAt,
+    minuteAt,
+    muramanaAt,
+    slotsAt,
+    START,
+    yunTalAt,
+    type Rhythm,
+} from "./economy";
 import { compatible } from "./items";
-import { CONDITIONS, targets, type Runes } from "./scenarios";
+import { CONDITIONS, targets, type Charge, type Runes } from "./scenarios";
 import { best, prepare } from "./simulate";
-
-/** Lecture entre deux points d'un tableau mesuré. */
-const read = (table: number[][], x: number) => {
-    const after = table.findIndex(([key]) => key >= x);
-    if (after === 0) return table[0][1];
-    if (after < 0) return table.at(-1)![1];
-    const [[x0, y0], [x1, y1]] = [table[after - 1], table[after]];
-    return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-};
-/** Niveau moyen d'un ADC qui a déjà gagné cet or, et or médian par minute. */
-export const levelAt = (gold: number) =>
-    Math.max(1, Math.round(read(economy.niveauParOr, gold)));
-export const goldAt = (minute: number) => read(economy.orParMinute, minute);
-export const minuteAt = (gold: number) =>
-    read(
-        economy.orParMinute.map(([m, g]) => [g, m]),
-        gold,
-    );
-/** Objets finis de la cible au même moment : hypothèse, à or voisin. */
-export const foeItems = (gold: number) => Math.max(0, (gold - 1800) / 2900);
 
 type Node = { id: string; parts: Node[]; owned: boolean };
 const tree = (patch: Patch, id: string): Node => ({
@@ -46,7 +36,17 @@ const held = (node: Node): string[] =>
 const buyable = (node: Node): Node[] =>
     node.owned ? [] : [node, ...node.parts.flatMap(buyable)];
 
-export type Path = { starter: string; order: string[]; runes: Runes };
+export type Path = {
+    starter: string;
+    order: string[];
+    runes: Runes;
+    /**
+     * Composants hors du chemin, achetés juste avant l'objet `at`. Ils servent
+     * plus tard s'ils entrent dans un objet, sinon ils sont revendus.
+     */
+    detour?: { at: number; items: string[] };
+};
+type Evolved = { Q: boolean; W: boolean; E: boolean };
 export type Point = {
     minute: number;
     gold: number;
@@ -54,12 +54,16 @@ export type Point = {
     items: string[];
     /** Or non dépensé. */
     left: number;
+    /** Perdu à la revente depuis le début. */
+    lost: number;
+    charge: Charge;
     /** Temps moyen pour tuer les trois cibles, conditions réalistes. */
     pace: number;
-    evolved: { Q: boolean; W: boolean; E: boolean };
+    evolved: Evolved;
 };
-const SLOTS = 6;
-const cache = new WeakMap<Patch, Map<string, [number, Point["evolved"]]>>();
+/** Part du prix rendue à la revente. */
+export const REFUND = { component: 0.7, starter: 0.4 };
+const cache = new WeakMap<Patch, Map<string, [number, Evolved]>>();
 
 function power(
     patch: Patch,
@@ -68,21 +72,39 @@ function power(
     gold: number,
     level: number,
     runes: Runes,
+    charge: Charge,
 ) {
     let known = cache.get(patch);
     if (!known) cache.set(patch, (known = new Map()));
     const foe = foeItems(gold);
+    // Sans l'objet, sa charge ne change rien ; au centième près sinon.
+    const yunTal = items.includes("3032")
+        ? Math.round(charge.yunTal * 100) / 100
+        : 0;
+    const muramana = items.includes("3004")
+        ? Math.round(charge.muramana * 100) / 100
+        : 0;
     const key = [
         champion,
         runes.keystone,
         runes.slot,
         level,
         foe.toFixed(3),
+        yunTal,
+        muramana,
         ...[...items].sort(),
     ].join();
     let value = known.get(key);
     if (!value) {
-        const b = prepare({ patch, champion, level, items, boots: "", runes });
+        const b = prepare({
+            patch,
+            champion,
+            level,
+            items,
+            boots: "",
+            runes,
+            charge: { yunTal, muramana },
+        });
         const paces = targets(level, foe).map(
             (t) => best(b, t, CONDITIONS[1]).pace,
         );
@@ -97,25 +119,88 @@ function power(
 
 /**
  * Puissance au fil de l'or. On achète les objets dans l'ordre, et entre deux
- * objets les composants du suivant qui aident le plus tout de suite. Rien n'est
- * revendu, sauf l'objet de départ quand l'inventaire est plein.
+ * objets les composants du suivant qui aident le plus tout de suite. L'objet de
+ * départ et les composants d'un détour sont revendus quand la place manque.
+ * Yun Tal et la Manamune se chargent à partir de leur achat.
  */
 export function curve(
     patch: Patch,
     champion: string,
     path: Path,
     golds: number[],
+    rhythm: Rhythm = "moyen",
 ): Point[] {
-    // 500 or de départ : l'objet, et le reste en potions.
-    let spent = 500;
+    let spent = START;
+    let lost = 0;
     let starter = path.starter ? [path.starter] : [];
+    let extras: string[] = [];
+    let wanted = [...(path.detour?.items ?? [])];
     const done: string[] = [];
+    const bought: Record<string, number> = {};
     let next = 0;
     let node = path.order[0] ? tree(patch, path.order[0]) : undefined;
+    const chargeNow = (gold: number): Charge => {
+        const now = minuteAt(gold);
+        return {
+            yunTal:
+                "3032" in bought ? yunTalAt(bought["3032"], now, rhythm) : 0,
+            muramana:
+                "3004" in bought ? muramanaAt(bought["3004"], now, rhythm) : 0,
+        };
+    };
     return golds.map((gold) => {
         const level = levelAt(gold);
+        const slots = () =>
+            slotsAt(
+                minuteAt(gold),
+                done.some((id) => patch.items[id].boots),
+            );
+        const measure = (items: string[]) =>
+            power(
+                patch,
+                champion,
+                items,
+                gold,
+                level,
+                path.runes,
+                chargeNow(gold),
+            );
+        const carried = (main: string[]) => [...starter, ...extras, ...main];
+        const sell = (id: string, isStarter: boolean) => {
+            const price = patch.items[id].gold;
+            const back =
+                price * (isStarter ? REFUND.starter : REFUND.component);
+            spent -= back;
+            lost += price - back;
+            if (isStarter) starter = [];
+            else extras.splice(extras.indexOf(id), 1);
+        };
+        /** Un composant de détour qui entre dans l'objet en cours sert enfin. */
+        const absorb = () => {
+            if (!node) return;
+            for (const part of buyable(node).slice(1)) {
+                const at = extras.indexOf(part.id);
+                if (at < 0 || part.owned) continue;
+                part.owned = true;
+                extras.splice(at, 1);
+            }
+        };
         while (node) {
             const cash = gold - spent;
+            if (wanted.length && path.detour!.at <= next) {
+                const [id] = wanted;
+                const main = held(node);
+                if (carried([...done, ...main]).length < slots()) {
+                    if (patch.items[id].gold > cash) break;
+                    spent += patch.items[id].gold;
+                    extras.push(id);
+                    wanted = wanted.slice(1);
+                    continue;
+                }
+                // Pas de place : le détour est abandonné.
+                wanted = [];
+            }
+            absorb();
             const options = buyable(node).filter(
                 (n) => missing(patch, n) <= cash,
             );
@@ -126,60 +211,81 @@ export function curve(
                 option.owned = false;
                 return { option, items };
             });
-            // L'objet fini d'abord ; sinon le composant le plus utile.
+            // Des bottes tout juste finies libèrent leur case après la quête.
+            const room = (option: Node) =>
+                option === node && patch.items[option.id].boots
+                    ? slotsAt(minuteAt(gold), true)
+                    : slots();
             const usable = states.filter(
                 (s) =>
                     // Un composant attend plutôt que de chasser l'objet de départ.
-                    s.items.length + (s.option === node ? 0 : starter.length) <=
-                        SLOTS &&
+                    s.items.length +
+                        (s.option === node
+                            ? 0
+                            : starter.length + extras.length) <=
+                        room(s.option) &&
                     compatible(s.items.map((id) => patch.items[id])),
             );
             if (!usable.length) break;
+            // L'objet fini d'abord ; sinon le composant le plus utile.
             const whole = usable.find((s) => s.option === node);
             const chosen =
                 whole ??
                 usable
                     .map((s) => ({
                         ...s,
-                        pace: power(
-                            patch,
-                            champion,
-                            [...starter, ...s.items],
-                            gold,
-                            level,
-                            path.runes,
-                        )[0],
+                        pace: measure(carried(s.items))[0],
                     }))
                     .reduce((a, b) => (b.pace < a.pace ? b : a));
+            const limit = room(chosen.option);
             spent += missing(patch, chosen.option);
             chosen.option.owned = true;
-            if (starter.length + chosen.items.length > SLOTS) {
-                spent -= 0.4 * patch.items[starter[0]].gold;
-                starter = [];
+            while (carried(chosen.items).length > limit) {
+                // On garde ce qui aide le plus.
+                const sales = [
+                    ...extras.map((id) => ({ id, isStarter: false })),
+                    ...starter.map((id) => ({ id, isStarter: true })),
+                ].map((sale) => {
+                    const rest = carried(chosen.items);
+                    rest.splice(rest.indexOf(sale.id), 1);
+                    return { ...sale, pace: measure(rest)[0] };
+                });
+                const sale = sales.reduce((a, b) => (b.pace < a.pace ? b : a));
+                sell(sale.id, sale.isStarter);
             }
             if (whole) {
+                bought[node.id] = minuteAt(spent);
                 done.push(node.id);
                 next++;
                 node = path.order[next]
                     ? tree(patch, path.order[next])
                     : undefined;
+                absorb();
+                // Un composant qui ne tient plus aucune évolution est revendu.
+                for (const id of [...extras]) {
+                    const all = carried(done);
+                    const rest = [...all];
+                    rest.splice(rest.indexOf(id), 1);
+                    const [now, then] = [measure(all)[1], measure(rest)[1]];
+                    if (
+                        (["Q", "W", "E"] as const).every(
+                            (k) => now[k] === then[k],
+                        )
+                    )
+                        sell(id, false);
+                }
             }
         }
-        const items = [...starter, ...done, ...(node ? held(node) : [])];
-        const [pace, evolved] = power(
-            patch,
-            champion,
-            items,
-            gold,
-            level,
-            path.runes,
-        );
+        const items = carried([...done, ...(node ? held(node) : [])]);
+        const [pace, evolved] = measure(items);
         return {
             minute: minuteAt(gold),
             gold,
             level,
             items,
             left: gold - spent,
+            lost,
+            charge: chargeNow(gold),
             pace,
             evolved,
         };
@@ -203,42 +309,173 @@ const permutations = (list: string[]): string[][] =>
           );
 
 export type Core = { items: string[]; boots: string; runes: Runes };
-/** Tous les ordres d'achat, place des bottes et objets de départ. */
+/** Ordres d'achat, place des bottes et objet de départ. */
+export const paths = (core: Core, starters = ["1055", "1086"]): Path[] =>
+    starters.flatMap((starter) =>
+        permutations(core.items).flatMap((items) =>
+            [0, 1, 2].map((at) => {
+                const order = [...items];
+                order.splice(at, 0, core.boots);
+                return { starter, order, runes: core.runes };
+            }),
+        ),
+    );
 export function bestPath(
     patch: Patch,
     champion: string,
     core: Core,
     starters = ["1055", "1086"],
     minutes = MINUTES,
+    rhythm: Rhythm = "moyen",
 ) {
     const golds = minutes.map(goldAt);
-    const all = starters.flatMap((starter) =>
-        permutations(core.items).flatMap((items) =>
-            [0, 1, 2].map((at) => {
-                const order = [...items];
-                order.splice(at, 0, core.boots);
-                const path: Path = { starter, order, runes: core.runes };
-                const points = curve(patch, champion, path, golds);
-                return { path, points, score: cumulated(points) };
-            }),
-        ),
-    );
-    return all.sort((a, b) => a.score - b.score);
+    return paths(core, starters)
+        .map((path) => {
+            const points = curve(patch, champion, path, golds, rhythm);
+            return { path, points, score: cumulated(points) };
+        })
+        .sort((a, b) => a.score - b.score);
 }
 
-/** Premier or où chaque évolution est acquise et le reste. */
-export function thresholds(patch: Patch, champion: string, path: Path) {
-    const golds = Array.from({ length: 330 }, (_, i) => 500 + 50 * i);
-    const points = curve(patch, champion, path, golds);
-    return Object.fromEntries(
+/** Premier point où chaque évolution est acquise et le reste. */
+export const reached = (points: Point[]) =>
+    Object.fromEntries(
         (["Q", "W", "E"] as const).map((key) => {
-            const from =
-                points.length -
-                [...points].reverse().findIndex((p) => !p.evolved[key]);
-            const reached = points.every((p) => p.evolved[key])
-                ? points[0]
-                : points[from];
-            return [key, reached];
+            const lastWithout = points.findLastIndex((p) => !p.evolved[key]);
+            return [key, points[lastWithout + 1]];
         }),
     ) as Record<"Q" | "W" | "E", Point | undefined>;
+export function thresholds(
+    patch: Patch,
+    champion: string,
+    path: Path,
+    rhythm: Rhythm = "moyen",
+) {
+    const golds = Array.from({ length: 330 }, (_, i) => 500 + 50 * i);
+    return reached(curve(patch, champion, path, golds, rhythm));
+}
+
+/** Détours essayés pour Kai'Sa : vitesse d'attaque ou dégâts, à bas prix. */
+export const DETOURS = [
+    ["1042"],
+    ["1042", "1042"],
+    ["1043"],
+    ["1036"],
+    ["1036", "1036"],
+    ["1037"],
+    ["1042", "1036"],
+];
+/** Chemins d'un build pour Kai'Sa, détours compris, avec leurs évolutions. */
+export function evolutionPaths(patch: Patch, core: Core, starters?: string[]) {
+    const golds = Array.from({ length: 53 }, (_, i) => 500 + 250 * i);
+    const marks = MINUTES.map(goldAt);
+    return paths(core, starters).flatMap((path) =>
+        [
+            undefined,
+            ...DETOURS.flatMap((items) =>
+                path.order.map((_, at) => ({ at, items })),
+            ),
+        ].map((detour) => {
+            const full = { ...path, detour };
+            const points = curve(patch, "kaisa", full, golds);
+            const at = reached(points);
+            return {
+                path: full,
+                Q: at.Q?.gold ?? Infinity,
+                E: at.E?.gold ?? Infinity,
+                lost: points.at(-1)!.lost,
+                score: cumulated(curve(patch, "kaisa", full, marks)),
+            };
+        }),
+    );
+}
+
+/**
+ * L'or minimal pour une évolution, sans se soucier du build : exact. On garde,
+ * à chaque nombre de cases, les achats qu'aucun autre ne bat à la fois en or,
+ * en AD et en vitesse d'attaque.
+ */
+export function cheapestEvolution(
+    patch: Patch,
+    goal: { ad: boolean; speed: boolean },
+    starter: string,
+) {
+    const at = (items: string[], level: number) =>
+        prepare({
+            patch,
+            champion: "kaisa",
+            level,
+            items,
+            boots: "",
+            runes: { keystone: "tempo", slot: "fin" },
+            charge: { yunTal: 0, muramana: 0 },
+            adaptive: "ad",
+        });
+    const empty = at([], 9);
+    const gains = Object.entries(patch.items)
+        .filter(([, item]) => item.gold > 0)
+        .map(([id, item]) => {
+            const b = at([id], 9);
+            return {
+                id,
+                gold: item.gold,
+                ad: goal.ad ? b.bonusAd - empty.bonusAd : 0,
+                as: goal.speed ? b.bonusAs - empty.bonusAs : 0,
+                // Un composant simple peut être acheté plusieurs fois.
+                many: !item.groups.length && !item.boots,
+            };
+        })
+        .filter((g) => (g.ad > 0 || g.as > 0) && g.id !== starter);
+    type State = { items: string[]; gold: number; ad: number; as: number };
+    const first = at([starter], 9);
+    const slots = slotsAt(0, false);
+    const LIMIT = 9000;
+    const layers: State[][] = Array.from({ length: slots + 1 }, () => []);
+    layers[1] = [
+        {
+            items: [starter],
+            gold: 0,
+            ad: goal.ad ? first.bonusAd - empty.bonusAd : 0,
+            as: goal.speed ? first.bonusAs - empty.bonusAs : 0,
+        },
+    ];
+    layers[0] = [{ items: [], gold: 0, ad: 0, as: 0 }];
+    const prune = (list: State[]) => {
+        list.sort((a, b) => a.gold - b.gold || b.ad - a.ad || b.as - a.as);
+        const kept: State[] = [];
+        for (const s of list)
+            if (!kept.some((k) => k.ad >= s.ad - 1e-9 && k.as >= s.as - 1e-9))
+                kept.push(s);
+        return kept;
+    };
+    for (const g of gains)
+        for (let times = 0; times < (g.many ? slots : 1); times++)
+            for (let size = slots; size >= 1; size--) {
+                const grown = layers[size - 1]
+                    .filter(
+                        (s) =>
+                            s.gold + g.gold <= LIMIT &&
+                            compatible(
+                                [...s.items, g.id].map((x) => patch.items[x]),
+                            ),
+                    )
+                    .map((s) => ({
+                        items: [...s.items, g.id],
+                        gold: s.gold + g.gold,
+                        ad: s.ad + g.ad,
+                        as: s.as + g.as,
+                    }));
+                if (grown.length)
+                    layers[size] = prune([...layers[size], ...grown]);
+            }
+    const all = layers.flat().sort((a, b) => a.gold - b.gold);
+    for (let gold = START; gold < 12000; gold += 25) {
+        const level = levelAt(gold);
+        for (const s of all) {
+            if (START + s.gold > gold) break;
+            const { evolved } = at(s.items, level);
+            if ((!goal.ad || evolved.Q) && (!goal.speed || evolved.E))
+                return { items: s.items, gold, level };
+        }
+    }
 }

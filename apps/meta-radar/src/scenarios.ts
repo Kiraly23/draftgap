@@ -63,9 +63,8 @@ export type Condition = {
     accuracy: number;
     /** Part des projectiles du Q de Kai'Sa qui vont sur la cible. */
     isolation: number;
-    /** Attaque chargée prête au début, et cumuls de Yun Tal / Muramana. */
+    /** Attaque chargée prête au début. */
     charged: boolean;
-    stacked: number;
     /** Part du bonus de distance de l'Hexoptique. */
     distance: number;
     /** Immobilisations par seconde, utilisées seulement avec le hasard. */
@@ -78,7 +77,6 @@ export const CONDITIONS: Condition[] = [
         accuracy: 1,
         isolation: 1,
         charged: true,
-        stacked: 1,
         distance: 1,
     },
     {
@@ -87,7 +85,6 @@ export const CONDITIONS: Condition[] = [
         accuracy: 0.65,
         isolation: 0.75,
         charged: true,
-        stacked: 1,
         distance: 0.8,
     },
     {
@@ -96,7 +93,6 @@ export const CONDITIONS: Condition[] = [
         accuracy: 0.4,
         isolation: 0.5,
         charged: false,
-        stacked: 0.5,
         distance: 0.6,
     },
 ];
@@ -109,7 +105,7 @@ export const CONDITIONS: Condition[] = [
  */
 export const STAGES = [
     { name: "2 objets", level: 11, items: 2, gold: 7400 },
-    { name: "3 objets", level: 13, items: 3, gold: 10400 },
+    { name: "3 objets", level: 13, items: 3, gold: 10450 },
     { name: "5 objets", level: 16, items: 5, gold: 16600 },
 ];
 
@@ -132,4 +128,9 @@ export type Setup = {
     /** Vide si les bottes sont déjà dans la liste, ou pas encore achetées. */
     boots: string;
     runes: Runes;
+    /** Part des cumuls acquis avant le combat ; tous si absent. */
+    charge?: Charge;
+    /** Force le sens des bonus adaptatifs : pour la borne de la recherche. */
+    adaptive?: "ad" | "ap";
 };
+export type Charge = { yunTal: number; muramana: number };
