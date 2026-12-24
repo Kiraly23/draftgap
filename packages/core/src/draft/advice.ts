@@ -5,6 +5,16 @@ import { personalStatsKey, type PersonalStats } from "./personal-stats";
 import { type PickRules, recommend, recommendFromPool } from "./recommendation";
 import type { Suggestion } from "./suggestions";
 
+/**
+ * In Personnel, how many winrate points mastery alone may give up between
+ * picks too close to call. Chosen among 0.5, 1, 1.5, 2, 3 and no cap by
+ * `apps/backtest/src/mastery-cap-simulation.ts`: when a champion never played
+ * costs 4 points, the value closest to what is published on real players, 1.5
+ * loses the least and gives the fewest bad picks. 1 to 2 is about the same; no
+ * cap is better only when that cost nears 8 points.
+ */
+export const MASTERY_CAP = 1.5;
+
 /** Why a mode could not be followed. */
 export type AdviceFallback = "unknown" | "no-pool";
 
@@ -65,6 +75,7 @@ export function adviseMe(options: {
                 ? 0
                 : (stats?.practice[personalStatsKey(key, rules.playerRole)] ??
                   0),
+        masteryCap: inPool ? undefined : MASTERY_CAP,
     };
     const advice = inPool
         ? recommendFromPool(rows, mine, new Set(pool.champions))

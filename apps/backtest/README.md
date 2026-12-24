@@ -80,3 +80,52 @@ Pour des écarts de 3 points, avec 700 joueurs :
 Rien ne mesure cette ressemblance pour un vrai joueur : aucun poids n'a donc été
 changé. La soloQ seule reste le réglage de départ, et les files se cochent à la
 main. La flex n'est pas simulée à part : la question est la même.
+
+## Réponses adverses
+
+Deux commandes, sur deux fichiers « 30 jours » de dates différentes :
+
+```sh
+bun run apps/backtest/src/replies-measure.ts <ancien.json> <récent.json>
+bun run apps/backtest/src/replies-compare.ts <ancien.json> <récent.json>
+```
+
+Les données ne disent pas qui a choisi en premier. Mais si le dernier à choisir
+penche vers ce qui bat l'autre, les confrontations déséquilibrées se jouent plus
+souvent que la popularité ne le prévoit, quel que soit le côté favorisé.
+
+| Ce que le modèle ajoute à la popularité | Gain par partie (bits) |
+|---|---|
+| Support ou tireur adverse déjà choisi | 0,23 |
+| Contre-choix, top | 0,008 |
+| Contre-choix, jungle et milieu | 0,001 |
+| Contre-choix, tireur et support | 0,0002 ou moins |
+
+- Le modèle appris sur le fichier du 11 décembre est jugé sur celui du 23. Les
+  deux fenêtres partagent 18 jours sur 30 : ce n'est pas un test sur des parties
+  entièrement nouvelles. À refaire avec deux fichiers sans jour commun.
+- La mesure mélange les contre-choix et les bans qui les empêchent.
+- La popularité compte les parties où le champion était banni : un champion très
+  banni est sous-estimé quand il reste ouvert.
+- L'ordre des picks et le rang de chaque joueur ne sont pas connus.
+
+## Plafond de la maîtrise
+
+`bun run apps/backtest/src/mastery-cap-simulation.ts <30-jours.json> [joueurs]`
+cherche de combien de points un champion mieux maîtrisé peut être devancé et
+rester conseillé. Drafts, scores et marges viennent des vraies données ; les
+joueurs sont inventés. Avec 250 joueurs par ligne, perte moyenne par choix :
+
+| Coût d'un champion jamais joué | 0 | 0,5 | 1 | 1,5 | 2 | 3 | aucun |
+|---|---|---|---|---|---|---|---|
+| 0 point | 3,92 | 3,97 | 4,09 | 4,30 | 4,58 | 5,20 | 5,52 |
+| 2 points | 3,87 | 3,83 | 3,84 | 3,91 | 4,07 | 4,47 | 4,70 |
+| **4 points** | 3,95 | 3,82 | 3,71 | **3,66** | 3,69 | 3,87 | 4,02 |
+| 8 points | 4,68 | 4,36 | 4,02 | 3,72 | 3,50 | 3,24 | 3,19 |
+
+Le coût retenu est 4 points, divisé par deux après dix parties : il redonne 0,44
+victoire perdue sur 20 parties et 0,73 sur 50, contre 0,44 et 0,67 chez de vrais
+joueurs ([winrate.gg](https://winrate.gg/articles/how-many-games-to-learn-a-champion),
+95 millions de parties). Le plafond est donc de 1,5 point. Entre 1 et 2 points, la
+différence est petite. Un plafond rend le conseil un peu moins stable : 16 % de
+changements quand les scores bougent de 0,3 point, contre 14 % sans plafond.

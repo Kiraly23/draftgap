@@ -10,6 +10,11 @@ export type PickRules = {
     objective: TieBreak;
     favourite: (key: string, role: Role) => boolean;
     mastery: (key: string) => number;
+    /**
+     * Winrate points below the best estimate past which the champion you know
+     * best is no longer preferred. Absent leaves it every statistical tie.
+     */
+    masteryCap?: number;
 };
 
 export function playable(
@@ -98,11 +103,20 @@ export function recommend(rows: Suggestion[], rules: PickRules) {
         });
 
     const points = (s: Suggestion) => rules.mastery(s.championKey);
-    if (rules.objective !== "solid" && contenders.some((s) => points(s) > 0)) {
+    // The estimates hold your own results already: the cap bears on what
+    // mastery alone may give up, never on an edge your games have shown
+    const cap =
+        (rules.objective === "familiar"
+            ? (rules.masteryCap ?? Infinity)
+            : Infinity) / 100;
+    const close = contenders.filter(
+        (s) => best.draftResult.winrate - s.draftResult.winrate <= cap + 1e-9,
+    );
+    if (rules.objective !== "solid" && close.some((s) => points(s) > 0)) {
         const choose = rules.objective === "learn" ? Math.min : Math.max;
-        const target = choose(...contenders.map(points));
+        const target = choose(...close.map(points));
         return result({
-            suggestion: strongest(contenders.filter((s) => points(s) === target)),
+            suggestion: strongest(close.filter((s) => points(s) === target)),
             reason: rules.objective,
             masteryPoints: target,
             contenderCount,
