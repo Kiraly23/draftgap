@@ -895,6 +895,24 @@ describe("getMarginalizedSuggestions", () => {
     const dataset = createSyntheticDataset(42);
     const dataset30Days = createSyntheticDataset(1337);
 
+    it("recalculating just one role matches the full draft even for flex picks", () => {
+        const allies = singleTeamComp(new Map<Role, string>([[Role.Top, "1"]]));
+        const flex = [
+            { comp: new Map<Role, string>([[Role.Bottom, "2"]]), probability: 0.6 },
+            { comp: new Map<Role, string>([[Role.Support, "2"]]), probability: 0.4 },
+        ];
+        for (const enemies of [singleTeamComp(flex[0].comp), flex]) {
+            const score = (role?: Role) =>
+                getMarginalizedSuggestions(
+                    dataset, dataset30Days, allies, enemies, baseConfig, role,
+                );
+            const all = score();
+            expect(all.length).toBeGreaterThan(0);
+            for (const role of ROLES)
+                expect(score(role)).toEqual(all.filter((s) => s.role === role));
+        }
+    });
+
     it("falls back to the plain suggestions with a single comp on each side", () => {
         const team = new Map<Role, string>([[Role.Top, "1"]]);
         const enemy = new Map<Role, string>([[Role.Middle, "3"]]);

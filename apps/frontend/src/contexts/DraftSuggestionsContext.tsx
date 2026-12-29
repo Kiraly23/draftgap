@@ -34,7 +34,7 @@ export function createDraftSuggestionsContext() {
     const { bans, ownedChampions, selection } = useDraft();
     const duo = useOwnDuo();
     const playerRole = () => myRole(duo.setup()?.myRole);
-    const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps } =
+    const { draftAnalysisConfig, allyWeightedComps, opponentWeightedComps, opponentsWith } =
         useDraftAnalysis();
 
     // The anticipation pass runs against a single hypothesis, so it uses the
@@ -78,11 +78,11 @@ export function createDraftSuggestionsContext() {
     const theorySuggestions = createMemo(() => scored("optimal"));
 
     /** Your team's picks as a mode scores them, before any anticipation. */
-    function scored(mode: AdviceMode) {
+    function scored(mode: AdviceMode, against?: WeightedTeamComp[], onlyRole?: Role) {
         if (!isLoaded()) return [];
         const patch = dataset()!;
         const month = dataset30Days()!;
-        const comps = [allyWeightedComps(), opponentWeightedComps()] as const;
+        const comps = [allyWeightedComps(), against ?? opponentWeightedComps()] as const;
         const settings = {
             ...draftAnalysisConfig(),
             ...personalInputs(
@@ -94,8 +94,17 @@ export function createDraftSuggestionsContext() {
             playerRole: playerRole(),
         };
         return step("calcul des suggestions", () =>
-            getMarginalizedSuggestions(patch, month, ...comps, settings),
+            getMarginalizedSuggestions(patch, month, ...comps, settings, onlyRole),
         );
+    }
+    /** Re-score both sides of the advice comparison in the hypothetical draft. */
+    function ifTaken(key: string, mode: AdviceMode) {
+        const opponents = opponentsWith(key);
+        if (!opponents.length) return;
+        const role = playerRole();
+        const theory = scored("optimal", opponents, role);
+        const rows = mode === "optimal" ? theory : scored(mode, opponents, role);
+        return { rows, theory };
     }
     /** The table's rows in a mode, chosen or not: the diagnostic asks for all. */
     const suggestionsIn = (mode: AdviceMode) =>
@@ -172,6 +181,7 @@ export function createDraftSuggestionsContext() {
 
     return {
         pickAnswers,
+        ifTaken,
         allySuggestions,
         suggestionsIn,
         theorySuggestions,

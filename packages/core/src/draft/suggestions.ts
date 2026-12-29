@@ -75,8 +75,12 @@ export function getSuggestions(
     team: Map<Role, string>,
     enemy: Map<Role, string>,
     config: AnalyzeDraftConfig,
+    onlyRole?: Role,
 ) {
-    const remainingRoles = ROLES.filter((role) => !team.has(role));
+    const remainingRoles = ROLES.filter(
+        (role) => (onlyRole === undefined || role === onlyRole) && !team.has(role),
+    );
+    if (!remainingRoles.length) return [];
     const enemyChampions = new Set(enemy.values());
     const allyChampions = new Set(team.values());
     const priors = resolvePriorGames(config);
@@ -313,6 +317,8 @@ export function getMarginalizedSuggestions(
     allyComps: WeightedTeamComp[],
     enemyComps: WeightedTeamComp[],
     config: AnalyzeDraftConfig,
+    /** A hypothetical next pick only needs the player's role. */
+    onlyRole?: Role,
 ): Suggestion[] {
     if (allyComps.length === 0 || enemyComps.length === 0) return [];
     if (allyComps.length === 1 && enemyComps.length === 1) {
@@ -322,6 +328,7 @@ export function getMarginalizedSuggestions(
             allyComps[0].comp,
             enemyComps[0].comp,
             config,
+            onlyRole,
         );
     }
 
@@ -348,6 +355,7 @@ export function getMarginalizedSuggestions(
                 ally.comp,
                 enemy.comp,
                 config,
+                onlyRole,
             )) {
                 const key = `${suggestion.championKey}:${suggestion.role}`;
                 const rating = suggestion.draftResult.totalRating;
