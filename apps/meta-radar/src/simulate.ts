@@ -231,6 +231,8 @@ export type Options = {
     fixedPause?: boolean;
     /** Secondes avant que Déluge de lames et Yun Tal soient disponibles. */
     readyAt?: number;
+    /** Guinsoo déjà chargée sur la vague, sans cumul de coup fantôme. */
+    stackedRageblade?: boolean;
     /** Dominik sans son bonus contre les PV supplémentaires. */
     noGiant?: boolean;
     /** Durée du combat ; 15 s sinon. */
@@ -293,9 +295,9 @@ export function simulate(
     let bladesReady = options.readyAt ?? 0;
     let bladesAdded = 0;
     let lastAttack = -1;
-    let lastProc = -1;
+    let lastProc = options.stackedRageblade ? 0 : -1;
     let lastHit = 0;
-    let rage = 0;
+    let rage = options.stackedRageblade ? b.rageblade?.stacks ?? 0 : 0;
     let phantom = 0;
     let light = true;
     let dark = 0;
@@ -456,6 +458,16 @@ export function simulate(
     /** Avance le temps, avec les brûlures et les dégâts reçus. */
     function advance(to: number) {
         if (to <= t) return;
+        const pending = kit.pending?.();
+        if (pending !== undefined && pending <= to) {
+            advanceClock(pending);
+            if (!alive || hp <= 0) return;
+            event(() => kit.resolve!());
+            if (hp <= 0) return;
+        }
+        advanceClock(to);
+    }
+    function advanceClock(to: number) {
         for (const stop of [3, 8, to]) {
             if (stop <= t || stop > to) continue;
             const burning = Math.min(stop, burnUntil) - t;
@@ -549,6 +561,7 @@ export function simulate(
         bonusAd,
         ap,
         speedBonus: () => attackSpeed().bonus,
+        attackSpeed: () => attackSpeed().speed,
         evaluate,
         hit,
         scaled(share, run) {

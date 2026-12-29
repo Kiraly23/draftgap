@@ -17,6 +17,12 @@ import { prepare, simulate, type Build } from "./simulate";
 import { fight, score, SITUATIONS, type Situation } from "./situations";
 import { STUDY } from "./study";
 
+export const RADAR: Record<string, { name: string; popular: string[] }> = {
+    ...STUDY,
+    tristana: { name: "Tristana", popular: ["3032", "6675", "3031"] },
+    sivir: { name: "Sivir", popular: ["3032", "6675", "3031"] },
+};
+
 // Gagnants des duels de RAPPORT.md. Ils servent de points de départ pour les
 // substitutions, sans présumer qu'ils tiennent en combat de groupe.
 const DUEL: Record<string, string[]> = {
@@ -26,6 +32,9 @@ const DUEL: Record<string, string[]> = {
     xayah: ["3032", "3036", "6676"],
     vayne: ["3036", "6676", "6699"],
     ezreal: ["2523", "3032", "3036"],
+    // Pour les nouveaux profils, témoin critique, sans palmarès de duel.
+    tristana: ["3032", "3036", "6676"],
+    sivir: ["3032", "3036", "6676"],
 };
 
 /** Quatre durées d'un même combat ne doivent pas lui donner quatre voix. */
@@ -55,7 +64,7 @@ const key = (ids: string[]) => [...ids].sort().join("/");
 export function candidates(patch: Patch, champion: string) {
     const pool = offensiveItems(patch);
     const found = new Map<string, string[]>();
-    for (const seed of [STUDY[champion].popular, DUEL[champion]]) {
+    for (const seed of [RADAR[champion].popular, DUEL[champion]]) {
         for (let at = 0; at < seed.length; at++)
             for (const id of pool) {
                 const items = seed.with(at, id);
@@ -118,7 +127,7 @@ export type Loadout = ReturnType<typeof equip>;
 /** Candidats sélectionnés avant tout tirage de contrôle. */
 export async function search(patch: Patch, champion: string, width = 8) {
     const entries = candidates(patch, champion);
-    const reference = STUDY[champion].popular;
+    const reference = RADAR[champion].popular;
     const ranked: { items: string[]; pace: number }[] = [];
     for (const items of entries) {
         if (key(items) === key(reference)) continue;
@@ -129,26 +138,52 @@ export async function search(patch: Patch, champion: string, width = 8) {
     const shortlist = ranked.sort((a, b) => a.pace - b.pace).slice(0, width);
     if (!shortlist.some((x) => key(x.items) === key(DUEL[champion])))
         shortlist.push({ items: DUEL[champion], pace: Infinity });
+    const previous = ["6676", "3032", "3036"];
+    if (
+        champion === "vayne" &&
+        !shortlist.some((x) => key(x.items) === key(previous))
+    )
+        shortlist.push({ items: previous, pace: Infinity });
     const finalists: Loadout[] = [];
     for (const { items } of shortlist) {
         finalists.push(equip(patch, champion, items));
         await Bun.sleep(0);
     }
+    // Le temps de mise à mort sans hasard ne sert qu'au premier tri.
+    // Départager avec la métrique publiée, sur d'autres tirages.
+    const rankedFinals = finalists
+        .map((entry) => {
+            const build = prepare(setupOf(patch, champion, entry.final));
+            const dps = balanced(
+                SITUATIONS.map(
+                    (s, i) =>
+                        sample(build, s, SELECTION_TRIALS, selectionSeed(i))
+                            .dps,
+                ),
+            );
+            return { entry, dps };
+        })
+        .sort((a, b) => b.dps - a.dps);
     return {
         count: entries.length,
         reference: equip(patch, champion, reference),
         duel: finalists.find(
             (entry) => key(entry.final.items) === key(DUEL[champion]),
         )!,
-        winner: finalists.sort((a, b) => a.pace - b.pace)[0],
+        winner: rankedFinals[0].entry,
         finalists: finalists.length,
     };
 }
 
 /** Dégâts effectivement infligés par seconde. Une mort ou une fuite ne
  * raccourcit pas le dénominateur. Seul un nettoyage complet arrête le chrono. */
-export function sample(b: Build, s: Situation, n: number, seed: number) {
-    const rotation = fight(b, s).rotation;
+export function sample(
+    b: Build,
+    s: Situation,
+    n: number,
+    seed: number,
+    rotation = fight(b, s).rotation,
+) {
     let damage = 0,
         seconds = 0,
         survived = 0;
@@ -179,6 +214,8 @@ export function sample(b: Build, s: Situation, n: number, seed: number) {
 }
 export const TRIALS = 400;
 export const seedFor = (index: number) => 71501 + 10000 * index;
+export const SELECTION_TRIALS = 120;
+export const selectionSeed = (index: number) => seedFor(index) + 5000;
 export function validate(
     patch: Patch,
     champion: string,

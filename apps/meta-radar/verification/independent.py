@@ -62,7 +62,7 @@ def run(champ, level, items, hp0, armor, mr, spells, rune='tempo', slot='fin',
     until = {'w': -1, 'shred': -1, 'e': -1}
     ready = {'Q': 0, 'W': 0}
     state = dict(stack=0, rocket='F' in spells, feathers=[], quick=0, storm=-1, bolts=0,
-                 hour=-1, tumble=False, pas=0, orb=0, seen=0, pas_at=0, shot=0)
+                 hour=-1, tumble=None, pas=0, orb=0, seen=0, pas_at=0, shot=0)
     def dmg(kind, x, now):
         nonlocal hp
         s = (1 - .32) if now < until['shred'] else 1   # Q rang 5
@@ -140,7 +140,9 @@ def run(champ, level, items, hp0, armor, mr, spells, rune='tempo', slot='fin',
             elif key == 'Q': dmg('p', 2 * (45 + .5 * ad) * acc, now); f += [now + 6] * 2
             else: dmg('p', (300 + ad) * acc, now); f += [now + 6] * 5
         elif champ == 'vayne':
-            if key == 'Q': state['tumble'] = True
+            if key == 'Q':
+                state['tumble'] = now + 3
+                ready['Q'] = float('inf')
             elif key == 'R':
                 state['hour'] = now + 10; ad += 50
             else: dmg('p', 50 + .5 * ad, now); bolt(now)
@@ -192,6 +194,9 @@ def run(champ, level, items, hp0, armor, mr, spells, rune='tempo', slot='fin',
     ms = 0
     while ms <= 15000 and hp > 0:
         now = clock = ms * STEP
+        if state['tumble'] is not None and now > state['tumble']:
+            ready['Q'] = state['tumble'] + state['tumble_cd']
+            state['tumble'] = None
         if state['hour'] > 0 and now >= state['hour'] - 1e-9: state['hour'] = -1; ad -= 50
         if casting and now >= casting - 1e-9:
             casting = None; free = now
@@ -222,7 +227,10 @@ def run(champ, level, items, hp0, armor, mr, spells, rune='tempo', slot='fin',
             else: tempo += 1
             if 'cyclo' in items and volt >= 100: volt = 0; volt_until = now + 4; dmg('p', .06 * hp, now)
             onhit(now)
-            if state['tumble']: state['tumble'] = False; dmg('p', 1.25 * (ad0 + ad) + .5 * ap, now)
+            if state['tumble'] is not None:
+                state['tumble'] = None
+                ready['Q'] = now + state['tumble_cd']
+                dmg('p', 1.25 * (ad0 + ad) + .5 * ap, now)
             if champ == 'ezreal': orb(1, now)
             extra = 1.1 if state['rocket'] else 1.25 if now < state['storm'] else 1
             extra *= 1 + .1 * ('hexo' in items)
@@ -261,6 +269,8 @@ def run(champ, level, items, hp0, armor, mr, spells, rune='tempo', slot='fin',
                     cool, price = SPELLS[champ][key]
                     mana -= price
                     ready[key] = now + cd(cool) * (.6 if key == 'Q' and now < state['hour'] else 1)
+                    if champ == 'vayne' and key == 'Q':
+                        state['tumble_cd'] = ready[key] - now
                     b = speed()[0]
                     wait = {'jinxW': max(.4, .6 - .08 * b), 'jinxR': .6, 'xayahQ': max(.1, .25 - .07 * b),
                             'xayahR': 1.5, 'xayahW': 0, 'xayahE': 0, 'vayneR': .4,

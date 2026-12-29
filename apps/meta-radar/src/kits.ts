@@ -26,6 +26,7 @@ export type World = {
     bonusAd: () => number;
     ap: () => number;
     speedBonus: () => number;
+    attackSpeed: () => number;
     evaluate: (f: Linear) => number;
     hit: (type: number, raw: number, ability?: boolean) => void;
     /** Applique `run` avec des dégâts réduits à cette part. */
@@ -60,6 +61,9 @@ export type Kit = {
     resets?: (key: string) => boolean;
     /** Changement de cible : les marques restent sur l'ancienne. */
     swap?: () => void;
+    /** Un seul effet différé sur la cible courante. */
+    pending?: () => number;
+    resolve?: () => void;
 };
 export type Definition = {
     /** Compétences montées en premier, d'après les plus jouées. */
@@ -397,7 +401,8 @@ const vayne: Definition = {
         let marks = 0;
         let marked = 0;
         let hourUntil = -1;
-        let tumbled = false;
+        const tumbleTime = 0.25;
+        let empoweredUntil = -1;
         const mark = () => {
             if (w.now() - marked > 3.5) marks = 0;
             marked = w.now();
@@ -406,7 +411,8 @@ const vayne: Definition = {
             w.hit(TRUE, bolts(), true);
         };
         return {
-            castTime: (key) => (key === "R" ? 0.4 : 0.25),
+            castTime: (key) =>
+                key === "R" ? 0.4 : key === "Q" ? tumbleTime : 0.25,
             bonusAd: () =>
                 w.now() < hourUntil
                     ? at(VayneInquisition, "BonusAttackDamage", b.rank.R)
@@ -420,15 +426,26 @@ const vayne: Definition = {
             swap: () => (marks = 0),
             onHit: mark,
             attack(damage) {
-                if (tumbled) {
-                    tumbled = false;
+                if (w.now() <= empoweredUntil) {
+                    // The simulator fires at the end of the windup, without
+                    // projectile travel. Start the cooldown here, not on dash.
+                    w.ready.Q -= empoweredUntil - w.now();
+                    empoweredUntil = -1;
                     w.hit(PHYSICAL, w.evaluate(b.lines.Q), true);
                 }
                 return damage;
             },
             cast(key) {
-                if (key === "Q") tumbled = true;
-                else if (key === "R")
+                if (key === "Q") {
+                    const duration = at(
+                        b.champion.spells.VayneTumble,
+                        "Duration",
+                        b.rank.Q,
+                    );
+                    empoweredUntil = w.now() + duration;
+                    // If the shot is lost, the cooldown starts on expiry.
+                    w.ready.Q += tumbleTime + duration;
+                } else if (key === "R")
                     hourUntil =
                         w.now() +
                         at(VayneInquisition, "BaseDuration", b.rank.R);
@@ -501,7 +518,117 @@ const ezreal: Definition = {
     },
 };
 
+const tristana: Definition = {
+    order: "EQW",
+    rotations: ["Q", "QE", "EQ"],
+    spells: { Q: "RapidFire", E: "ExplosiveCharge" },
+    missing:
+        "W et R réservés au déplacement, explosions passives sur les sbires",
+    create(w) {
+        const { b } = w;
+        let rapidUntil = -1;
+        let fuse = Infinity;
+        let stacks = 0;
+        const detonate = () => {
+            if (fuse === Infinity) return;
+            fuse = Infinity;
+            const base = 35 + 25 * b.rank.E + 0.8 * (w.bonusAd() + w.ap());
+            const damage =
+                base * (1 + 0.25 * stacks) * (1 + 0.4 * w.crit * b.critDamage);
+            w.hit(PHYSICAL, damage, true);
+            w.splash(PHYSICAL, damage);
+            w.abilityHit(1);
+        };
+        return {
+            castTime: (key) =>
+                key === "E" ? b.champion.windup / w.attackSpeed() : 0,
+            speed: () => (w.now() < rapidUntil ? 0.2 * (1 + b.rank.Q) : 0),
+            cast(key) {
+                if (key === "Q") rapidUntil = w.now() + 7;
+                else {
+                    stacks = 0;
+                    fuse = w.now() + 4;
+                }
+            },
+            onHit() {
+                if (fuse !== Infinity && ++stacks === 4) detonate();
+            },
+            pending: () => fuse,
+            resolve: detonate,
+            swap: () => {
+                fuse = Infinity;
+            },
+        };
+    },
+};
+
+const sivir: Definition = {
+    order: "QWE",
+    rotations: ["W", "WQ", "RWQ", "RQW"],
+    spells: { Q: "BoomerangBlade", W: "Ricochet", R: "OnTheHunt" },
+    missing: "bouclier, vitesse de déplacement et géométrie exacte des rebonds",
+    create(w) {
+        const { b, ready } = w;
+        let bounceUntil = -1;
+        let huntUntil = -1;
+        let back = Infinity;
+        let blade = 0;
+        let fired = false;
+        const pass = (accuracy: number) => {
+            w.hit(PHYSICAL, blade * accuracy, true);
+            w.splash(PHYSICAL, blade * accuracy);
+            w.abilityHit(accuracy);
+        };
+        return {
+            castTime: (key) =>
+                key === "Q" ? Math.max(0.198, 0.25 - 0.15 * w.speedBonus()) : 0,
+            speed: () => (w.now() < bounceUntil ? 0.15 + 0.05 * b.rank.W : 0),
+            // Le premier tir précède la relance d'attaque du W.
+            wants: (key) => key !== "W" || (fired && w.now() >= bounceUntil),
+            resets: (key) => key === "W",
+            cast(key, accuracy) {
+                if (key === "W") bounceUntil = w.now() + 4;
+                else if (key === "R") huntUntil = w.now() + 6 + 2 * b.rank.R;
+                else {
+                    blade =
+                        (35 +
+                            25 * b.rank.Q +
+                            0.7 * w.bonusAd() +
+                            0.8 * w.ap()) *
+                        (1 + 0.4 * w.crit * b.critDamage);
+                    pass(accuracy);
+                    back = w.now() + 0.8;
+                }
+            },
+            pending: () => back,
+            resolve() {
+                back = Infinity;
+                const roll = w.options.random;
+                pass(roll ? Number(roll() < w.c.accuracy) : w.c.accuracy);
+            },
+            attack(damage) {
+                if (w.now() < bounceUntil)
+                    w.splash(PHYSICAL, damage * (0.375 + 0.025 * b.rank.W));
+                return damage;
+            },
+            afterAttack() {
+                fired = true;
+                if (w.now() < huntUntil) {
+                    ready.Q -= 0.5;
+                    ready.W -= 0.5;
+                }
+            },
+            swap() {
+                back = Infinity;
+                if (w.now() < huntUntil) huntUntil = w.now() + 6 + 2 * b.rank.R;
+            },
+        };
+    },
+};
+
 export const KITS: Record<string, Definition> = {
+    tristana,
+    sivir,
     kaisa,
     kogmaw,
     jinx,
