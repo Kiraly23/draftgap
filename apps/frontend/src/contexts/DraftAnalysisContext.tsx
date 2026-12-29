@@ -40,7 +40,7 @@ export function createDraftAnalysisContext() {
             typeof value === "function" ? value(analyzeHovers()) : value,
         );
 
-    function getTeamCompsForTeam(team: Team) {
+    function getTeamCompsForTeam(team: Team, extraKey?: string) {
         if (!isLoaded()) return [];
 
         const picks = team === "ally" ? allyTeam : opponentTeam;
@@ -54,6 +54,11 @@ export function createDraftAnalysisContext() {
                 ...dataset()!.championData[pick.championKey || pick.hoverKey!],
                 role: pick.role,
             }));
+        if (extraKey !== undefined) {
+            if (championData.length >= 5 || championData.some((c) => c.key === extraKey))
+                return [];
+            championData.push({ ...dataset()!.championData[extraKey], role: undefined });
+        }
         // The current patch may lack a newly released champion. A draft
         // missing a participant cannot safely be scored as a complete draft.
         if (championData.some((champion) => !champion.statsByRole)) return [];
@@ -97,11 +102,14 @@ export function createDraftAnalysisContext() {
             ? topTeamComps(allyTeamComps())
             : topTeamComps(allyTeamComps(), { max: 1 }),
     );
-    const opponentWeightedComps = createMemo(() =>
-        config.marginalizeRoles
-            ? topTeamComps(opponentTeamComps())
-            : topTeamComps(opponentTeamComps(), { max: 1 }),
-    );
+    const weightOpponents = (comps: ReturnType<typeof opponentTeamComps>) =>
+        topTeamComps(comps, config.marginalizeRoles ? {} : { max: 1 });
+    const opponentWeightedComps = createMemo(() => weightOpponents(opponentTeamComps()));
+    /** A flex pick may move another enemy to a different role. */
+    const opponentsWith = (key: string) => {
+        const comps = getTeamCompsForTeam("opponent", key);
+        return comps.some(([, p]) => p > 0) ? weightOpponents(comps) : [];
+    };
 
     const allyDraftAnalysis = createMemo(() => {
         if (!isLoaded()) return undefined;
@@ -251,6 +259,7 @@ export function createDraftAnalysisContext() {
         opponentTeamComps,
         allyWeightedComps,
         opponentWeightedComps,
+        opponentsWith,
         allyTeamComp,
         opponentTeamComp,
         allyRoles,

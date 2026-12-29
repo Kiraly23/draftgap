@@ -49,6 +49,7 @@ export function useAdvice() {
         /** The same question if the draft went on otherwise. */
         change: {
             without?: string[];
+            theory?: Suggestion[];
             rows?: (rows: Suggestion[]) => Suggestion[];
         } = {},
     ) {
@@ -59,7 +60,7 @@ export function useAdvice() {
         return adviseMe({
             mode,
             rows,
-            theory: then(theorySuggestions()).filter(
+            theory: then(change.theory ?? theorySuggestions()).filter(
                 (s) => s.role === role && shown.has(s.championKey),
             ),
             pool: personal.poolIn(role),

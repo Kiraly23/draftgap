@@ -21,7 +21,7 @@ export function Fallbacks(props: { planned: Suggestion; rows: Suggestion[] }) {
     const { dataset, dataset30Days } = useDataset();
     const { config } = useUser();
     const { draftAnalysisConfig } = useDraftAnalysis();
-    const { pickAnswers } = useDraftSuggestions();
+    const { pickAnswers, ifTaken } = useDraftSuggestions();
     const { adviseIn } = useAdvice();
 
     const plans = createMemo((before: Fallback[]) => {
@@ -37,6 +37,14 @@ export function Fallbacks(props: { planned: Suggestion; rows: Suggestion[] }) {
             planned: championKey,
             counters: feared.map((f) => f.championKey),
             gone: () => adviseIn(mode, props.rows, { without: [championKey] }),
+            taken: () => {
+                const next = ifTaken(championKey, mode);
+                if (!next) return;
+                return adviseIn(mode, next.rows, {
+                    without: [championKey],
+                    theory: next.theory,
+                });
+            },
             countered: (key) => {
                 const opponent = feared.find((f) => f.championKey === key)!;
                 return adviseIn(mode, props.rows, {
@@ -62,9 +70,11 @@ export function Fallbacks(props: { planned: Suggestion; rows: Suggestion[] }) {
                     {(plan) => (
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="text-ink-2">
-                                {plan.when === "gone"
-                                    ? `Si ${name(plan.championKey)} est pris ou banni`
-                                    : `Si ${name(plan.championKey)} sort en face`}
+                                {plan.alsoTaken
+                                    ? `Si ${name(plan.championKey)} est banni ou pris en face`
+                                    : plan.when === "gone"
+                                      ? `Si ${name(plan.championKey)} est banni`
+                                      : `Si ${name(plan.championKey)} sort en face`}
                             </span>
                             <ChampionIcon championKey={plan.instead} size={24} />
                             <span class="font-medium text-ink">

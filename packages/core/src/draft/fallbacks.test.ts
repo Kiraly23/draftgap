@@ -9,7 +9,9 @@ import { ratingToWinrate, winrateToRating } from "../rating/ratings";
 import { adviseMe, MASTERY_CAP } from "./advice";
 import { suggestBans } from "./bans";
 import { recommend } from "./recommendation";
-import type { Suggestion } from "./suggestions";
+import { getMarginalizedSuggestions, type Suggestion } from "./suggestions";
+import { singleTeamComp, topTeamComps } from "./team-comp";
+import { getTeamComps } from "../role/role-predictor";
 
 const config: AnalyzeDraftConfig = {
     ignoreChampionWinrates: false,
@@ -135,6 +137,62 @@ describe("plans B", () => {
             ["gone", "plan", "other"],
             ["countered", "hard", "other"],
         ]);
+    });
+    test("un ban et un pick adverse peuvent appeler deux remplaçants différents", () => {
+        const month = world({ plan: { other: 0.62, even: 0.38 } });
+        const ask = (taken: boolean) => {
+            const enemies = topTeamComps(
+                getTeamComps(taken ? [month.championData.plan] : []),
+            );
+            const rows = getMarginalizedSuggestions(
+                month, month, singleTeamComp(new Map()), enemies, config, 3,
+            );
+            return adviseMe({
+                mode: "pool",
+                rows,
+                theory: rows,
+                pool: { champions: ["plan", "other", "even"], priority: ["other"] },
+                known: false,
+                rules: {
+                    playerRole: 3,
+                    bans: new Set(["plan"]),
+                    objective: "solid",
+                    favourite: () => false,
+                },
+            });
+        };
+        const result = fallbacks({
+            ...base,
+            gone: () => ask(false),
+            taken: () => ask(true),
+            counters: ["hard", "soft"],
+        });
+        expect(result.map((f) => [f.when, f.instead])).toEqual([
+            ["gone", "other"],
+            ["taken", "even"],
+            ["countered", "other"],
+        ]);
+    });
+    test("un même plan B ne prend qu'une ligne et garde les deux contres", () => {
+        const result = fallbacks({
+            ...base, taken: () => outcome("other"), counters: ["hard", "soft"],
+        });
+        expect(result).toHaveLength(3);
+        expect(result[0]).toMatchObject({ when: "gone", alsoTaken: true });
+        expect(result.slice(1).map((f) => f.championKey)).toEqual(["hard", "soft"]);
+    });
+    test("pas de prise annoncée quand le camp adverse est complet", () => {
+        const result = fallbacks({ ...base, taken: () => undefined });
+        expect(result.some((f) => f.when === "taken" || f.alsoTaken)).toBe(false);
+    });
+    test("les deux plans restent stables tant que chacun est encore autorisé", () => {
+        const before = fallbacks({ ...base, taken: () => outcome("other") });
+        const still = fallbacks({
+            ...base, before, taken: () => outcome("even", ["other"]),
+        });
+        expect(still[0].alsoTaken).toBe(true);
+        const changed = fallbacks({ ...base, before, taken: () => outcome("even") });
+        expect(changed[1]).toMatchObject({ when: "taken", instead: "even" });
     });
     test("le plan reste s'il vaut encore le meilleur", () => {
         const [, met] = fallbacks({

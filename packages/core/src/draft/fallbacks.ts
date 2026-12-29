@@ -67,8 +67,10 @@ export type Outcome = {
     outside: boolean;
 };
 export type Fallback = {
-    /** Taken or banned: your plan. Shown by the enemy: its counter. */
-    when: "gone" | "countered";
+    /** A ban, the enemy taking your pick, or the enemy showing a counter. */
+    when: "gone" | "taken" | "countered";
+    /** The same advice holds for both a ban and an enemy pick. */
+    alsoTaken?: boolean;
     /** The champion that triggers it. */
     championKey: string;
     /** What to play then, or your plan itself when it still holds. */
@@ -87,8 +89,10 @@ export type Fallback = {
 export function fallbacks(options: {
     planned: string;
     counters: string[];
-    /** The advice without your plan. */
+    /** The advice if your plan is banned. */
     gone: () => Outcome;
+    /** Recomputed with your champion on the other team, if possible. */
+    taken?: () => Outcome | undefined;
     /** The advice facing a counter; nothing when its role is unknown. */
     countered: (championKey: string) => Outcome | undefined;
     before?: Fallback[];
@@ -103,7 +107,9 @@ export function fallbacks(options: {
         const { keepable, outside } = outcome;
         const best = outcome.pick.suggestion.championKey;
         const last = before.find(
-            (f) => f.when === when && f.championKey === championKey,
+            (f) =>
+                f.championKey === championKey &&
+                (f.when === when || (when === "taken" && f.alsoTaken)),
         )?.instead;
         const good = (key?: string): key is string =>
             key !== undefined && (key === best || keepable.has(key));
@@ -118,8 +124,18 @@ export function fallbacks(options: {
             { when, championKey, instead, holds: instead === planned, outside },
         ];
     };
-    return [
-        ...settle("gone", planned, gone()),
-        ...counters.flatMap((key) => settle("countered", key, countered(key))),
-    ];
+    const plans = settle("gone", planned, gone());
+    const [taken] = settle("taken", planned, options.taken?.());
+    if (taken) {
+        const ban = plans[0];
+        if (ban && ban.instead === taken.instead && ban.outside === taken.outside)
+            ban.alsoTaken = true;
+        else plans.push(taken);
+    }
+    // Keep at most three rows, including the worst counter when both plans differ.
+    for (const key of counters) {
+        if (plans.length >= 3) break;
+        plans.push(...settle("countered", key, countered(key)));
+    }
+    return plans;
 }
