@@ -670,7 +670,10 @@ export function simulate(
         mana -= cost(key);
         ready[key] =
             t + recharge(spell.cooldown![rank]) * (kit.recharge?.(key) ?? 1);
-        advance(t + kit.castTime(key));
+        const lands = t + kit.castTime(key);
+        advance(Math.min(lands, limit));
+        // As with an auto attack, a cast is only credited when it lands.
+        if (lands > limit || !alive || hp <= 0) return;
         if (b.spellblade && t >= spellbladeReady) armed = true;
         kit.cast(key, accuracy);
         if (kit.resets?.(key)) {

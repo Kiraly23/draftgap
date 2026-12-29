@@ -3,11 +3,20 @@
 Calcule la puissance de builds à partir des seules règles du jeu, sans winrate ni
 popularité. Expérimental : rien dans DraftGap n'utilise ce dossier.
 
-Résultats : [RAPPORT.md](RAPPORT.md).
+Le [radar des six ADC](RADAR.md) compare chaque build à une référence du
+même champion sur 13 situations. Le tableau classe les pistes selon leur
+pire écart de dégâts par seconde. Lire aussi la progression et la survie.
+Un changement de patch peut avoir peu d'effet même si le build surpasse
+sa référence. La recherche explore les trios voisins des deux repères.
+Elle ne couvre pas toutes les combinaisons et ne prédit pas les victoires.
+
+Le [rapport de duel initial](RAPPORT.md) sert de point de départ. Le radar
+recalcule les deux repères avec la correction du temps de lancement des sorts.
 
 ## Lancer
 
 ```sh
+bun run radar                           # régénère RADAR.md avec les données locales 16.23 et 16.24
 bun run extract 16.24                    # nombres du patch, depuis CommunityDragon
 bun src/run.ts 16.24 kaisa recherche 10  # tous les builds, sur 10 processus : 2 à 9 min
 bun src/run.ts 16.24 kaisa situations 10 # le meilleur build dans 13 situations : 40 s

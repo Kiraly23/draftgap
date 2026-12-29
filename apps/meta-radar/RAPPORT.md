@@ -1,5 +1,7 @@
 # Moteur mécanique : résultats
 
+> Rapport historique antérieur à la correction des sorts qui touchent après la fin du combat. Le [radar multi-situations](RADAR.md) recalcule les comparaisons avec cette correction.
+
 Patch 16.24. Fichier produit par `bun run report`.
 
 | | |
