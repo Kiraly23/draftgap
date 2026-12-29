@@ -116,8 +116,11 @@ Le contrôle a fait corriger trois choses, sans changer aucun premier :
 
 ### À contrôler en mode entraînement (10 minutes)
 
-Kai'Sa, éclats vitesse d'attaque et adaptabilité, **sans** Légende : alacrité.
-Règle le niveau, achète, attends la fin des bonus, lis la fiche.
+Ces valeurs sont les prévisions du simulateur pour le patch 16.24. Note le patch du
+client avant de comparer. Prends Kai'Sa avec Tempo mortel, Coup de grâce, les éclats
+de vitesse d'attaque et d'adaptabilité, sans Alacrité ni autre bonus de dégâts.
+Monte Q et E au rang 5 et W au rang 1. Attends la fin des bonus temporaires avant
+de lire la fiche. Fais l'essai 2 avant le 3, sans avoir évolué E dans cette partie.
 
 | Essai | Niveau | Objets | Attendu |
 |---|---|---|---|
@@ -125,11 +128,16 @@ Règle le niveau, achète, attends la fin des bonus, lis la fiche.
 | 2 | 13 | Yun Tal, Dominik, Percepteur, jambières | 228 AD, 1,32 attaque/s, Q évoluable, **pas E** |
 | 3 | 13 | Les mêmes et l'arc de Doran | 235 AD, 1,41 attaque/s, **Q et E évoluables** |
 | 4 | 13 | Essai 3, évolue E, puis vends l'arc | E reste-t-il évolué ? Le calcul ne le sait pas |
-| 5 | 13 | Essai 1, Q sur un mannequin seul à 0 armure | 601 dégâts en tout |
-| 6 | 13 | Essai 1, trois attaques sur le même mannequin | 140 de plus au troisième coup |
+| 5 | 13 | Essai 1, Q évolué seul sur un mannequin isolé à 0 armure, sans attaque automatique | Environ 601 dégâts |
+| 6 | 13 | Essai 1, trois attaques sans sort ni cumul initial sur un mannequin à 5 000 PV pleins, 0 armure et 0 résistance magique | Environ 1 073 dégâts cumulés |
 
-Les essais 2 et 3 décident de la conclusion principale. Si une valeur diffère, les
-résultats de Kai'Sa sont à refaire.
+Au troisième coup, les 140 dégâts de base du Kraken augmentent avec les PV déjà
+perdus. Le modèle prévoit environ 159 dégâts de Kraken sur ce mannequin. Le passif
+de Kai'Sa varie aussi d'une attaque à l'autre. Relève le total des trois attaques
+sur une cible neuve, sans sbire à proximité.
+
+Les essais 2 et 3 contrôlent le seuil du E. Si une valeur diffère à patch et
+configuration identiques, il faut vérifier la mécanique avant de conclure.
 
 ## Archive quotidienne
 

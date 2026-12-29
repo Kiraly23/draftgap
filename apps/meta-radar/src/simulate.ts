@@ -90,8 +90,9 @@ export function prepare(setup: Setup) {
         bonusAs:
             itemAs +
             levelAs +
-            0.13 +
-            0.15 * Math.min(1, (level - 1) / 9) +
+            (setup.alacrity === false
+                ? 0.1
+                : 0.13 + 0.15 * Math.min(1, (level - 1) / 9)) +
             (KITS[setup.champion].passiveSpeed?.(champion, rank) ?? 0),
         crit: sum("mFlatCritChanceMod"),
         /** Critique gagné en attaquant, et part de Muramana déjà acquise. */

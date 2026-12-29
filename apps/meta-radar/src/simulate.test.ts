@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { atLevel, loadPatch } from "./data";
 import { compile, hashName } from "./formulas";
-import { MODELLED, OMITTED, offensiveItems } from "./items";
+import { compatible, MODELLED, OMITTED, offensiveItems } from "./items";
 import { INDICATORS, pareto, type Indicators } from "./indicators";
 import { fights, scenes, seeded } from "./montecarlo";
 import {
@@ -77,6 +77,52 @@ describe("formules lues dans les fichiers du jeu", () => {
                 1,
             ),
         ).toThrow();
+    });
+});
+
+describe("prévisions du protocole d'entraînement de Kai'Sa en 16.24", () => {
+    const practice = (items: string[]) =>
+        prepare({
+            patch,
+            champion: "kaisa",
+            level: 13,
+            items,
+            boots: "3006",
+            runes,
+            alacrity: false,
+        });
+    const kraken = practice(["6672", "3124", "3302"]);
+    const crit = ["3032", "3036", "6676"];
+    const dummy = { name: "mannequin", hp: 5000, bonusHp: 0, armor: 0, mr: 0 };
+
+    test("fiche hors combat, sans Alacrité ni bonus temporaire", () => {
+        const sheet = (b: typeof kraken) => [
+            Math.round(b.baseAd + b.bonusAd),
+            Number((b.champion.attackSpeed + b.bonusAs * b.champion.attackSpeedRatio).toFixed(2)),
+            b.evolved.Q,
+            b.evolved.E,
+        ];
+        expect(sheet(kraken)).toEqual([198, 1.67, true, true]);
+        expect(sheet(practice(crit))).toEqual([228, 1.32, true, false]);
+        expect(sheet(practice([...crit, "1086"]))).toEqual([235, 1.41, true, true]);
+    });
+
+    test("Q évolué seul sur une cible isolée", () => {
+        const q = simulate(kraken, dummy, CONDITIONS[0], "Q", { length: 0.01 });
+        expect(q.attacks).toBe(0);
+        expect(Math.round(q.damage[2])).toBe(601);
+    });
+
+    test("le Kraken est amplifié par les PV perdus avant son déclenchement", () => {
+        const three = (b: typeof kraken) => {
+            const r = simulate(b, dummy, CONDITIONS[0], "", { length: 1.5 });
+            expect(r.attacks).toBe(3);
+            return r.damage[2];
+        };
+        const damage = three(kraken);
+        const beforeProc = three({ ...kraken, kraken: null });
+        expect(damage - beforeProc).toBeCloseTo(140 * (1 + 0.75 * beforeProc / dummy.hp), 3);
+        expect(Math.round(damage)).toBe(1073);
     });
 });
 
@@ -529,6 +575,28 @@ describe("économie", () => {
         expect(run(["1042"], 2).at(-1)!.lost).toBe(0);
         expect(run(["1042", "1042"], 3).at(-1)!.lost).toBeGreaterThan(0);
     });
+    for (const [starter, q, e, both] of [
+        ["1055", 3100, 3500, 5550],
+        ["1086", 3375, 2800, 5300],
+    ] as const)
+        test(`les trois seuils gardent le départ annoncé (${starter})`, () => {
+            for (const [ad, speed, gold] of [
+                [true, false, q],
+                [false, true, e],
+                [true, true, both],
+            ] as const) {
+                const found = cheapestEvolution(patch, { ad, speed }, starter)!;
+                expect(found.gold).toBe(gold);
+                expect(found.items.filter((id) => patch.items[id].part === "départ"))
+                    .toEqual([starter]);
+                expect(found.items.length).toBeLessThanOrEqual(6);
+                expect(compatible(found.items.map((id) => patch.items[id]))).toBe(true);
+                expect(START + price(patch, found.items.slice(1))).toBeLessThanOrEqual(found.gold);
+                const b = build("kaisa", found.items, found.level, "");
+                if (ad) expect(b.evolved.Q).toBe(true);
+                if (speed) expect(b.evolved.E).toBe(true);
+            }
+        });
     test("l'évolution la moins chère est vraiment acquise", () => {
         const goal = { ad: false, speed: true };
         const found = cheapestEvolution(patch, goal, "1086")!;

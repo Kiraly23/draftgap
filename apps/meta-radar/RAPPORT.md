@@ -109,14 +109,14 @@ Or total à partir duquel l'évolution est acquise et le reste, composants compr
 | Kraken → Guinsoo → Jambières → Terminus | Arc de Doran | 6600 or, niv. 10, 15e min | 6750 or, niv. 10, 15e min |
 | Kraken → Guinsoo → Jambières → Terminus | Lame de Doran | 6500 or, niv. 9, 15e min | 7600 or, niv. 10, 17e min |
 
-Le strict minimum, tous achats permis, sans penser à la suite :
+Seuils théoriques par pas de 25 or, avec l’objet de départ conservé et six cases. Ces achats isolent les évolutions et ne constituent pas des builds conseillés.
 
 | Évolution | Départ | Or | Achats |
 |---|---|---|---|
 | Q | Arc de Doran | 3375 or, niv. 6, 9e min | Arc de Doran + Épée longue + Épée longue + Pioche + BF Glaive |
 | Q | Lame de Doran | 3100 or, niv. 6, 8e min | Lame de Doran + BF Glaive + BF Glaive |
 | E | Arc de Doran | 2800 or, niv. 6, 7e min | Arc de Doran + Dague + Dague + Fronde de l'éclaireur + Fronde de l'éclaireur + Fronde de l'éclaireur |
-| E | Lame de Doran | 3200 or, niv. 6, 8e min | Dague + Dague + Arc de Doran + Fronde de l'éclaireur + Fronde de l'éclaireur + Fronde de l'éclaireur |
+| E | Lame de Doran | 3500 or, niv. 7, 9e min | Lame de Doran + Fronde de l'éclaireur + Fronde de l'éclaireur + Fronde de l'éclaireur + Fronde de l'éclaireur + Fronde de l'éclaireur |
 | Q et E | Arc de Doran | 5300 or, niv. 8, 13e min | Arc de Doran + Hache d'Âtrinsèque + Hache d'Âtrinsèque + Hache d'Âtrinsèque + Hache d'Âtrinsèque |
 | Q et E | Lame de Doran | 5550 or, niv. 9, 13e min | Lame de Doran + Dague + Hache d'Âtrinsèque + Hache d'Âtrinsèque + Hache d'Âtrinsèque + Hache d'Âtrinsèque |
 

@@ -311,7 +311,7 @@ for (const [champion, study] of Object.entries(STUDY).filter(
             ),
         );
         say(
-            "Le strict minimum, tous achats permis, sans penser à la suite :",
+            "Seuils théoriques par pas de 25 or, avec l’objet de départ conservé et six cases. Ces achats isolent les évolutions et ne constituent pas des builds conseillés.",
             "",
         );
         const goals = [

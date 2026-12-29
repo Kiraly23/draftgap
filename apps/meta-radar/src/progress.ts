@@ -391,9 +391,9 @@ export function evolutionPaths(patch: Patch, core: Core, starters?: string[]) {
 }
 
 /**
- * L'or minimal pour une évolution, sans se soucier du build : exact. On garde,
- * à chaque nombre de cases, les achats qu'aucun autre ne bat à la fois en or,
- * en AD et en vitesse d'attaque.
+ * Seuil estimé avec le départ indiqué conservé, sans imposer de build final.
+ * À nombre de cases égal, on garde les achats non dominés en or, AD et vitesse
+ * d'attaque. Les effets conditionnels ne sont vérifiés que sur les finalistes.
  */
 export function cheapestEvolution(
     patch: Patch,
@@ -413,7 +413,7 @@ export function cheapestEvolution(
         });
     const empty = at([], 9);
     const gains = Object.entries(patch.items)
-        .filter(([, item]) => item.gold > 0)
+        .filter(([, item]) => item.gold > 0 && item.part !== "départ")
         .map(([id, item]) => {
             const b = at([id], 9);
             return {
@@ -422,10 +422,10 @@ export function cheapestEvolution(
                 ad: goal.ad ? b.bonusAd - empty.bonusAd : 0,
                 as: goal.speed ? b.bonusAs - empty.bonusAs : 0,
                 // Un composant simple peut être acheté plusieurs fois.
-                many: !item.groups.length && !item.boots,
+                many: item.part === "composant" && !item.groups.length && !item.boots,
             };
         })
-        .filter((g) => (g.ad > 0 || g.as > 0) && g.id !== starter);
+        .filter((g) => g.ad > 0 || g.as > 0);
     type State = { items: string[]; gold: number; ad: number; as: number };
     const first = at([starter], 9);
     const slots = slotsAt(0, false);
@@ -439,7 +439,6 @@ export function cheapestEvolution(
             as: goal.speed ? first.bonusAs - empty.bonusAs : 0,
         },
     ];
-    layers[0] = [{ items: [], gold: 0, ad: 0, as: 0 }];
     const prune = (list: State[]) => {
         list.sort((a, b) => a.gold - b.gold || b.ad - a.ad || b.as - a.as);
         const kept: State[] = [];
@@ -450,7 +449,8 @@ export function cheapestEvolution(
     };
     for (const g of gains)
         for (let times = 0; times < (g.many ? slots : 1); times++)
-            for (let size = slots; size >= 1; size--) {
+            // Toute combinaison part de la case occupée par l'objet initial.
+            for (let size = slots; size >= 2; size--) {
                 const grown = layers[size - 1]
                     .filter(
                         (s) =>
@@ -469,10 +469,15 @@ export function cheapestEvolution(
                     layers[size] = prune([...layers[size], ...grown]);
             }
     const all = layers.flat().sort((a, b) => a.gold - b.gold);
+    let checked = 0;
+    let lastLevel = 0;
     for (let gold = START; gold < 12000; gold += 25) {
         const level = levelAt(gold);
-        for (const s of all) {
-            if (START + s.gold > gold) break;
+        // À niveau constant, seuls les achats devenus abordables sont nouveaux.
+        if (level !== lastLevel) checked = 0;
+        lastLevel = level;
+        while (checked < all.length && START + all[checked].gold <= gold) {
+            const s = all[checked++];
             const { evolved } = at(s.items, level);
             if ((!goal.ad || evolved.Q) && (!goal.speed || evolved.E))
                 return { items: s.items, gold, level };
