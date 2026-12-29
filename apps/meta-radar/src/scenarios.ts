@@ -130,6 +130,8 @@ export type Setup = {
     runes: Runes;
     /** Part des cumuls acquis avant le combat ; tous si absent. */
     charge?: Charge;
+    /** Désactiver Alacrité pour reproduire les essais en mode entraînement. */
+    alacrity?: boolean;
     /** Force le sens des bonus adaptatifs : pour la borne de la recherche. */
     adaptive?: "ad" | "ap";
 };
