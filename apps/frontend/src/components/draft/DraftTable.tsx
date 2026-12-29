@@ -914,7 +914,7 @@ export default function DraftTable() {
                                 <Fallbacks planned={planned()} rows={allySuggestions()} />
                             )}
                         </Show>
-                        <PickOrderHint />
+                        <PickOrderHint personal={forMe()} />
                     </div>
                 </Show>
             </div>

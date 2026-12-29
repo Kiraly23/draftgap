@@ -166,6 +166,7 @@ export function enemyReplies(
     config: AnalyzeDraftConfig,
     unavailable: Iterable<string> = [],
     model: ReplyModel = {},
+    roles: readonly Role[] = ROLES,
 ): RoleReplies[] {
     const taken = takenBy([allyComps, enemyComps], unavailable);
     const mass =
@@ -174,7 +175,7 @@ export function enemyReplies(
     if (!(mass > 0)) return [];
 
     const result: RoleReplies[] = [];
-    for (const role of ROLES) {
+    for (const role of roles) {
         let open = 0;
         const shares = new Map<string, number>();
         // Assignments that agree on what matters here share one computation
