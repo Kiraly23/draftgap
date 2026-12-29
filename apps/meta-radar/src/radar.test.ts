@@ -9,11 +9,17 @@ import {
     equip,
     family,
     pressure,
+    RADAR,
+    seedFor,
+    selectionSeed,
+    SELECTION_TRIALS,
+    TRIALS,
     validate,
 } from "./radar";
 import { BOOTS } from "./search";
 import { SITUATIONS } from "./situations";
 import { STUDY } from "./study";
+import { withMarksmen } from "./marksmen";
 
 const patch = await loadPatch("16.24");
 
@@ -28,7 +34,7 @@ test("le nombre de durées ne donne pas plus de poids à une famille", () => {
 });
 
 test("trios distincts, réalisables avec bottes et départ, y compris les références", () => {
-    for (const [key, { popular }] of Object.entries(STUDY)) {
+    for (const [key, { popular }] of Object.entries(RADAR)) {
         const trios = candidates(patch, key);
         const keys = new Set(trios.map((ids) => [...ids].sort().join("/")));
         expect(keys.size).toBe(trios.length);
@@ -42,6 +48,35 @@ test("trios distincts, réalisables avec bottes et départ, y compris les réfé
                     BOOTS.some((boot) => leftover(patch, ids, boot) >= 0),
             ),
         ).toBe(true);
+    }
+});
+
+test("les nouvelles fiches complètent uniquement le radar 16.24", () => {
+    const expanded = withMarksmen(patch);
+    expect(patch.champions.sivir).toBeUndefined();
+    expect(Object.keys(RADAR).every((key) => expanded.champions[key])).toBe(
+        true,
+    );
+    expect(() => withMarksmen({ ...patch, patch: "16.23" })).toThrow();
+});
+
+test("aucune graine de sélection ne sert au contrôle des finalistes", () => {
+    const used = new Set<number>();
+    for (let i = 0; i < SITUATIONS.length; i++) {
+        for (const offset of [0, 1_000_000]) {
+            for (let j = 0; j < SELECTION_TRIALS; j++)
+                used.add(selectionSeed(i) + offset + j);
+        }
+    }
+    for (let i = 0; i < SITUATIONS.length; i++) {
+        for (const offset of [0, 1_000_000]) {
+            expect(
+                Array.from(
+                    { length: TRIALS },
+                    (_, j) => seedFor(i) + offset + j,
+                ).some((s) => used.has(s)),
+            ).toBe(false);
+        }
     }
 });
 

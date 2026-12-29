@@ -127,6 +127,41 @@ describe("prévisions du protocole d'entraînement de Kai'Sa en 16.24", () => {
 });
 
 describe("simulateur", () => {
+    test("Vayne recharge sa roulade au tir renforcé et perd le bonus après 3 s", () => {
+        const base = prepare({
+            patch,
+            champion: "vayne",
+            level: 13,
+            items: [],
+            boots: "",
+            runes,
+        });
+        const foe = { name: "", hp: 5000, bonusHp: 0, armor: 0, mr: 0 };
+        // Une attaque toutes les quatre secondes pour isoler les relances.
+        const shoot = (length: number, windup = 0.1) =>
+            simulate(
+                {
+                    ...base,
+                    bonusAs: 0,
+                    champion: {
+                        ...base.champion,
+                        windup,
+                        attackSpeed: 0.25,
+                        attackSpeedRatio: 0,
+                    },
+                },
+                foe,
+                CONDITIONS[0],
+                "Q",
+                { length },
+            );
+        // Roulade de 0,25 s et préparation de 0,4 s, puis 2 s de recharge.
+        expect(shoot(3.2).attacks).toBe(1);
+        expect(shoot(3.31).attacks).toBe(2);
+        const ad = base.baseAd + base.bonusAd;
+        expect(shoot(1).split[0]).toBeCloseTo(2.25 * ad, 4);
+        expect(shoot(4, 0.875).split[0]).toBeCloseTo(ad, 4);
+    });
     test("un sort doit finir dans la fenêtre et avant la mort du tireur", () => {
         const ezreal = build("ezreal", ["3078", "3004", "3161"]);
         const shoot = (length: number, physical = 0) =>
@@ -202,7 +237,7 @@ describe("simulateur", () => {
         expect(first(22)).toBeCloseTo(0.06 * hp, 5);
     });
     test("relancer l'attaque n'efface pas le déplacement", () => {
-        const b = prepare({
+        const base = prepare({
             patch,
             champion: "vayne",
             level: 13,
@@ -210,10 +245,24 @@ describe("simulateur", () => {
             boots: "3006",
             runes: { keystone: "tempo", slot: "fin" },
         });
-        const time = (uptime: number) =>
-            simulate(b, targets(13, 3)[1], { ...CONDITIONS[0], uptime }, "RQ")
-                .pace;
-        expect(time(0.3) / time(0.5)).toBeGreaterThan(1.5);
+        const b = {
+            ...base,
+            champion: {
+                ...base.champion,
+                windup: 0.1,
+                attackSpeed: 1,
+                attackSpeedRatio: 0,
+            },
+        };
+        // Premier tir à 0,35 s. À 20 % de disponibilité, le déplacement
+        // dure 4 s. Même avec un Q prêt, le second tir arrive à 4,45 s.
+        const shots = (length: number, uptime = 0.2) =>
+            simulate(b, targets(13, 3)[1], { ...CONDITIONS[0], uptime }, "Q", {
+                length,
+            }).attacks;
+        expect(shots(4.44)).toBe(1);
+        expect(shots(4.46)).toBe(2);
+        expect(shots(3.46, 0.25)).toBe(2);
     });
     test("plus d'accélération ne ralentit pas Vayne", () => {
         // Le Q partait juste avant un tir et faisait perdre ce tir : 10 points

@@ -6,6 +6,7 @@
         "extract": "bun run src/extract.ts",
         "report": "bun run src/report.ts",
         "radar": "bun run src/radar-report.ts",
+        "vayne": "bun run src/vayne-report.ts",
         "test": "bun test",
         "typecheck": "tsc --noEmit"
     },
