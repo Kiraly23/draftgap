@@ -43,7 +43,7 @@ export function useAdvice() {
         (roleFilter() === undefined || roleFilter() === playerRole());
 
     /** `scored`: your team's rows, when they are already scored in this mode. */
-    function adviseIn(
+    function adviceInputs(
         mode: AdviceMode,
         scored = suggestionsIn(mode),
         /** The same question if the draft went on otherwise. */
@@ -57,7 +57,7 @@ export function useAdvice() {
         const then = change.rows ?? ((rows: Suggestion[]) => rows);
         const rows = limit(then(scored), ownBox()).filter((s) => s.role === role);
         const shown = new Set(rows.map((s) => s.championKey));
-        return adviseMe({
+        return {
             mode,
             rows,
             theory: then(change.theory ?? theorySuggestions()).filter(
@@ -73,7 +73,9 @@ export function useAdvice() {
                 favourite: isFavourite,
                 objective: config.tieBreak,
             },
-        });
+        };
     }
-    return { box, ownBox, favouritesOnly, limit, forMe, adviseIn };
+    const adviseIn = (...args: Parameters<typeof adviceInputs>) =>
+        adviseMe(adviceInputs(...args));
+    return { box, ownBox, favouritesOnly, limit, forMe, adviseIn, adviceInputs };
 }

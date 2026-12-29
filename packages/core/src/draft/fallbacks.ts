@@ -11,6 +11,35 @@ import {
 import type { Advice } from "./recommendation";
 import type { Suggestion } from "./suggestions";
 
+type Opponent = {
+    championKey: string;
+    role: Role;
+    /** Conditional on seeing this champion, before its role is known. */
+    roles?: { role: Role; probability: number }[];
+};
+
+/** Rate an observed champion once, even if it can fill either bot lane role. */
+export function matchupShift(fullDataset: Dataset, config: AnalyzeDraftConfig) {
+    const priors = resolvePriorGames(config);
+    const weight = resolveWeights(config).matchup;
+    return (row: Suggestion, opponent: Opponent) => {
+        let rating = 0;
+        let second = 0;
+        for (const { role, probability } of opponent.roles ?? [{ role: opponent.role, probability: 1 }]) {
+            const m = analyzeMatchup(
+                fullDataset, row.role, row.championKey, role, opponent.championKey,
+                matchupPriorGames(priors, row.role, role),
+            );
+            rating += probability * m.rating;
+            second += probability * (m.ratingStdError ** 2 + m.rating ** 2);
+        }
+        return {
+            rating: weight * rating,
+            variance: weight ** 2 * Math.max(0, second - rating ** 2),
+        };
+    };
+}
+
 /**
  * The same rows once an opponent has shown a champion. Scores add up, so only
  * the matchup of each row against it changes: what it does to the rest of your
@@ -19,24 +48,14 @@ import type { Suggestion } from "./suggestions";
 export function facing(
     rows: Suggestion[],
     fullDataset: Dataset,
-    opponent: { championKey: string; role: Role },
+    opponent: Opponent,
     config: AnalyzeDraftConfig,
 ): Suggestion[] {
-    const priors = resolvePriorGames(config);
-    const weight = resolveWeights(config).matchup;
+    const shift = matchupShift(fullDataset, config);
     return rows
         .filter((row) => row.championKey !== opponent.championKey)
         .map((row) => {
-            const matchup = analyzeMatchup(
-                fullDataset,
-                row.role,
-                row.championKey,
-                opponent.role,
-                opponent.championKey,
-                matchupPriorGames(priors, row.role, opponent.role),
-            );
-            const rating = weight * matchup.rating;
-            const variance = (weight * matchup.ratingStdError) ** 2;
+            const { rating, variance } = shift(row, opponent);
             const { draftResult } = row;
             const totalRating = draftResult.totalRating + rating;
             return {
