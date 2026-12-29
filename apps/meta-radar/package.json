@@ -5,6 +5,7 @@
     "scripts": {
         "extract": "bun run src/extract.ts",
         "report": "bun run src/report.ts",
+        "radar": "bun run src/radar-report.ts",
         "test": "bun test",
         "typecheck": "tsc --noEmit"
     },

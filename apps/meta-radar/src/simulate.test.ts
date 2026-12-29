@@ -127,6 +127,21 @@ describe("prévisions du protocole d'entraînement de Kai'Sa en 16.24", () => {
 });
 
 describe("simulateur", () => {
+    test("un sort doit finir dans la fenêtre et avant la mort du tireur", () => {
+        const ezreal = build("ezreal", ["3078", "3004", "3161"]);
+        const shoot = (length: number, physical = 0) =>
+            simulate(ezreal, targets(13, 3)[0], CONDITIONS[0], "Q", {
+                length,
+                threat: { from: 0, to: 1, physical, magic: 0 },
+            });
+        const early = shoot(0.1);
+        expect(early.end).toBe(0.1);
+        expect(early.damage[2]).toBe(0);
+        expect(shoot(0.25).damage[2]).toBeGreaterThan(0);
+        const dead = shoot(2, 30_000);
+        expect(dead.alive).toBe(false);
+        expect(dead.damage[2]).toBe(0);
+    });
     // Le second simulateur est écrit en Python, avec des pas de 1 ms.
     for (const [i, e] of expected.entries())
         test(`rejoint le calcul indépendant n° ${i + 1} (${e.champ})`, () => {
