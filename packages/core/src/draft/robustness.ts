@@ -14,6 +14,10 @@ import type { WeightedTeamComp } from "./team-comp";
 
 /** How many replies to fear are named. */
 export const FEARED = 3;
+/** Minimum probability of an assignment before naming a lane or a partner. */
+export const SURE_ROLES = 0.8;
+/** Unobserved matchups shrink to zero, which can make a sparse lane look safe. */
+export const MIN_COVERAGE = 0.9;
 
 export type FearedReply = {
     championKey: string;
@@ -26,6 +30,8 @@ export type FearedReply = {
 };
 
 export type Exposure = {
+    /** Smallest share of replies with observed matchups in any open role. */
+    coverage: number;
     /** The enemy roles still to pick that you meet in lane. */
     from: Role[];
     /** Rating the likely replies bring on average: about zero. */
@@ -103,6 +109,7 @@ export function pickExposure(
 
     const mine = new Map([[role, championKey]]);
     const result: Exposure = {
+        coverage: 1,
         from: [],
         expected: 0,
         adverse: 0,
@@ -142,7 +149,7 @@ export function pickExposure(
                         (share / open) * reply.probability,
                 );
         const outcomes = [...shares].map(([key, probability]) => {
-            const { rating, ratingStdError } = analyzeMatchup(
+            const { rating, ratingStdError, games } = analyzeMatchup(
                 fullDataset,
                 role,
                 championKey,
@@ -155,21 +162,27 @@ export function pickExposure(
                 role: enemyRole,
                 probability,
                 value: weight * rating,
-                shown: rating < -2 * ratingStdError,
+                observed: games > 0,
+                shown: weight > 0 && rating < -2 * ratingStdError,
             };
         });
         if (!outcomes.length) continue;
+        result.coverage = Math.min(
+            result.coverage,
+            outcomes.reduce((s, o) => s + (o.observed ? o.probability : 0), 0),
+        );
         result.from.push(enemyRole);
         result.expected +=
             open * outcomes.reduce((s, o) => s + o.probability * o.value, 0);
         result.adverse += open * adverseMean(outcomes);
-        for (const { value, shown, ...reply } of outcomes)
+        for (const { value, shown, championKey, role, probability } of outcomes)
             // Outside the role's own mean, a reply weighs by the chance that
             // the role is open at all
             if (shown)
                 result.feared.push({
-                    ...reply,
-                    probability: open * reply.probability,
+                    championKey,
+                    role,
+                    probability: open * probability,
                     rating: value,
                 });
     }
@@ -219,8 +232,9 @@ export function exposureScale(
         exposure = pickExposure(fullDataset, championKey, role, [], [], config),
     ): ExposureLevel | undefined => {
         if (!(pickrate(championKey, role) >= PLAUSIBLE_PICKRATE)) return;
+        if (!exposure || exposure.coverage < MIN_COVERAGE ||
+            resolveWeights(config).matchup <= 0) return;
         const { low, high } = bounds(role);
-        if (!exposure) return;
         const { points } = exposure;
         return points <= low ? "low" : points >= high ? "high" : "medium";
     };
