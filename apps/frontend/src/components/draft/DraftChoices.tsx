@@ -1,10 +1,15 @@
 import { createMemo, For, Show } from "solid-js";
 import { compareChoices, resolvePair } from "@draftgap/core/src/draft/choices";
-import { explainSuggestion } from "@draftgap/core/src/draft/explain";
+import { expressPlan, type ExpressCard } from "@draftgap/core/src/draft/express";
+import { resolveWeights } from "@draftgap/core/src/draft/analysis";
+import { championTerm, explainSuggestion } from "@draftgap/core/src/draft/explain";
 import type { Advice } from "@draftgap/core/src/draft/recommendation";
 import type { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { displayNameByRole } from "@draftgap/core/src/models/Role";
 import { useDataset } from "../../contexts/DatasetContext";
+import { useDraft } from "../../contexts/DraftContext";
+import { useDraftAnalysis } from "../../contexts/DraftAnalysisContext";
+import { step } from "../../utils/timings";
 import { useDraftSuggestions } from "../../contexts/DraftSuggestionsContext";
 import { useUser } from "../../contexts/UserContext";
 import { championName } from "../../utils/i18n";
@@ -67,14 +72,18 @@ function useChoiceText() {
         return data ? championName(data, config) : key;
     };
 
-    // Pair details refer to the most likely assignment. The comparison
-    // below uses all assignments, including the ones hidden in the tooltip.
-    function reason(s: Suggestion, decision?: Advice["reason"]) {
-        if (decision === "favourite") return "Ton favori ou prioritaire le plus solide parmi les choix proches.";
+    function tieBreak(decision?: Advice["reason"]) {
+        if (decision === "favourite")
+            return "Ton favori ou prioritaire le plus solide parmi les choix proches.";
         if (decision === "familiar")
             return "Le champion que tu maîtrises le mieux parmi les choix proches.";
         if (decision === "learn") return "Le moins joué des choix proches, pour t’entraîner.";
         if (decision === "solid") return "Le meilleur score prudent parmi les choix proches.";
+    }
+
+    // Pair details refer to the most likely assignment. The comparison
+    // below uses all assignments, including the ones hidden in the tooltip.
+    function reason(s: Suggestion) {
         const strongest = explainSuggestion(s, { limit: Infinity })
             .map((r) => ({ ...r, score: r.rating * (config.weights?.[r.kind] ?? 1) }))
             .filter((r) => r.games > 0 && Math.abs(r.score) >= 0.05)
@@ -92,85 +101,174 @@ function useChoiceText() {
             ? `Matchup favorable contre ${other}.`
             : `Attention au matchup contre ${other}.`;
     }
-    return { name, reason };
+    // Express separates a known matchup from a reply that is still possible.
+    function summary(
+        { suggestion, safety, team, lane }: ExpressCard,
+        first: Suggestion,
+        decision?: Advice["reason"],
+    ) {
+        const label =
+            safety?.kind === "blind"
+                ? "Blind plus sûr"
+                : safety
+                  ? "Contre-pick"
+                  : team
+                    ? "Pour la compo"
+                    : "Conseil";
+        const why: string[] = [];
+        const chosen = tieBreak(decision);
+        if (chosen) why.push(chosen);
+        if (safety?.kind === "blind")
+            why.push(`Moins vulnérable aux contres que ${name(first.championKey)}.`);
+        if (safety?.kind === "counter") why.push(`Matchup favorable contre ${name(safety.enemy)}.`);
+        if (team?.kind === "frontline") why.push("Donne une première ligne à l’équipe.");
+        if (team?.kind === "range") why.push("Évite une équipe entièrement au corps à corps.");
+        if (team?.kind === "duo") why.push(`Meilleure synergie avec ${name(team.partner)}.`);
+        if (team?.kind === "balance") {
+            const type = team.damage === "physical" ? "physiques" : "magiques";
+            why.push(
+                `La part de dégâts ${type} passe de ${Math.round(team.before * 100)} % à ${Math.round(team.after * 100)} %.`,
+            );
+        }
+        const clear = lane?.answers.filter((a) => a.clear);
+        const good = clear?.find(
+            (a) => a.rating > 0 && (safety?.kind !== "counter" || a.championKey !== safety.enemy),
+        );
+        const bad = clear?.filter((a) => a.rating < 0).sort((a, b) => a.rating - b.rating)[0];
+        const feared = lane?.exposure?.feared[0];
+        if (good) why.push(`Répond bien à ${name(good.championKey)}.`);
+        if (lane?.level === "low" && !safety) why.push("Peu exposé en blind.");
+        const own = championTerm(suggestion);
+        if (
+            own &&
+            own.games > 0 &&
+            own.rating > 2 * own.ratingStdError &&
+            (config.weights?.champion ?? 1) > 0
+        )
+            why.push("Bonne performance sur ce rôle.");
+        if (!why.length) why.push("Meilleure estimation pour ce rôle.");
+        const risk = bad
+            ? `En difficulté contre ${name(bad.championKey)}.`
+            : feared
+              ? `${name(feared.championKey)} reste disponible en contre.`
+              : lane?.level === "high"
+                ? "Très exposé en blind."
+                : undefined;
+        return { label, why: why.slice(0, 2).join(" "), risk };
+    }
+    return { name, reason, summary };
 }
+
+const verdictText = {
+    only: "Seul choix disponible",
+    close: "Choix proches",
+    clear: "Avantage net",
+    unknown: "Comparaison incertaine",
+};
 
 export function ExpressChoices(
     props: Options & {
         reason?: Advice["reason"];
+        tied: ReadonlySet<string>;
         /** None of the pool can be picked: these are other champions. */
         outside?: boolean;
         compare: (key: string) => void;
     },
 ) {
-    const { name, reason } = useChoiceText();
+    const { name, summary } = useChoiceText();
+    const { dataset } = useDataset();
+    const { selection } = useDraft();
+    const { pickAnswers } = useDraftSuggestions();
+    const { allyWeightedComps, opponentWeightedComps, draftAnalysisConfig } = useDraftAnalysis();
+    const buildPlan = () =>
+        expressPlan({
+            choices: props.choices,
+            tied: props.tied,
+            read: (s) => pickAnswers(s.championKey, s.role),
+            allies: selection.team === "opponent" ? opponentWeightedComps() : allyWeightedComps(),
+            dataset: dataset(),
+            duos: resolveWeights(draftAnalysisConfig()).duo > 0,
+        });
+    const plan = createMemo(() => step("choix express", buildPlan));
     return (
         <section aria-label="Choix express" class="space-y-2 pb-4">
-            <For each={props.choices.slice(0, 3)}>
-                {(s, index) => (
-                    <div
-                        class="rounded-lg border p-3 sm:p-4"
-                        classList={{
-                            "bg-raised border-neutral-600": index() === 0,
-                            "bg-surface border-line": index() !== 0,
-                        }}
-                    >
-                        <div class="flex items-center gap-3">
-                            <ChampionIcon
-                                championKey={s.championKey}
-                                size={44}
-                                class="shrink-0 rounded-lg"
-                            />
-                            <div class="min-w-0 flex-1">
-                                <p class="text-[11px] text-ink-2">
-                                    {["Conseil", "Plan B", "Plan C"][index()]} ·{" "}
-                                    {displayNameByRole[s.role]}
-                                    <Show when={props.outside}>
-                                        <span class="text-yellow-400"> · Hors pool</span>
-                                    </Show>
-                                </p>
-                                <h3 class="font-semibold text-base truncate">
-                                    {name(s.championKey)}
-                                </h3>
-                            </div>
-                            <span class="text-base font-semibold tabular-nums">
-                                {percent(s.draftResult.winrate)}
-                            </span>
-                        </div>
-                        <div class="mt-3 flex flex-wrap items-center gap-2">
-                            <div class="flex-1 min-w-36 space-y-1">
-                                <p class="text-ink-2">
-                                    {reason(s, index() === 0 ? props.reason : undefined)}
-                                </p>
-                                <PickAnswers
-                                    suggestion={s}
-                                    reason={reason(s, index() === 0 ? props.reason : undefined)}
+            <For each={plan().cards}>
+                {(card, index) => {
+                    const s = card.suggestion;
+                    const text = createMemo(() =>
+                        summary(card, props.choices[0] ?? s, index() === 0 ? props.reason : undefined),
+                    );
+                    return (
+                        <div
+                            class="rounded-lg border p-3 sm:p-4"
+                            classList={{
+                                "bg-raised border-neutral-600": index() === 0,
+                                "bg-surface border-line": index() !== 0,
+                            }}
+                        >
+                            <div class="flex items-center gap-3">
+                                <ChampionIcon
+                                    championKey={s.championKey}
+                                    size={44}
+                                    class="shrink-0 rounded-lg"
                                 />
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-[11px] text-ink-2">
+                                        {text().label} · {displayNameByRole[s.role]}
+                                        <Show when={index() === 0}>
+                                            <span class="text-ink">
+                                                {" "}
+                                                · {verdictText[plan().verdict]}
+                                            </span>
+                                        </Show>
+                                        <Show when={props.outside}>
+                                            <span class="text-yellow-400"> · Hors pool</span>
+                                        </Show>
+                                    </p>
+                                    <h3 class="font-semibold text-base truncate">
+                                        {name(s.championKey)}
+                                    </h3>
+                                </div>
+                                <span class="text-base font-semibold tabular-nums">
+                                    {Math.round(s.draftResult.winrate * 100)} %
+                                </span>
                             </div>
-                            <Show when={index() > 0}>
+                            <div class="mt-3 flex flex-wrap items-center gap-2">
+                                <div class="flex-1 min-w-36 space-y-1">
+                                    <p class="text-ink-2">{text().why}</p>
+                                    <Show when={text().risk}>
+                                        <p class="text-xs text-yellow-400">{text().risk}</p>
+                                    </Show>
+                                </div>
+                                <Show when={index() > 0}>
+                                    <Button
+                                        variant="transparent"
+                                        onClick={() => props.compare(s.championKey)}
+                                        aria-label={`Comparer ${name(s.championKey)} au conseil`}
+                                    >
+                                        Comparer
+                                    </Button>
+                                </Show>
                                 <Button
-                                    variant="transparent"
-                                    onClick={() => props.compare(s.championKey)}
-                                    aria-label={`Comparer ${name(s.championKey)} au conseil`}
+                                    data-express-pick=""
+                                    variant={index() === 0 ? "primary" : "secondary"}
+                                    aria-label={`Choisir ${name(s.championKey)}`}
+                                    onClick={() => props.pick(s)}
                                 >
-                                    Comparer
+                                    Choisir
                                 </Button>
-                            </Show>
-                            <Button
-                                data-express-pick=""
-                                variant={index() === 0 ? "primary" : "secondary"}
-                                aria-label={`Choisir ${name(s.championKey)}`}
-                                onClick={() => props.pick(s)}
-                            >
-                                Choisir
-                            </Button>
+                            </div>
                         </div>
-                    </div>
-                )}
+                    );
+                }}
             </For>
             <p class="text-xs text-ink-2">
-                Victoire estimée pour l’équipe sélectionnée. Les alternatives sont classées par
-                score.
+                Victoire estimée pour l’équipe sélectionnée.{" "}
+                <Show when={plan().verdict === "close"}>
+                    {plan().cards.length === 1
+                        ? "Aucune alternative proche ne se démarque sur la lane ou en équipe."
+                        : "Les alternatives gardent un score proche et apportent un avantage précis."}
+                </Show>
             </p>
         </section>
     );

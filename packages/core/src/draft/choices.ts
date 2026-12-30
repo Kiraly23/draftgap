@@ -12,6 +12,13 @@ export function rankedChoices(legal: Suggestion[], pick?: Advice) {
     return [first, ...rest];
 }
 
+/** Optimal (also used without player history) is scored separately from the
+ * table. Only resolve a still-current card, and only to a row still on offer. */
+export function choiceRow(card: Suggestion, choices: Suggestion[], rows: Suggestion[]) {
+    if (!choices.includes(card)) return;
+    return rows.find((s) => s.role === card.role && s.championKey === card.championKey);
+}
+
 /** Re-resolve keys against the current draft so a ban, hover or dataset
  * refresh can never leave a stale score or an unavailable pick on screen. */
 export function resolvePair(options: Suggestion[], left?: string, right?: string) {

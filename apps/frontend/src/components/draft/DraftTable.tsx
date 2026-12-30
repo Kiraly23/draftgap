@@ -11,7 +11,7 @@ import { displayNameByRole, Role } from "@draftgap/core/src/models/Role";
 import { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { useDraftRecords } from "../../contexts/DraftRecordsContext";
 import { useDraftView } from "../../contexts/DraftViewContext";
-import { rankedChoices } from "@draftgap/core/src/draft/choices";
+import { choiceRow, rankedChoices } from "@draftgap/core/src/draft/choices";
 import { ChoiceComparison, ExpressChoices } from "./DraftChoices";
 import { Fallbacks } from "./Fallbacks";
 import { createComparison, type DraftMode } from "../../hooks/createComparison";
@@ -700,6 +700,11 @@ export default function DraftTable() {
         getSortedRowModel: getSortedRowModel(),
     });
 
+    function pickChoice(card: Suggestion) {
+        const row = choiceRow(card, choices(), limited());
+        if (row) pick(row);
+    }
+
     function pick(s: Suggestion) {
         if (!selection.team) {
             createMustSelectToast();
@@ -814,7 +819,7 @@ export default function DraftTable() {
                                 </Show>
                                 <Show when={pick().contenderCount > 1}>
                                     <span class="text-ink-3">
-                                        · {pick().contenderCount} à égalité
+                                        · {pick().contenderCount} choix proches
                                     </span>
                                 </Show>
                             </>
@@ -926,10 +931,11 @@ export default function DraftTable() {
                             : "Aucun champion disponible. Choisis un rôle libre ou ajuste tes filtres."}</p>
                     }>
                         <Show when={visibleMode() === "express"} fallback={
-                            <ChoiceComparison choices={choices()} pick={pick}
+                            <ChoiceComparison choices={choices()} pick={pickChoice}
                                 keys={compared()} onChange={(a, b) => setCompared([a, b])} />
                         }>
-                            <ExpressChoices choices={choices()} outside={advice().outside} reason={recommendedPick()?.reason} pick={pick}
+                            <ExpressChoices choices={choices()} tied={advice().tied}
+                                outside={advice().outside} reason={recommendedPick()?.reason} pick={pickChoice}
                                 compare={(key) => changeMode("compare", key)} />
                         </Show>
                     </Show>

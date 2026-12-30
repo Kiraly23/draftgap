@@ -10,6 +10,7 @@ import {
     laneAnswers,
     lanesOf,
     pickExposure,
+    SURE_ROLES,
 } from "@draftgap/core/src/draft/robustness";
 import { WeightedTeamComp } from "@draftgap/core/src/draft/team-comp";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
@@ -23,9 +24,6 @@ import { personalInputs } from "@draftgap/core/src/draft/advice";
 import type { Role } from "@draftgap/core/src/models/Role";
 import type { AdviceMode } from "@draftgap/core/src/models/user/Config";
 import { step } from "../utils/timings";
-
-/** How likely an assignment of the enemy roles must be to name your opponent. */
-const SURE_ROLES = 0.8;
 
 export function createDraftSuggestionsContext() {
     const { isLoaded, dataset, dataset30Days } = useDataset();
@@ -168,6 +166,7 @@ export function createDraftSuggestionsContext() {
             exposure.from.length === lanesOf(role).length &&
             theirs.every(({ comp }) => lanesOf(role).every((r) => !comp.has(r)));
         return {
+            exposure,
             // With the bans: once its counters are out, a pick is less exposed
             level: blind
                 ? exposureWord()?.(championKey, role, exposure)

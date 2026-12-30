@@ -181,6 +181,22 @@ describe("exposition d'un pick", () => {
         expect(say("rare", TOP)).toBeUndefined();
         expect(say("risky", TOP)).toBe("high");
     });
+    test("des matchups absents côté support ne rendent pas un ADC sûr", () => {
+        const data = world({});
+        const bot = data.championData.safe.statsByRole[3];
+        for (const key of ["x", "y"]) {
+            delete bot.matchup[4][key];
+            delete data.championData[key].statsByRole[4].matchup[3].safe;
+        }
+        const exposure = pickExposure(data, "safe", 3, [], [], config)!;
+        expect(exposure.coverage).toBeCloseTo(0.6);
+        expect(exposureScale(data, config)("safe", 3, exposure)).toBeUndefined();
+    });
+    test("neutraliser les matchups retire le conseil de blind et les menaces", () => {
+        const off = { ...config, weights: { matchup: 0 } };
+        expect(exposureScale(uneven, off)("risky", TOP)).toBeUndefined();
+        expect(pickExposure(uneven, "risky", TOP, [], [], off)?.feared).toEqual([]);
+    });
     test("l'adversaire connu dit si le pick y répond", () => {
         const [good] = laneAnswers(
             uneven, "risky", TOP, new Map([[TOP, "y"]]), config,
